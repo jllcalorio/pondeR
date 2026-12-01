@@ -90,11 +90,14 @@ reference:
     desc: >
       Regularized regression (Ridge, LASSO, and Elastic Net),
       Linear Mixed-Effect Model,
+      Actor-Partner Interdependence Model for dyadic data,
       Logistic regression analysis and performance evaluation (AUC/AUROC).
     contents:
       - starts_with("run_regreg")
       - starts_with("run_mixedmodel")
       - starts_with("plot_mixedmodel")
+      - starts_with("run_apim")
+      - starts_with("plot_apim")
       - starts_with("run_logreg")
       - starts_with("run_auc")
       - starts_with("plot_oddsratio")

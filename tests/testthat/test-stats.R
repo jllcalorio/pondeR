@@ -140,6 +140,54 @@ test_that("run_mixedmodel recovers a fixed effect", {
   expect_lt(fe[["p-value"]][fe$Feature == "g" & fe$Term == "timepre"], 0.001)
 })
 
+test_that("run_apim reproduces independent GEE fits of the APIM", {
+  set.seed(1)
+  n <- 150
+  d <- data.frame(id = rep(seq_len(n), each = 2), role = rep(c("F", "M"), n),
+                  x = rnorm(2 * n, 5, 2))
+  px <- ave(d$x, d$id, FUN = rev)
+  u <- rep(rnorm(n, sd = 0.8), each = 2)
+  d$y <- rbinom(2 * n, 1, plogis(ifelse(d$role == "F", -0.3 + 0.3 * (d$x - 5) + 0.2 * (px - 5),
+                                        0.2 - 0.1 * (d$x - 5) + 0.25 * (px - 5)) + u))
+  r <- run_apim(d, y = "y", indep = "x", dyad = "id", role = "role")
+  e <- r$effects
+  # Estimates, robust SEs and ICC: geepack 1.3.13 geeglm(corstr = "exchangeable")
+  # on the same two-intercept design (its estimator equals ours for complete dyads)
+  expect_equal(e$Estimate, c(-0.119498, 0.220454, 0.364756, -0.170647, 0.018323, 0.177343),
+               tolerance = 1e-5)
+  expect_equal(e[["Std. error"]], c(0.172735, 0.1691, 0.096328, 0.083404, 0.091965, 0.08859),
+               tolerance = 1e-5)
+  expect_equal(r$models$ICC, 0.149978, tolerance = 1e-5)
+  # Generalized score tests of the actor and partner effects: glmtoolbox 0.1.12
+  # anova(test = "score"), which df-adjusts the correlation, hence the tolerance
+  expect_equal(e[["Score p-value"]][3:6], c(0.000211653, 0.0423193, 0.84203, 0.0498247),
+               tolerance = 2e-3)
+  # The interaction model is a reparameterization of the two-intercept model
+  i <- r$interaction
+  expect_equal(i$Estimate[i$Effect == "Role x Actor"],
+               (e$Estimate[3] - e$Estimate[4]) / 2, tolerance = 1e-6)
+  expect_equal(r$distinguishability$df, 3)
+})
+
+test_that("run_apim fits each feature and adjusts p-values across features", {
+  set.seed(7)
+  n <- 40
+  meta <- data.frame(id = rep(1:n, each = 2), role = rep(c("Mother", "Child"), n), x = rnorm(2 * n))
+  px <- ave(meta$x, meta$id, FUN = rev)
+  feats <- data.frame(f1 = 0.6 * meta$x + rnorm(2 * n), f2 = 0.5 * px + rnorm(2 * n),
+                      f3 = rnorm(2 * n), flat = 1)
+  expect_warning(m <- run_apim(feats, metadata = meta, indep = "x", dyad = "id", role = "role",
+                               family = "gaussian"), "could not be fitted")
+  expect_match(m$models$Status[m$models$Outcome == "flat"], "^failed")
+  one <- run_apim(cbind(meta, feats["f2"]), y = "f2", indep = "x", dyad = "id", role = "role",
+                  family = "gaussian")
+  expect_equal(m$effects$Estimate[m$effects$Outcome == "f2"], one$effects$Estimate)
+  pc <- m$effects[m$effects$Effect == "Partner" & m$effects$Role == "Child", ]
+  expect_equal(pc[["Adjusted p-value"]], p.adjust(pc[["Score p-value"]], "BH"))
+  expect_match(pc$Interpretation[pc$Outcome == "f2"],
+               "^Significant partner effect: higher x in Mother goes with higher f2 in Child")
+})
+
 test_that("run_lefse ranks the planted biomarker first, including a single feature", {
   set.seed(1)
   x <- as.data.frame(matrix(rpois(40 * 5, 20), 40,
@@ -189,4 +237,15 @@ test_that("run_regreg and get_sigfeatures find the informative feature", {
     run_regreg(feat, metadata = meta, pred = "Score", alpha = 1, seed = 1)))
   sf <- get_sigfeatures(res)
   expect_true("f1" %in% unlist(sf))
+})
+
+test_that("run_summarytable test_letters fixes the letter key and lists it in full", {
+  key <- c("One-way ANOVA" = "a", "Welch's ANOVA" = "b", "Kruskal-Wallis test" = "c")
+  g <- suppressMessages(run_summarytable(iris, summarize_what = "Sepal.Width", split_by = "Species",
+                                         add_inferential_pvalues = TRUE, test_letters = key))
+  note <- paste(unlist(g[["_source_notes"]]), collapse = " ")
+  for (k in names(key)) expect_true(grepl(k, note, fixed = TRUE))
+  used <- g[["_data"]]$p.value[!is.na(g[["_data"]]$p.value) & g[["_data"]]$p.value != ""][1]
+  test_used <- run_diff(iris, outcome = "Sepal.Width", group = "Species", verbose = FALSE)$test_used
+  expect_true(grepl(paste0("(", key[[sub(" (forced)", "", test_used, fixed = TRUE)]], ")"), used, fixed = TRUE))
 })

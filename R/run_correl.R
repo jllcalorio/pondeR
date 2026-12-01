@@ -174,6 +174,11 @@
         args_base$exact <- exact %||% if (anyDuplicated(vx_c) || anyDuplicated(vy_c)) FALSE
         args   <- c(args_base, cor_args)
         ct     <- do.call(stats::cor.test, args)
+        # For 10 <= n < 1290 R's "exact" Spearman p uses the AS 89 Edgeworth
+        # series, which underflows to exactly 0 for strong correlations
+        # (e.g. n = 13, rho = 0.88); use the t approximation instead.
+        if (isTRUE(ct$p.value <= 0))
+          ct$p.value <- do.call(stats::cor.test, utils::modifyList(args, list(exact = FALSE)))$p.value
         n_obs  <- length(vx_c)
         rho    <- unname(ct$estimate)
         # Fisher z CI with the Fieller et al. (1957) SE for Spearman's rho

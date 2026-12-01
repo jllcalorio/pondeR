@@ -77,8 +77,9 @@ VIF is not meaningful for simple (one-predictor) models and will be \code{NA} th
 \item{apply_firth}{Logical; if \code{TRUE} (default), Firth's bias-reduced penalized-likelihood
 logistic regression (\code{logistf::logistf()}) is applied \emph{selectively} - only to models
 where at least one predictor variable has a zero cell count in its cross-tabulation with the
-outcome. Models with no zero cells are fitted using standard \code{glm()} regardless of this
-setting. A logical column \code{Firth Corrected} is added to the output indicating whether
+outcome, or where the standard \code{glm()} fit shows separation (fitted probabilities of 0
+or 1, or no convergence; e.g. a continuous predictor that perfectly splits the outcome). Other
+models are fitted using standard \code{glm()} regardless of this setting. A logical column \code{Firth Corrected} is added to the output indicating whether
 Firth's correction was applied to each model. Applicable in both standard and crude modes.}
 
 \item{force_apply_firth}{Logical; if \code{TRUE} (default \code{FALSE}), overrides the dynamic
@@ -187,7 +188,8 @@ evaluated alongside \code{confounders} will be: \code{A}, \code{B}, \code{C}, \c
 (\code{logistf::logistf()}) addresses the monotone likelihood problem caused by complete or
 quasi-complete separation, which arises when a predictor level perfectly predicts one outcome
 group - typically evidenced by a zero cell in the cross-tabulation. When \code{apply_firth = TRUE},
-the function checks each model's predictors against the outcome for zero cells. If any are found,
+the function checks each model's predictors against the outcome for zero cells, and checks the
+\code{glm()} fit for separation (fitted probabilities of 0 or 1, or no convergence). If either is found,
 \code{logistf()} is used in place of \code{glm()} for that model. If \code{force_apply_firth = TRUE},
 this check is skipped and all models are fitted with \code{logistf()}. The \code{Firth Corrected}
 column in the output records which models received the correction. Note that Firth-corrected

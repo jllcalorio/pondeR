@@ -43,7 +43,8 @@ run_summarytable(
   bold_labels = TRUE,
   italicize_levels = TRUE,
   clean_table = TRUE,
-  table_name = "auto"
+  table_name = "auto",
+  test_letters = NULL
 )
 }
 \arguments{
@@ -243,6 +244,13 @@ zero count (e.g., \code{0 (0.00\%)}) are replaced with empty strings.}
 \item{table_name}{String or \code{NULL}. Table title. \code{"auto"}
 (default) generates a title automatically. \code{NULL} suppresses the
 title.}
+
+\item{test_letters}{Named character vector or \code{NULL}. Fixed letter
+for each test name, e.g. \code{c("One-way ANOVA" = "a", "Welch's ANOVA" =
+"b", "Kruskal-Wallis test" = "c")}, so that letters mean the same test
+across several tables. Every entry is listed in the footnote whether or
+not the test was used; tests not in the key get the next unused letters.
+\code{NULL} (default) assigns letters in order of first appearance.}
 }
 \value{
 A \code{gt_tbl} object (via \code{gtsummary::as_gt()}) representing

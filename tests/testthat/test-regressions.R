@@ -15,7 +15,7 @@ test_that("every text size follows base_size, and explicit sizes win", {
 })
 
 test_that("no plot function keeps the old size arguments", {
-  plots <- c("plot_bar", "plot_dend", "plot_diff", "plot_fcmetric", "plot_heatmap",
+  plots <- c("plot_apim", "plot_bar", "plot_dend", "plot_diff", "plot_fcmetric", "plot_heatmap",
              "plot_meanmap", "plot_mixedmodel", "plot_multi_y", "plot_oddsratio",
              "plot_relabund", "plot_scree", "plot_volcano", "run_auc")
   for (fn in plots) {
@@ -208,4 +208,21 @@ test_that("multi-method dimsprepr results give a clear error", {
   expect_s3_class(di, "run_DIpreprocess_multi")
   expect_error(run_pca(di), "Pick one")
   expect_error(run_foldchange(di), "Pick one")
+})
+
+test_that("run_correl Spearman p-value is never exactly 0 (AS 89 underflow, n = 13)", {
+  x <- 1:13; y <- x
+  y[c(1, 5)] <- y[c(5, 1)]; y[c(6, 8)] <- y[c(8, 6)]; y[c(9, 10)] <- y[c(10, 9)]   # rho = 0.885
+  r <- run_correl(data.frame(x = x, y = y), method = "spearman", summary_table_only = TRUE)
+  p <- as.data.frame(r)[["p-value"]][1]
+  expect_gt(p, 0)
+  expect_equal(p, cor.test(x, y, method = "spearman", exact = FALSE)$p.value, tolerance = 1e-8)
+})
+
+test_that("run_logreg applies Firth when a continuous predictor separates the outcome", {
+  set.seed(1)
+  d <- data.frame(g = rep(c("a", "b"), each = 10), z = c(rnorm(10, -3, .3), rnorm(10, 3, .3)))
+  r <- suppressWarnings(run_logreg(d, y = "g", indep = "z", ref = "a", crude = TRUE))
+  expect_true(any(r$`Firth Corrected` %in% TRUE))
+  expect_lt(r$OR[r$Predictor %in% "z"], 100)   # finite, shrunken estimate instead of a diverging one
 })

@@ -39,6 +39,9 @@ plot_relabund(
   legend_size = NULL,
   xlab_size = NULL,
   ylab_size = NULL,
+  group_panel = FALSE,
+  group_panel_width = 0.3,
+  group_panel_title = NULL,
   ...
 )
 }
@@ -190,10 +193,24 @@ it. Default \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 points for the title, subtitle, legend, x-axis label and y-axis label.
 Default \code{NULL} derives each from \code{base_size}.}
 
+\item{group_panel}{Logical. Only used with \code{group_brackets} (individual
+samples). If \code{TRUE}, a second panel is added to the right showing
+the average composition of each bracket group (each sample's relative
+abundances averaged within the group, so every sample is weighted
+equally), with the same features, colours and group order as the
+per-sample panel and a single shared legend. Default \code{FALSE}.}
+
+\item{group_panel_width}{Numeric. Width of the group panel relative to the
+per-sample panel (e.g. \code{0.3} = 30\\%). Default \code{0.3}.}
+
+\item{group_panel_title}{Character or \code{NULL}. Title of the group
+panel. Default \code{NULL} uses \code{"Average by <group column>"}.}
+
 \item{...}{Additional arguments passed to \code{ggplot2::geom_bar()}.}
 }
 \value{
-A \code{ggplot} object, also drawn to the active graphics device.
+A \code{ggplot} object, also drawn to the active graphics device,
+or a \pkg{patchwork} object when \code{group_panel = TRUE}.
 }
 \description{
 Generates a stacked bar chart of relative abundances from a feature matrix,
@@ -244,6 +261,14 @@ which groups appear and their left-to-right order. Any group present in
 \code{coord_flip()} causes the stack to render left-to-right. The legend
 fill levels are reversed so the first (top-of-stack) feature also appears
 first (top) in the legend, maintaining visual correspondence.
+
+\strong{Group panel.} With \code{group_brackets} and
+\code{group_panel = TRUE}, the per-sample chart is combined (via
+\pkg{patchwork}) with a group-average chart, i.e. the result of
+\code{group_aggregate = TRUE} on the bracket column. Because each sample is
+converted to relative abundances before averaging, the group bars are the
+mean composition of the samples in that group and the selected top
+features are identical in both panels.
 }
 \examples{
 set.seed(42)
@@ -260,6 +285,11 @@ plot_relabund(counts, metadata = meta, show_x_as = "Group",
 plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
               group_aggregate = FALSE,
               group_brackets = Group ~ c("Control", "Treatment"), limit = 4L)
+
+# Individual samples plus a group-average panel with one shared legend
+plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
+              group_brackets = Group ~ c("Control", "Treatment"),
+              group_panel = TRUE, limit = 4L, sort = "high")
 
 }
 \references{

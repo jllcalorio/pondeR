@@ -131,6 +131,16 @@
 #' @param title_size,subtitle_size,legend_size,xlab_size,ylab_size Font sizes in
 #'   points for the title, subtitle, legend, x-axis label and y-axis label.
 #'   Default \code{NULL} derives each from \code{base_size}.
+#' @param group_panel Logical. Only used with \code{group_brackets} (individual
+#'   samples). If \code{TRUE}, a second panel is added to the right showing
+#'   the average composition of each bracket group (each sample's relative
+#'   abundances averaged within the group, so every sample is weighted
+#'   equally), with the same features, colours and group order as the
+#'   per-sample panel and a single shared legend. Default \code{FALSE}.
+#' @param group_panel_width Numeric. Width of the group panel relative to the
+#'   per-sample panel (e.g. \code{0.3} = 30\%). Default \code{0.3}.
+#' @param group_panel_title Character or \code{NULL}. Title of the group
+#'   panel. Default \code{NULL} uses \code{"Average by <group column>"}.
 #' @param ... Additional arguments passed to \code{ggplot2::geom_bar()}.
 #'
 #' @details
@@ -169,7 +179,16 @@
 #' fill levels are reversed so the first (top-of-stack) feature also appears
 #' first (top) in the legend, maintaining visual correspondence.
 #'
-#' @return A \code{ggplot} object, also drawn to the active graphics device.
+#' \strong{Group panel.} With \code{group_brackets} and
+#' \code{group_panel = TRUE}, the per-sample chart is combined (via
+#' \pkg{patchwork}) with a group-average chart, i.e. the result of
+#' \code{group_aggregate = TRUE} on the bracket column. Because each sample is
+#' converted to relative abundances before averaging, the group bars are the
+#' mean composition of the samples in that group and the selected top
+#' features are identical in both panels.
+#'
+#' @return A \code{ggplot} object, also drawn to the active graphics device,
+#'   or a \pkg{patchwork} object when \code{group_panel = TRUE}.
 #'
 #' @references
 #' Aitchison J (1982). The statistical analysis of compositional data.
@@ -199,6 +218,11 @@
 #' plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
 #'               group_aggregate = FALSE,
 #'               group_brackets = Group ~ c("Control", "Treatment"), limit = 4L)
+#'
+#' # Individual samples plus a group-average panel with one shared legend
+#' plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
+#'               group_brackets = Group ~ c("Control", "Treatment"),
+#'               group_panel = TRUE, limit = 4L, sort = "high")
 #'
 #' @author John Lennon L. Calorio
 #'
@@ -239,6 +263,9 @@ plot_relabund <- function(
     legend_size            = NULL,
     xlab_size              = NULL,
     ylab_size              = NULL,
+    group_panel            = FALSE,
+    group_panel_width      = 0.3,
+    group_panel_title      = NULL,
     ...
 ) {
 
@@ -356,6 +383,17 @@ plot_relabund <- function(
     if (!is.character(gb_rhs) && !is.factor(gb_rhs))
       stop("The right-hand side of 'group_brackets' must evaluate to a character or factor vector.")
     gb_rhs <- as.character(gb_rhs)
+  }
+
+  if (!is.logical(group_panel) || length(group_panel) != 1L || is.na(group_panel))
+    stop("'group_panel' must be a single logical value (TRUE or FALSE).")
+  if (isTRUE(group_panel)) {
+    if (is.null(group_brackets))
+      stop("'group_panel = TRUE' requires 'group_brackets' (it averages the bracket groups).")
+    .check_pos_num(group_panel_width, "group_panel_width")
+    if (!is.null(group_panel_title) &&
+        (!is.character(group_panel_title) || length(group_panel_title) != 1L))
+      stop("'group_panel_title' must be a single character string or NULL.")
   }
 
   if (!is.null(limit)) {
@@ -890,6 +928,8 @@ plot_relabund <- function(
   # ---------------------------------------------------------------------------
   # 21.5. Render group brackets (if supplied)
   # ---------------------------------------------------------------------------
+  p_base <- p   # without brackets; reused for the optional group panel
+
   if (!is.null(group_brackets)) {
     sample_to_group <- data.frame(
       sample = x_levels,
@@ -934,6 +974,55 @@ plot_relabund <- function(
                             family = font_family, angle = 90, vjust = 0.5)
       }
     }
+  }
+
+  # ---------------------------------------------------------------------------
+  # 21.6. Optional group-average panel (same features, colours and theme)
+  # ---------------------------------------------------------------------------
+  if (isTRUE(group_panel)) {
+    grp_vec   <- as.character(metadata[[gb_col]])
+    grp_order <- expected_order[expected_order %in% grp_vec]
+    grp_mean  <- do.call(rbind, lapply(grp_order, function(g)
+      colMeans(rel_x[grp_vec == g, , drop = FALSE], na.rm = TRUE)))
+    grp_long  <- data.frame(
+      .sample    = factor(rep(grp_order, times = n_feats), levels = grp_order),
+      .feature   = factor(rep(colnames(rel_x), each = length(grp_order)),
+                          levels = fill_levels),
+      .abundance = as.vector(grp_mean),
+      check.names = FALSE
+    )
+    grp_long <- grp_long[!is.na(grp_long$.abundance) &
+                           grp_long$.feature %in% fill_levels, , drop = FALSE]
+
+    grp_text_el <- ggplot2::element_text(size = sizes$axis_text, family = font_family,
+                                         angle = 0, hjust = 0.5, vjust = 0.5)
+    p_grp <- p_base
+    p_grp$data <- grp_long
+    p_grp <- suppressMessages(
+      p_grp +
+        ggplot2::scale_x_discrete(limits = grp_order) +
+        ggplot2::scale_y_continuous(
+          expand = ggplot2::expansion(mult = c(0, 0.02)),
+          labels = function(v) if (ignore_normalization) prettyNum(v)
+                               else paste0(round(v * 100, 0), "%")
+        ) +
+        ggplot2::labs(
+          title    = if (is.null(group_panel_title)) paste("Average by", gb_col)
+                     else group_panel_title,
+          subtitle = NULL,
+          x        = if (abundance_in_y) NULL else ylab,
+          y        = if (abundance_in_y) ylab else NULL
+        ) +
+        if (abundance_in_y) ggplot2::theme(axis.text.x = grp_text_el)
+        else ggplot2::theme(axis.text.y = grp_text_el)
+    )
+    widths <- if (abundance_in_y) c(1, group_panel_width) else NULL
+    heights <- if (!abundance_in_y) c(1, group_panel_width) else NULL
+    p <- patchwork::wrap_plots(p, p_grp,
+                               ncol = if (abundance_in_y) 2 else 1,
+                               widths = widths, heights = heights,
+                               guides = "collect") &
+      ggplot2::theme(legend.position = legend_position)
   }
 
   # ---------------------------------------------------------------------------

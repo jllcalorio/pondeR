@@ -57,8 +57,9 @@
 #' @param apply_firth Logical; if \code{TRUE} (default), Firth's bias-reduced penalized-likelihood
 #'   logistic regression (\code{logistf::logistf()}) is applied \emph{selectively} - only to models
 #'   where at least one predictor variable has a zero cell count in its cross-tabulation with the
-#'   outcome. Models with no zero cells are fitted using standard \code{glm()} regardless of this
-#'   setting. A logical column \code{Firth Corrected} is added to the output indicating whether
+#'   outcome, or where the standard \code{glm()} fit shows separation (fitted probabilities of 0
+#'   or 1, or no convergence; e.g. a continuous predictor that perfectly splits the outcome). Other
+#'   models are fitted using standard \code{glm()} regardless of this setting. A logical column \code{Firth Corrected} is added to the output indicating whether
 #'   Firth's correction was applied to each model. Applicable in both standard and crude modes.
 #' @param force_apply_firth Logical; if \code{TRUE} (default \code{FALSE}), overrides the dynamic
 #'   zero-cell detection of \code{apply_firth} and applies Firth's correction to \emph{all} models
@@ -117,7 +118,8 @@
 #' (\code{logistf::logistf()}) addresses the monotone likelihood problem caused by complete or
 #' quasi-complete separation, which arises when a predictor level perfectly predicts one outcome
 #' group - typically evidenced by a zero cell in the cross-tabulation. When \code{apply_firth = TRUE},
-#' the function checks each model's predictors against the outcome for zero cells. If any are found,
+#' the function checks each model's predictors against the outcome for zero cells, and checks the
+#' \code{glm()} fit for separation (fitted probabilities of 0 or 1, or no convergence). If either is found,
 #' \code{logistf()} is used in place of \code{glm()} for that model. If \code{force_apply_firth = TRUE},
 #' this check is skipped and all models are fitted with \code{logistf()}. The \code{Firth Corrected}
 #' column in the output records which models received the correction. Note that Firth-corrected
@@ -702,6 +704,15 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
 
     if (apply_firth) {
       use_firth <- force_apply_firth || has_zero_cells(pred_vars, data, y)
+      # A continuous predictor can also separate the outcome (no zero cell to
+      # find): glm() then pushes fitted probabilities to 0/1 or fails to converge.
+      if (!use_firth) {
+        g <- tryCatch(suppressWarnings(stats::glm(stats::as.formula(form_str), data = data,
+                                                  family = stats::binomial(link = "logit"))),
+                      error = function(e) NULL)
+        use_firth <- !is.null(g) && (!isTRUE(g$converged) ||
+                                       any(g$fitted.values < 1e-8 | g$fitted.values > 1 - 1e-8))
+      }
     }
 
     if (use_firth) {

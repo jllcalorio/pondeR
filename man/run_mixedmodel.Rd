@@ -127,6 +127,16 @@ conditional standard deviations per random effect grouping factor.
 Adjusted p-values in \code{Combined_Fixed_Effects_Summary} are computed
 separately within each unique fixed effect term across all features, using
 the method specified in \code{p_adjust_method}.
+
+\strong{Dyads.} A random intercept forces the correlation within a cluster
+to be zero or positive. In two-member clusters, such as couples or
+mother-child pairs, the correlation can be negative: the intercept variance
+is then estimated as zero (\code{"boundary (singular) fit"} in
+\code{convergence_warnings}) and the members are treated as independent,
+which can make tests too liberal or too conservative (Kenny et al., 2006;
+Loeys and Molenberghs, 2013). For dyadic data, \code{\link{run_apim}} (with
+\code{family = "gaussian"} for continuous features) estimates the
+within-dyad correlation without this restriction.
 }
 \examples{
 \dontshow{if (requireNamespace("lmerTest", quietly = TRUE)) withAutoprint(\{ # examplesIf}
@@ -174,6 +184,16 @@ Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
 practical and powerful approach to multiple testing. \emph{Journal of the
 Royal Statistical Society: Series B}, 57(1), 289-300.
 \doi{10.1111/j.2517-6161.1995.tb02031.x}
+
+Kenny DA, Kashy DA, Cook WL (2006). \emph{Dyadic Data Analysis}. Guilford
+Press.
+
+Loeys T, Molenberghs G (2013). Modeling actor and partner effects in
+dyadic data when outcomes are categorical. \emph{Psychological Methods},
+18(2), 220-236. \doi{10.1037/a0030640}
+}
+\seealso{
+\code{\link{plot_mixedmodel}}, \code{\link{run_apim}}
 }
 \author{
 John Lennon L. Calorio

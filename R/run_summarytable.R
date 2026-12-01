@@ -171,6 +171,12 @@
 #'   level labels are italicised.
 #' @param clean_table Logical. If \code{TRUE} (default), cells containing a
 #'   zero count (e.g., \code{0 (0.00\%)}) are replaced with empty strings.
+#' @param test_letters Named character vector or \code{NULL}. Fixed letter
+#'   for each test name, e.g. \code{c("One-way ANOVA" = "a", "Welch's ANOVA" =
+#'   "b", "Kruskal-Wallis test" = "c")}, so that letters mean the same test
+#'   across several tables. Every entry is listed in the footnote whether or
+#'   not the test was used; tests not in the key get the next unused letters.
+#'   \code{NULL} (default) assigns letters in order of first appearance.
 #' @param table_name String or \code{NULL}. Table title. \code{"auto"}
 #'   (default) generates a title automatically. \code{NULL} suppresses the
 #'   title.
@@ -335,7 +341,8 @@ run_summarytable <- function(
     bold_labels                   = TRUE,
     italicize_levels              = TRUE,
     clean_table                   = TRUE,
-    table_name                    = "auto"
+    table_name                    = "auto",
+    test_letters                  = NULL
 ) {
 
   # ---------------------------------------------------------------------------
@@ -474,7 +481,8 @@ run_summarytable <- function(
         table_name                    = if (is.null(table_name) || identical(table_name, "auto"))
                                           table_name
                                         else
-                                          paste0(table_name, " - ", sg_level)
+                                          paste0(table_name, " - ", sg_level),
+        test_letters                  = test_letters
       )
     }
     
@@ -781,6 +789,10 @@ run_summarytable <- function(
 
   if (!is.logical(add_inferential_pvalues))
     stop("'add_inferential_pvalues' must be TRUE or FALSE.")
+
+  if (!is.null(test_letters) && (!is.character(test_letters) || is.null(names(test_letters)) ||
+                                 anyDuplicated(test_letters) || !all(test_letters %in% letters)))
+    stop("'test_letters' must be a named character vector of distinct lower-case letters.")
 
   if (!is.logical(paired) || length(paired) != 1)
     stop("'paired' must be a single logical value (TRUE or FALSE).")
@@ -1366,16 +1378,19 @@ run_summarytable <- function(
     # -- 19d. Build superscript legend ----------------------------------------
     # Assign a letter (a, b, c, …) to each unique test name, in order of
     # first appearance across label_vars.
+    # A user-supplied 'test_letters' key fixes the letters (and is listed in
+    # full in the footnote, used or not); other tests get the next free letters.
     distinct_tests  <- unique(test_map[!is.na(test_map)])
-    test_letters    <- stats::setNames(
-      letters[seq_along(distinct_tests)],
-      distinct_tests
-    )
+    extra_tests     <- setdiff(distinct_tests, names(test_letters))
+    tl_map          <- c(test_letters, stats::setNames(
+      setdiff(letters, test_letters)[seq_along(extra_tests)],
+      extra_tests
+    ))
     # Map variable -> letter (NA for failed)
     var_letter <- stats::setNames(
       vapply(label_vars, function(v) {
         tn <- test_map[v]
-        if (is.na(tn)) NA_character_ else test_letters[[tn]]
+        if (is.na(tn)) NA_character_ else tl_map[[tn]]
       }, character(1)),
       label_vars
     )
@@ -1700,8 +1715,8 @@ run_summarytable <- function(
     # We instead append a single clean footnote block as a source note so
     # gt does not inject superscript numbers into the column header.
     footnote_lines <- character(0)
-    for (test_nm in names(test_letters)) {
-      ltr     <- test_letters[[test_nm]]
+    for (test_nm in names(tl_map)) {
+      ltr     <- tl_map[[test_nm]]
       sup_chr <- superscript_map[ltr]
       if (is.na(sup_chr)) sup_chr <- paste0("(", ltr, ")")
       footnote_lines <- c(footnote_lines, paste0(sup_chr, " ", test_nm))

@@ -25,6 +25,8 @@ plot_diff(
   show_global_p = FALSE,
   global_p_position = NULL,
   global_p_x = NULL,
+  global_p_label = NULL,
+  gate_posthoc = TRUE,
   base_size = 11,
   title_size = NULL,
   subtitle_size = NULL,
@@ -101,8 +103,10 @@ colors. Default is \code{NULL}.}
 If a vector, it should match the length of variables being plotted.
 Default is \code{NULL}.}
 
-\item{plot_subtitle}{Character string or \code{NULL}. Custom subtitle. If
-\code{NULL}, the test name is shown. Default is \code{NULL}.}
+\item{plot_subtitle}{Character string, \code{NULL} or \code{FALSE}. Custom
+subtitle. If \code{NULL}, the test name is shown. \code{FALSE} (or
+\code{NA}) removes the subtitle, e.g. when \code{show_global_p = TRUE}
+already prints the test name. Default is \code{NULL}.}
 
 \item{xlab}{Character string or \code{NULL}. X-axis label. Default is
 \code{NULL}.}
@@ -121,6 +125,18 @@ global p-value annotation. Default is \code{NULL} (automatic).}
 
 \item{global_p_x}{Numeric or \code{NULL}. X-axis position for the global
 p-value annotation. Default is \code{NULL} (automatic).}
+
+\item{global_p_label}{Character string or \code{NULL}. Label printed before
+the omnibus p-value (e.g. \code{"q"}). \code{NULL} (default) uses
+\code{"adj. p"} when the p-value comes from the \code{Adjusted p-value}
+column of a \code{"run_diff"} object and \code{"p"} otherwise.}
+
+\item{gate_posthoc}{Logical. If \code{TRUE} (default), post-hoc brackets
+(more than two groups) are drawn only when the omnibus test is
+significant at \code{test_alpha}, using the same p-value that is printed
+(the multiple-testing-adjusted one for \code{"run_diff"} input). This
+keeps the brackets consistent with the \code{Significant pairs} and
+\code{Interpretation} columns of \code{run_diff()$summary_table}.}
 
 \item{base_size}{Base font size in points; every text element scales from
 it. Default is \code{11}, which suits a default 7 x 5 inch Quarto figure.}

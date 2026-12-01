@@ -1,3 +1,55 @@
+# pondeR (development version)
+
+## New features
+
+* `run_apim()` fits the actor-partner interdependence model to dyadic data
+  with generalized estimating equations, following Loeys and Molenberghs
+  (2013) and Loeys et al. (2014), for binary, count (Poisson or negative
+  binomial) and continuous outcomes, with distinguishable or
+  indistinguishable dyads. It reports actor and partner effects with robust
+  standard errors, robust Wald and generalized score tests, the residual
+  intraclass correlation, role differences, a test of distinguishability and
+  a one-line interpretation of each effect. Features such as metabolites or
+  microbial taxa can be analysed together through `metadata`, with p-values
+  adjusted across features and an `offset` for sequencing depth.
+* `plot_apim()` draws predicted actor and partner effect curves, and compares
+  observed counts with those expected under Poisson and negative binomial
+  models.
+
+* `plot_relabund()` gains `group_panel`, `group_panel_width` and
+  `group_panel_title`. With `group_brackets`, `group_panel = TRUE` adds a
+  panel with the average composition of each bracket group next to the
+  per-sample bars, with the same features and colours and one shared legend.
+* `plot_diff()` gains `global_p_label` and `gate_posthoc`, and
+  `plot_subtitle = FALSE` removes the subtitle.
+* `run_summarytable()` gains `test_letters`, a fixed key of test letters
+  (e.g. a = one-way ANOVA, b = Welch's ANOVA, c = Kruskal-Wallis) so letters
+  mean the same test across tables; the whole key is listed in the footnote.
+
+## Bug fixes
+
+* `plot_diff()` with a `run_diff` object no longer draws post-hoc brackets
+  when the adjusted omnibus p-value is not significant (`gate_posthoc = TRUE`,
+  the default), matching the `Significant pairs` and `Interpretation`
+  columns of `run_diff()$summary_table`. The omnibus label now reads
+  "adj. p" when the adjusted p-value is shown, and sits above the brackets
+  instead of overlapping them.
+* `run_correl()` no longer reports p = 0 for strong Spearman correlations
+  with 10 to 1289 observations. R's "exact" Spearman p-value uses the AS 89
+  Edgeworth series there, which underflows to exactly 0 (e.g. n = 13,
+  rho = 0.88); such p-values now use the t approximation. A zero p-value
+  could survive any multiple-testing correction.
+* `run_logreg()` now also applies Firth's correction when a continuous
+  predictor separates the outcome (glm() fitted probabilities of 0 or 1, or
+  no convergence). Previously only zero cells of categorical predictors were
+  detected, so such models returned diverging odds ratios (e.g. OR = 0,
+  95% CI 0 to Inf, p = 0.99).
+
+## Documentation
+
+* `run_mixedmodel()` explains that a random intercept can hide negative
+  within-dyad dependence, and points to `run_apim()` for dyadic data.
+
 # pondeR 1.0.0
 
 First CRAN release.

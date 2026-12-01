@@ -51,8 +51,10 @@
 #' @param plot_title Character vector or \code{NULL}. Custom plot title(s). 
 #'   If a vector, it should match the length of variables being plotted. 
 #'   Default is \code{NULL}.
-#' @param plot_subtitle Character string or \code{NULL}. Custom subtitle. If
-#'   \code{NULL}, the test name is shown. Default is \code{NULL}.
+#' @param plot_subtitle Character string, \code{NULL} or \code{FALSE}. Custom
+#'   subtitle. If \code{NULL}, the test name is shown. \code{FALSE} (or
+#'   \code{NA}) removes the subtitle, e.g. when \code{show_global_p = TRUE}
+#'   already prints the test name. Default is \code{NULL}.
 #' @param xlab Character string or \code{NULL}. X-axis label. Default is
 #'   \code{NULL}.
 #' @param ylab Character string or \code{NULL}. Y-axis label. Default is
@@ -65,6 +67,16 @@
 #'   global p-value annotation. Default is \code{NULL} (automatic).
 #' @param global_p_x Numeric or \code{NULL}. X-axis position for the global
 #'   p-value annotation. Default is \code{NULL} (automatic).
+#' @param global_p_label Character string or \code{NULL}. Label printed before
+#'   the omnibus p-value (e.g. \code{"q"}). \code{NULL} (default) uses
+#'   \code{"adj. p"} when the p-value comes from the \code{Adjusted p-value}
+#'   column of a \code{"run_diff"} object and \code{"p"} otherwise.
+#' @param gate_posthoc Logical. If \code{TRUE} (default), post-hoc brackets
+#'   (more than two groups) are drawn only when the omnibus test is
+#'   significant at \code{test_alpha}, using the same p-value that is printed
+#'   (the multiple-testing-adjusted one for \code{"run_diff"} input). This
+#'   keeps the brackets consistent with the \code{Significant pairs} and
+#'   \code{Interpretation} columns of \code{run_diff()$summary_table}.
 #' @param base_size Base font size in points; every text element scales from
 #'   it. Default is \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,pvalue_size
@@ -184,6 +196,8 @@ plot_diff <- function(x,
                       show_global_p     = FALSE,
                       global_p_position = NULL,
                       global_p_x        = NULL,
+                      global_p_label    = NULL,
+                      gate_posthoc      = TRUE,
                       base_size         = 11,
                       title_size        = NULL,
                       subtitle_size     = NULL,
@@ -377,12 +391,14 @@ plot_diff <- function(x,
     # (p_value_adj) when available; otherwise fall back to the raw main-test
     # p-value. p_value_adj is only present when summary_table was built from
     # more than one outcome (see .build_summary_table()).
+    p_is_adjusted <- use_rundiff_input && "Adjusted p-value" %in% names(summary_tbl)
     main_test_p_val <- if (use_rundiff_input) {
-      p_col <- if ("Adjusted p-value" %in% names(summary_tbl)) "Adjusted p-value" else "p-value"
+      p_col <- if (p_is_adjusted) "Adjusted p-value" else "p-value"
       .p_to_num(summary_tbl[[p_col]][summary_tbl$Variable == var])
     } else {
       stat_results$test_result$p.value
     }
+    omnibus_sig <- !is.na(main_test_p_val) && main_test_p_val < test_alpha
 
     # Prepare plotting data from raw_data stored in the rich list
     plot_data           <- stat_results$raw_data
@@ -413,6 +429,11 @@ plot_diff <- function(x,
     # 6a. Bracket annotation table
     # -------------------------------------------------------------------------
     stat_result_plot <- data.frame()
+
+    # Post-hoc pairs are only meaningful after a significant omnibus test
+    # (adjusted across outcomes for run_diff input), as in run_diff()'s
+    # summary table.
+    if (n_groups > 2 && isTRUE(gate_posthoc) && !omnibus_sig) posthoc_data <- NULL
 
     if (n_groups > 2 && !is.null(posthoc_data) && nrow(posthoc_data) > 0) {
       req_cols <- c("group1", "group2", "p.adj", "p.adj.signif")
@@ -462,7 +483,13 @@ plot_diff <- function(x,
     } else {
       paste(var, "by", group)
     }
-    subtitle_text <- if (!is.null(plot_subtitle)) plot_subtitle else stat_results$test_used
+    subtitle_text <- if (isFALSE(plot_subtitle) || identical(plot_subtitle, NA)) {
+      NULL
+    } else if (!is.null(plot_subtitle)) {
+      plot_subtitle
+    } else {
+      stat_results$test_used
+    }
     xlab_text     <- if (!is.null(xlab)) xlab else group
     ylab_text     <- if (!is.null(ylab)) ylab else var
     p_label_col   <- if (show_p_numeric) "p.adj.fmt" else "p.adj.signif"
@@ -577,12 +604,24 @@ plot_diff <- function(x,
     # 6h. Global p-value annotation
     # -------------------------------------------------------------------------
     if (show_global_p) {
+      # Default: just above the highest bracket (label grows upwards, vjust = 0)
+      n_br      <- nrow(stat_result_plot)
       global_y  <- if (!is.null(global_p_position)) global_p_position
-                   else y_max_plot + y_range * 0.25
+                   else if (n_br > 0) y_max_plot + y_range * (0.08 + bracket_spacing * n_br)
+                   else y_max_plot
       global_x  <- if (!is.null(global_p_x)) global_p_x else n_groups * 0.95
-      gp_label  <- paste0(stat_results$test_used, "\np = ", .fmt_p(main_test_p_val))
+      gp_name   <- if (!is.null(global_p_label)) global_p_label
+                   else if (p_is_adjusted) "adj. p" else "p"
+      gp_val    <- .fmt_p(main_test_p_val)
+      gp_label  <- paste0(stat_results$test_used, "\n", gp_name,
+                          if (grepl("^[<>]", gp_val)) " " else " = ", gp_val)
       p <- p + ggplot2::annotate("text", x = global_x, y = global_y,
-                                 label = gp_label, hjust = 1, size = .pt_to_mm(sizes$label))
+                                 label = gp_label, hjust = 1,
+                                 vjust = if (is.null(global_p_position)) 0 else 0.5,
+                                 size = .pt_to_mm(sizes$label))
+      # Headroom so the (two-line) label is not clipped by the panel
+      if (is.null(global_p_position))
+        p <- p + ggplot2::expand_limits(y = global_y + y_range * 0.2)
     }
 
     if (horizontal) p <- p + ggplot2::coord_flip()
@@ -660,6 +699,8 @@ plot_diff <- function(x,
               show_global_p     = show_global_p,
               global_p_position = global_p_position,
               global_p_x        = global_p_x,
+              global_p_label    = global_p_label,
+              gate_posthoc      = gate_posthoc,
               base_size         = base_size,
               title_size        = title_size,
               subtitle_size     = subtitle_size,

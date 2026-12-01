@@ -84,6 +84,15 @@ test_that("plot_mixedmodel builds from run_mixedmodel", {
   expect_built(plot_mixedmodel(m))
 })
 
+test_that("plot_apim draws effect curves and the count fit", {
+  set.seed(2)
+  d <- data.frame(id = rep(1:30, each = 2), sex = rep(c("F", "M"), 30), x = rnorm(60))
+  counts <- data.frame(y = rnbinom(60, size = 1, mu = exp(0.5 + 0.3 * d$x)), z = rpois(60, 2))
+  r <- run_apim(counts, metadata = d, indep = "x", dyad = "id", role = "sex", family = "negbin")
+  expect_built(plot_apim(r))
+  expect_built(plot_apim(r, y = "z", type = "counts"))
+})
+
 test_that("plot_relabund normalises counts to 100%", {
   counts <- data.frame(t1 = c(1, 3, 2, 2), t2 = c(3, 1, 2, 2))
   meta <- data.frame(SampleID = paste0("s", 1:4))
@@ -104,4 +113,36 @@ test_that("plot_relabund group bars average per-sample proportions", {
   h <- b$ymax - b$ymin
   props <- unlist(tapply(h, b$x, function(v) sort(v / sum(v))))
   expect_equal(unname(sort(props)), sort(c(0.375, 0.625, 0.3, 0.7)), tolerance = 1e-6)
+})
+
+test_that("plot_relabund group_panel adds a group-average panel with the same features", {
+  counts <- data.frame(t1 = c(10, 200, 5, 1), t2 = c(30, 200, 5, 9), t3 = c(1, 2, 3, 4))
+  meta <- data.frame(SampleID = paste0("s", 1:4), Group = c("A", "A", "B", "B"))
+  p <- suppressWarnings(suppressMessages(
+    plot_relabund(counts, metadata = meta, show_x_as = "SampleID", limit = 2L, sort = "high",
+                  group_brackets = Group ~ c("A", "B"), group_panel = TRUE)))
+  expect_s3_class(p, "patchwork")
+  g <- p[[2]]$data
+  expect_setequal(levels(droplevels(g$.feature)), levels(droplevels(p[[1]]$data$.feature)))
+  # Group A t1 = mean of per-sample proportions (10/41, 200/402)
+  a_t1 <- g$.abundance[g$.sample == "A" & g$.feature == "t1"]
+  expect_equal(a_t1, mean(c(10 / 41, 200 / 402)), tolerance = 1e-6)
+  expect_error(plot_relabund(counts, metadata = meta, group_panel = TRUE), "group_brackets")
+})
+
+test_that("plot_diff hides post-hoc brackets when the adjusted omnibus p is not significant", {
+  set.seed(1)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), each = 10)),
+                  y1 = c(rnorm(10), rnorm(10, 3), rnorm(10)), y2 = rnorm(30))
+  r <- run_diff(d, outcome = c("y1", "y2"), group = "g", summary_table = TRUE,
+                simplify = FALSE, verbose = FALSE)
+  p <- plot_diff(r, show_global_p = TRUE, plot_subtitle = FALSE, show_agg_val = FALSE)
+  expect_null(p$plots$y2$labels$subtitle)
+  n_layers <- function(pl) length(pl$layers)
+  # y2 (null) has no bracket layer; y1 has one
+  expect_lt(n_layers(p$plots$y2), n_layers(p$plots$y1))
+  lab <- vapply(p$plots$y1$layers, function(l) {
+    v <- l$aes_params$label; if (is.null(v)) "" else as.character(v)[1]
+  }, "")
+  expect_true(any(grepl("adj. p", lab, fixed = TRUE)))
 })
