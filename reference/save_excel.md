@@ -128,15 +128,15 @@ save_excel(mtcars, filename = "mtcars_export", folder = out)
 #> Registered S3 method overwritten by 'openxlsx':
 #>   method               from         
 #>   as.character.formula formula.tools
-#> File saved: /tmp/RtmpmPH4II/mtcars_export.xlsx
+#> File saved: /tmp/RtmpTdKs60/mtcars_export.xlsx
 
 # Named list: one sheet per element
 save_excel(list(Cars = mtcars, Iris = iris), filename = "two_sheets",
            folder = out)
-#> File saved: /tmp/RtmpmPH4II/two_sheets.xlsx
+#> File saved: /tmp/RtmpTdKs60/two_sheets.xlsx
 
 # pondeR result object
 res <- run_correl(mtcars[, 1:4])
 save_excel(res, filename = "correlations", folder = out)
-#> File saved: /tmp/RtmpmPH4II/correlations.xlsx
+#> File saved: /tmp/RtmpTdKs60/correlations.xlsx
 ```
