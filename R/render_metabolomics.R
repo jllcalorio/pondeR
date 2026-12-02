@@ -1,11 +1,46 @@
-#' Render a standalone metabolomics analysis report
+#' Render a full metabolomics analysis report
 #'
-#' Runs the full direct-injection metabolomics workflow (preprocessing, batch
-#' correction views, PCA, OPLS-DA / PLS-DA, fold change, t-test / ANOVA, volcano
-#' plot, ROC) on one dataset and writes a single self-contained HTML report
-#' (all tables and figures embedded) plus an \code{.rds} of the results to a
-#' \code{results} folder next to the input file. The workflow lives in the
-#' package, so projects never hold their own copy.
+#' Runs the complete untargeted metabolomics workflow on one dataset and writes
+#' a single self-contained HTML report that explains and interprets every
+#' table and figure. The workflow covers preprocessing (missing values,
+#' QC-based drift and batch correction, imputation, normalization,
+#' transformation, QC quality filters, scaling), quality control, PCA, PLS-DA /
+#' OPLS-DA with permutation tests, fold changes and statistical tests with
+#' false-discovery-rate control, volcano plots, ROC analysis, elastic-net
+#' (regularized) logistic regression and a synthesis across comparisons.
+#' All analyses run in the R session first, so input problems surface
+#' immediately; Quarto then only draws the report.
+#'
+#' @section What you get:
+#' In a \code{results} folder next to the input file (or in \code{output_dir}):
+#' \itemize{
+#'   \item \code{<name>_report.html}: the report. It needs no other file; every
+#'     figure has a button that downloads it as a 600 dpi PNG, and one button
+#'     downloads all tables as one Excel workbook (one sheet per table, always
+#'     complete whatever filters are applied in the page).
+#'   \item \code{<name>_results.rds}: every result object, for further work.
+#' }
+#'
+#' @section Two groups or more:
+#' QC samples (\code{qc_types}) and blanks (\code{blank_types}) never enter a
+#' comparison. With two study groups the report has one comparison. With
+#' three or more it adds an overall analysis of all groups (PLS-DA, ANOVA /
+#' Kruskal-Wallis with post hoc tests, multinomial elastic net) and then
+#' analyses every pair of groups exactly as a two-group study: fold changes,
+#' tests, volcano plot, ROC curves, OPLS-DA and the elastic net of a pair all
+#' use the samples of that pair only, so its tables and figures always agree.
+#' The comparison "A vs B" uses B as the reference: fold change = A / B, and a
+#' positive log2 fold change means higher in A.
+#'
+#' @section Fallbacks:
+#' When the data do not allow a step, the report says why and continues:
+#' drift correction needs enough QC injections per batch (it retries with
+#' \code{min_QC = 4}, then skips the correction); OPLS-DA falls back to one
+#' forced orthogonal component and then to PLS-DA; the elastic net uses
+#' cross-validation instead of a hold-out set when groups are small and the
+#' lambda minimizing the error when the one-standard-error rule keeps no
+#' feature; groups with fewer than three samples are left out of the
+#' comparisons. Every fallback is listed in the report's analysis log.
 #'
 #' @section Data layout:
 #' Samples are rows and features are columns in \code{features}; \code{metadata}
@@ -22,7 +57,11 @@
 #' A data frame can also be given instead of a path (then set \code{output_dir}).
 #' Features may carry a sample ID column, or be in the same row order as
 #' \code{metadata}; a features table with samples as columns is transposed
-#' automatically.
+#' automatically. Metadata column names are matched ignoring case and
+#' punctuation, and an injection-order column called \code{Injection},
+#' \code{InjectionOrder}, \code{InjectionSequence} or \code{RunOrder} is found
+#' automatically. Without a batch column all samples form one batch; without
+#' an injection-order column drift correction is skipped.
 #'
 #' @section Overriding function arguments:
 #' Settings of the underlying functions are passed through \code{...} as one
@@ -31,17 +70,24 @@
 #' \preformatted{
 #' render_metabolomics("serum.xlsx", features_sheet = "features",
 #'   metadata_sheet = "metadata",
-#'   run_foldchange = list(arrange = c("Control", "Case"), up = 2),
-#'   plot_volcano   = list(pval = 0.01),
+#'   run_foldchange = list(up = 2),          # fold-change threshold (down = 1/2)
+#'   run_diff       = list(test_alpha = 0.01),
+#'   run_regreg     = list(alpha = 1),       # LASSO instead of elastic net
 #'   run_DIpreprocess = list(missing_threshold = 0.3))
 #' }
 #' Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
-#' \code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{run_pls}},
-#' \code{\link{plot_score}} (PCA and PLS plots), \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override \code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
-#' \code{\link{get_volcanodata}}, \code{\link{plot_volcano}}, \code{\link{plot_meanmap}},
-#' \code{\link{run_auc}}. Argument names are checked against the function, and a
-#' supplied value replaces the workflow's default (including \code{NULL}).
-#' Data inputs (\code{x}) cannot be overridden.
+#' \code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{plot_scree}},
+#' \code{\link{run_pls}}, \code{\link{plot_score}} (PCA and PLS plots),
+#' \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override
+#' \code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
+#' \code{\link{plot_volcano}}, \code{\link{plot_meanmap}}, \code{\link{run_auc}},
+#' \code{\link{run_regreg}}. Argument names are checked against the function,
+#' and a supplied value replaces the workflow's default (including \code{NULL}).
+#' Arguments the workflow sets itself (the data, the groups compared, and the
+#' thresholds shared by several steps) cannot be overridden; the thresholds
+#' come from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
+#' (\code{test_alpha}, \code{p_adjust_method}) and \code{run_auc}
+#' (\code{min_vip}), and every table and figure uses them.
 #'
 #' @param features Path to the features file (or the combined file), or a data frame.
 #' @param metadata Path to the metadata file, or a data frame. Omit when
@@ -52,7 +98,14 @@
 #' @param output_dir Folder that will contain \code{results/}. Default: the
 #'   folder of the \code{features} file.
 #' @param sample_id_col,group_col,batch_col,injection_col Metadata column names.
-#' @param qc_types Group labels identifying QC samples.
+#' @param qc_types Group labels identifying QC samples. When left at the
+#'   default, labels such as \code{"PQC"} or \code{"Pooled QC"} (a word
+#'   \code{QC}, alone or after one letter) are recognised as QC too; give the
+#'   argument to use exactly the labels listed.
+#' @param blank_types Group labels identifying blank samples, which are used
+#'   for blank filtering and then removed. \code{NULL} (default) recognises
+#'   labels containing the word \code{blank} or \code{blk}; \code{character(0)}
+#'   means none.
 #' @param normalize_method Normalization method (e.g. \code{"median"}, \code{"sum"},
 #'   \code{"pqn_global"}); see \code{dimsprepr::run_DIpreprocess}.
 #' @param norm_factor_col Numeric metadata column with per-sample normalization
@@ -61,7 +114,19 @@
 #' @param normalize_qc_method How QC samples are normalized when
 #'   \code{norm_factor_col} is used (QC rows usually have no value): \code{"median"},
 #'   \code{"mean"} or \code{"none"} (default). Ignored without \code{norm_factor_col}.
-#' @param control_group Reference group for ROC (two-group designs).
+#' @param control_group Reference group: the denominator of fold changes and
+#'   the control of ROC curves in every comparison that involves it. When
+#'   \code{NULL}, a single group whose name contains \code{control},
+#'   \code{healthy}, \code{normal}, \code{placebo}, \code{baseline},
+#'   \code{vehicle} or \code{sham} is used; otherwise none.
+#' @param group_order Order of the study groups in tables and figures.
+#'   Comparisons are "later vs earlier", so with \code{c("Mild", "Severe")}
+#'   the comparison is "Severe vs Mild". Default: alphabetical, with the
+#'   reference group first.
+#' @param cores Cores for the feature-wise statistical tests. Default: up to
+#'   8, one fewer than available.
+#' @param seed Random seed for cross-validation folds, permutation tests and
+#'   bootstrap intervals, so the report is reproducible.
 #' @param ... Per-function argument lists, see above.
 #' @param overwrite If \code{FALSE} (default) an existing report is never replaced:
 #'   a timestamp (\code{_YYYYmmdd-HHMMSS}) is appended to the new file names.
@@ -70,23 +135,32 @@
 #' @param quiet Set \code{FALSE} to see Quarto's progress output.
 #'
 #' @return Invisibly, the path of the HTML report.
+#' @seealso \code{\link{run_pca}}, \code{\link{run_pls}},
+#'   \code{\link{run_foldchange}}, \code{\link{run_diff}},
+#'   \code{\link{run_auc}}, \code{\link{run_regreg}}
 #' @export
 render_metabolomics <- function(features, metadata = NULL,
                                 features_sheet = NULL, metadata_sheet = NULL,
                                 metadata_cols = NULL, name = NULL, output_dir = NULL,
                                 sample_id_col = "Sample", group_col = "Group",
                                 batch_col = "Batch", injection_col = "InjectionSequence",
-                                qc_types = c("QC", "SQC", "EQC"),
+                                qc_types = c("QC", "SQC", "EQC"), blank_types = NULL,
                                 normalize_method = "median", norm_factor_col = NULL,
                                 normalize_qc_method = "none", control_group = NULL,
+                                group_order = NULL, cores = NULL, seed = 123,
                                 ..., overwrite = FALSE, timestamp = FALSE, quiet = TRUE) {
-  for (p in c("quarto", "dimsprepr", "gt"))
+  for (p in c("quarto", "dimsprepr", "DT", "ropls", "glmnet", "caret", "knitr"))
     if (!requireNamespace(p, quietly = TRUE))
       stop("Package '", p, "' is required.", call. = FALSE)
-  src <- system.file("workflows", package = "pondeR")
+  src <- system.file("workflows", "metabolomics_report.qmd", package = "pondeR")
   if (!nzchar(src)) stop("Bundled workflow not found; reinstall pondeR.", call. = FALSE)
+  if (is.null(quarto::quarto_path()))
+    stop("Quarto was not found. Install it from https://quarto.org or set the ",
+         "QUARTO_PATH environment variable.", call. = FALSE)
 
   over <- .wf_check_overrides(list(...))
+  thr  <- .wf_thresholds(over)
+  cores <- as.integer(cores %||% max(1L, min(8L, parallel::detectCores() - 1L, na.rm = TRUE)))
 
   if (is.null(output_dir)) {
     if (!is.character(features))
@@ -97,49 +171,58 @@ render_metabolomics <- function(features, metadata = NULL,
     name <- if (is.character(features)) tools::file_path_sans_ext(basename(features)) else "dataset"
   name <- gsub("[^A-Za-z0-9._-]+", "_", name)
 
+  message("Reading and checking the input...")
   d <- .wf_prepare(features, metadata, features_sheet, metadata_sheet, metadata_cols,
                    sample_id_col, group_col, batch_col, injection_col)
+  types <- .wf_types(d$metadata[[d$cols$group]], qc_types, blank_types,
+                     auto_qc = missing(qc_types), auto_blank = is.null(blank_types))
+  if (!length(types$groups))
+    stop("No study groups: every group label is a QC or blank label (",
+         paste(c(types$qc, types$blank), collapse = ", "), ").", call. = FALSE)
 
-  # Preprocess here so input problems surface immediately, not inside Quarto
-  prep_args <- list(
-    x = d$features, metadata = d$metadata, sample_id_col = sample_id_col,
-    group_col = group_col, qc_types = qc_types, batch_col = batch_col,
-    injection_col = injection_col, normalize_method = normalize_method,
-    norm_factor_col = norm_factor_col,
-    normalize_qc_method = if (is.null(norm_factor_col)) "none" else normalize_qc_method,
-    verbose = FALSE)
-  di <- do.call(dimsprepr::run_DIpreprocess, .wf_merge(prep_args, over$run_DIpreprocess))
-  if (!is.null(di$error))
-    stop("Preprocessing failed: ", di$error, call. = FALSE)
-  if (anyNA(di$data_nonpls))
-    warning("Preprocessed data still contain missing values (e.g. drift correction ",
-            "failed for some features); PCA/PLS steps will fail. Check the QC samples per batch.",
-            call. = FALSE)
+  message("Preprocessing...")
+  set.seed(seed)
+  pp <- .wf_preprocess(d, types, list(normalize_method = normalize_method,
+                                      norm_factor_col = norm_factor_col,
+                                      normalize_qc_method = normalize_qc_method), over)
+  message("Running the analyses (this can take a few minutes)...")
+  res <- .wf_analyse(pp, d, types, control_group, group_order, thr, over, cores, seed)
+  res$meta <- list(
+    name = name, date = Sys.time(), seed = seed, cores = cores,
+    files = vapply(list(features = features, metadata = metadata), function(f)
+      if (is.character(f)) normalizePath(f, mustWork = FALSE) else if (is.null(f))
+        "(in the features file)" else "(data frame)", ""),
+    settings = list(qc_types = qc_types, blank_types = blank_types,
+                    normalize_method = normalize_method, norm_factor_col = norm_factor_col,
+                    normalize_qc_method = normalize_qc_method,
+                    control_group = control_group, group_order = group_order),
+    versions = vapply(c("pondeR", "dimsprepr", "ropls", "glmnet", "pROC"),
+                      function(p) as.character(utils::packageVersion(p)), ""))
+  res$over <- over
+  res$thr  <- thr
 
   res_dir <- file.path(output_dir, "results")
   dir.create(res_dir, showWarnings = FALSE, recursive = TRUE)
   res_dir <- normalizePath(res_dir)
   name <- .wf_output_name(res_dir, name, overwrite, timestamp)
+  res$meta$name <- name
+  results_file <- file.path(res_dir, paste0(name, "_results.rds"))
+  saveRDS(res, results_file)
 
   # Render from a temp copy so nothing but the outputs is written to disk
+  message("Writing the report...")
   tmp <- tempfile("pondeR_workflow_"); dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-  file.copy(file.path(src, "metabolomics_report.qmd"), tmp)
-  spec_file <- file.path(tmp, "spec.rds")
-  saveRDS(list(di = di, over = over, name = name, group_col = group_col,
-               sample_id_col = sample_id_col, batch_col = batch_col,
-               injection_col = injection_col, qc_types = qc_types,
-               control_group = control_group,
-               results_file = file.path(res_dir, paste0(name, "_results.rds"))),
-          spec_file)
-
+  file.copy(src, tmp)
   report <- paste0(name, "_report.html")
+  assets <- file.path(tmp, "wf_assets")
   tryCatch(
     quarto::quarto_render(file.path(tmp, "metabolomics_report.qmd"),
-                          execute_params = list(spec_file = spec_file),
+                          execute_params = list(spec_file = results_file, asset_dir = assets),
                           execute_dir = tmp, output_file = report, quiet = quiet),
     error = function(e) stop("Report rendering failed; rerun with `quiet = FALSE` for details.\n",
                              conditionMessage(e), call. = FALSE))
+  .wf_inject(file.path(tmp, report), assets)
 
   out <- file.path(res_dir, report)
   file.copy(file.path(tmp, report), out, overwrite = TRUE)
@@ -147,7 +230,7 @@ render_metabolomics <- function(features, metadata = NULL,
   invisible(out)
 }
 
-# ---- internals -------------------------------------------------------------
+# ---- overrides --------------------------------------------------------------
 
 .wf_functions <- function() {
   s3 <- function(g, cls) formals(utils::getS3method(g, cls, envir = asNamespace("pondeR")))
@@ -156,17 +239,35 @@ render_metabolomics <- function(features, metadata = NULL,
     plot_beforeafter      = formals(dimsprepr::plot_beforeafter),
     plot_dist_beforeafter = formals(dimsprepr::plot_dist_beforeafter),
     run_pca               = formals(run_pca),
+    plot_scree            = formals(plot_scree),
     run_pls               = formals(run_pls),
     plot_score            = c(s3("plot_score", "run_pca"), s3("plot_score", "run_pls")),
     plot_score.pca        = s3("plot_score", "run_pca"),
     plot_score.pls        = s3("plot_score", "run_pls"),
     run_foldchange        = formals(run_foldchange),
     run_diff              = formals(run_diff),
-    get_volcanodata       = formals(get_volcanodata),
     plot_volcano          = formals(plot_volcano),
     plot_meanmap          = formals(plot_meanmap),
-    run_auc               = formals(run_auc))
+    run_auc               = formals(run_auc),
+    run_regreg            = formals(run_regreg))
 }
+
+# Arguments the workflow sets itself: data, the groups compared, and the
+# thresholds every table and figure must share (set those in run_foldchange,
+# run_diff and run_auc instead).
+.wf_reserved <- list(
+  run_DIpreprocess = c("metadata", "verbose"),
+  run_pca          = c("metadata", "group", "exclude"),
+  plot_scree       = "pca_result",
+  run_pls          = c("metadata", "group", "exclude"),
+  run_foldchange   = c("metadata", "group", "arrange", "filter", "select"),
+  run_diff         = c("metadata", "outcome", "group", "filter", "summary_table", "simplify",
+                       "group_order", "within", "subject_id", "paired", "subgroup"),
+  plot_volcano     = c("y", "z", "group", "features", "up", "down", "pval"),
+  plot_meanmap     = c("metadata", "group", "group_order"),
+  run_auc          = c("y", "remove", "metadata", "set_control", "include_cols",
+                       "include_rows", "plot", "up", "down", "p_value"),
+  run_regreg       = c("metadata", "pred", "ref", "qc_types"))
 
 # Validate `...`: named lists keyed by function, with argument names that exist
 .wf_check_overrides <- function(over) {
@@ -184,12 +285,13 @@ render_metabolomics <- function(features, metadata = NULL,
       stop("`", fn, "` must be a named list of arguments, e.g. ", fn, " = list(arg = value).",
            call. = FALSE)
     ok <- names(fns[[fn]])
+    reserved <- c("x", "res", .wf_reserved[[sub("\\..*$", "", fn)]])
     # Functions taking `...` (forwarded elsewhere) cannot be checked by name
-    bad <- if ("..." %in% ok && !fn %in% c("get_volcanodata")) character(0) else setdiff(names(o), ok)
-    bad <- union(bad, intersect(names(o), c("x", "res")))
+    bad <- if ("..." %in% ok) character(0) else setdiff(names(o), ok)
+    bad <- union(bad, intersect(names(o), reserved))
     if (length(bad))
       stop("Argument(s) not allowed for ", fn, ": ", paste(bad, collapse = ", "),
-           ". Allowed: ", paste(setdiff(ok, c("x", "res", "...")), collapse = ", "),
+           ". Allowed: ", paste(setdiff(ok, c(reserved, "...")), collapse = ", "),
            call. = FALSE)
   }
   over
@@ -201,7 +303,7 @@ render_metabolomics <- function(features, metadata = NULL,
   defaults
 }
 
-# Called from the report: run `fn` with workflow defaults, overridden by the user's
+# Run `fn` with workflow defaults, overridden by the user's;
 # plot_score.pca / plot_score.pls call plot_score; their overrides win over plot_score's
 .wf_call <- function(fn, defaults, over) {
   base <- if (startsWith(fn, "plot_score.")) "plot_score" else fn
@@ -212,14 +314,31 @@ render_metabolomics <- function(features, metadata = NULL,
   do.call(f, .wf_merge(defaults, ov))
 }
 
+# Thresholds shared by every table and figure
+.wf_thresholds <- function(over) {
+  up   <- over$run_foldchange$up %||% 1.5
+  down <- over$run_foldchange$down %||% (1 / up)
+  thr  <- list(up = up, down = down, p = over$run_diff$test_alpha %||% 0.05,
+               p_adjust = over$run_diff$p_adjust_method %||% "BH",
+               vip = over$run_auc$min_vip %||% 1, auc = 0.7)
+  if (!is.numeric(up) || length(up) != 1L || up <= 1 ||
+      !is.numeric(down) || length(down) != 1L || down <= 0 || down >= 1)
+    stop("Fold-change thresholds need up > 1 and 0 < down < 1 (run_foldchange).", call. = FALSE)
+  if (!is.numeric(thr$p) || thr$p <= 0 || thr$p >= 1)
+    stop("run_diff test_alpha must be between 0 and 1.", call. = FALSE)
+  thr
+}
+
+# ---- input ------------------------------------------------------------------
+
 .wf_read <- function(x, sheet, what) {
   if (is.data.frame(x) || is.matrix(x)) return(as.data.frame(x, check.names = FALSE))
   if (!is.character(x) || length(x) != 1 || !file.exists(x))
     stop(what, " file not found: ", x, call. = FALSE)
   ext <- tolower(tools::file_ext(x))
   switch(ext,
-    csv = utils::read.csv(x, check.names = FALSE),
-    tsv = , txt = utils::read.delim(x, check.names = FALSE),
+    csv = utils::read.csv(x, check.names = FALSE, fileEncoding = "UTF-8-BOM"),
+    tsv = , txt = utils::read.delim(x, check.names = FALSE, fileEncoding = "UTF-8-BOM"),
     xlsx = , xls = {
       if (!requireNamespace("openxlsx", quietly = TRUE))
         stop("Package 'openxlsx' is required for Excel files.", call. = FALSE)
@@ -237,9 +356,23 @@ render_metabolomics <- function(features, metadata = NULL,
     stop("Unsupported ", what, " file type '.", ext, "' (use csv, tsv/txt or xlsx).", call. = FALSE))
 }
 
-# Load + validate; returns list(features, metadata) with matching rows
+# Metadata column `nm`, matched ignoring case and punctuation; `alts` are
+# accepted synonyms. NULL when absent and not required.
+.wf_col <- function(nm, have, alts = character(), required = TRUE, what = nm) {
+  if (nm %in% have) return(nm)
+  key <- function(s) gsub("[^a-z0-9]", "", tolower(s))
+  hit <- have[key(have) %in% key(c(nm, alts))]
+  if (length(hit)) return(hit[1])
+  if (required)
+    stop("Metadata has no ", what, " column '", nm, "'. Columns: ",
+         paste(have, collapse = ", "), call. = FALSE)
+  NULL
+}
+
+# Load + validate; returns list(features, metadata, cols, notes) with matching rows
 .wf_prepare <- function(features, metadata, features_sheet, metadata_sheet,
                         metadata_cols, sample_id_col, group_col, batch_col, injection_col) {
+  notes <- character()
   # Workbook with metadata in a second sheet of the same file
   if (is.null(metadata) && !is.null(metadata_sheet)) metadata <- features
   ft <- .wf_read(features, features_sheet, "features")
@@ -257,18 +390,26 @@ render_metabolomics <- function(features, metadata = NULL,
     md <- .wf_read(metadata, metadata_sheet, "metadata")
   }
 
-  if (!sample_id_col %in% names(md))
-    stop("Metadata has no sample ID column '", sample_id_col, "'. Columns: ",
-         paste(names(md), collapse = ", "), call. = FALSE)
-  ids <- as.character(md[[sample_id_col]])
+  sid <- tryCatch(.wf_col(sample_id_col, names(md), c("SampleID", "Sample_ID", "Sample Name")),
+                  error = function(e) stop("Metadata has no sample ID column '", sample_id_col,
+                                           "'. Columns: ", paste(names(md), collapse = ", "),
+                                           call. = FALSE))
+  cols <- list(sample = sid,
+               group = .wf_col(group_col, names(md), what = "group"),
+               batch = .wf_col(batch_col, names(md), required = FALSE),
+               injection = .wf_col(injection_col, names(md),
+                                   c("Injection", "InjectionOrder", "InjectionSequence",
+                                     "RunOrder", "Run order"), required = FALSE))
+  for (k in c("sample", "group", "batch", "injection"))
+    if (!is.null(cols[[k]]) && !cols[[k]] %in% c(sample_id_col, group_col, batch_col, injection_col))
+      notes <- c(notes, sprintf("The %s column was taken from metadata column '%s'.",
+                                if (k == "injection") "injection-order" else k, cols[[k]]))
+  ids <- as.character(md[[cols$sample]])
   if (anyDuplicated(ids)) stop("Sample IDs in metadata are not unique.", call. = FALSE)
-  for (cl in c(group_col, batch_col, injection_col))
-    if (!cl %in% names(md)) stop("Metadata has no column '", cl, "'. Columns: ",
-                                 paste(names(md), collapse = ", "), call. = FALSE)
 
   # Orient features: samples in rows, ordered like metadata
-  if (sample_id_col %in% names(ft)) {
-    rownames(ft) <- as.character(ft[[sample_id_col]]); ft[[sample_id_col]] <- NULL
+  if (cols$sample %in% names(ft)) {
+    rownames(ft) <- as.character(ft[[cols$sample]]); ft[[cols$sample]] <- NULL
   } else if (all(ids %in% names(ft))) {
     first <- ft[[1]]
     if (!is.numeric(first)) { r <- ft[-1]; rownames(r) <- as.character(first); ft <- r }
@@ -278,6 +419,7 @@ render_metabolomics <- function(features, metadata = NULL,
     rownames(ft) <- as.character(ft[[1]]); ft <- ft[-1]
   } else if (nrow(ft) == nrow(md)) {
     message("No sample IDs in features; assuming the same row order as metadata.")
+    notes <- c(notes, "The features file has no sample ID column; its rows were matched to the metadata by position.")
     rownames(ft) <- ids
   } else {
     stop("Cannot match features to metadata: features have ", nrow(ft), " rows, metadata ",
@@ -286,6 +428,10 @@ render_metabolomics <- function(features, metadata = NULL,
   if (!all(ids %in% rownames(ft)))
     stop(sum(!ids %in% rownames(ft)), " metadata sample(s) missing from features, e.g. ",
          paste(utils::head(ids[!ids %in% rownames(ft)], 3), collapse = ", "), call. = FALSE)
+  extra <- setdiff(rownames(ft), ids)
+  if (length(extra))
+    notes <- c(notes, sprintf("%d feature row(s) without metadata were ignored (e.g. %s).",
+                              length(extra), paste(utils::head(extra, 3), collapse = ", ")))
   ft <- ft[ids, , drop = FALSE]
   rownames(md) <- ids
 
@@ -293,7 +439,33 @@ render_metabolomics <- function(features, metadata = NULL,
   if (length(bad))
     stop(length(bad), " non-numeric feature column(s), e.g. ", paste(utils::head(bad, 3), collapse = ", "),
          ". For a combined table list extra metadata columns in `metadata_cols`.", call. = FALSE)
-  list(features = ft, metadata = md)
+  fn <- names(ft)
+  fn[is.na(fn) | !nzchar(fn)] <- paste0("Feature_", which(is.na(fn) | !nzchar(fn)))
+  if (anyDuplicated(fn)) {
+    notes <- c(notes, sprintf("%d duplicated feature name(s) were made unique (suffix .1, .2, ...).",
+                              sum(duplicated(fn))))
+    fn <- make.unique(fn)
+  }
+  names(ft) <- fn
+
+  # Group labels: trimmed; samples without a group cannot be analysed
+  g <- trimws(as.character(md[[cols$group]]))
+  if (!identical(g, as.character(md[[cols$group]])))
+    notes <- c(notes, "Leading/trailing spaces were removed from group labels.")
+  md[[cols$group]] <- g
+  no_grp <- is.na(g) | !nzchar(g)
+  if (any(no_grp)) {
+    notes <- c(notes, sprintf("%d sample(s) without a group label were removed: %s.",
+                              sum(no_grp), paste(utils::head(ids[no_grp], 10), collapse = ", ")))
+    ft <- ft[!no_grp, , drop = FALSE]; md <- md[!no_grp, , drop = FALSE]
+  }
+  if (is.null(cols$batch)) {
+    cols$batch <- "Batch"; md$Batch <- 1L
+    notes <- c(notes, "No batch column: all samples were treated as one batch.")
+  }
+  if (is.null(cols$injection))
+    notes <- c(notes, "No injection-order column: drift correction is not possible and plots use the file order.")
+  list(features = ft, metadata = md, cols = cols, notes = notes)
 }
 
 # Report/results base name; stamped when asked, or when an earlier report exists
@@ -302,4 +474,1116 @@ render_metabolomics <- function(features, metadata = NULL,
   if (isTRUE(timestamp) || (!isTRUE(overwrite) && any(taken)))
     name <- paste0(name, "_", format(Sys.time(), "%Y%m%d-%H%M%S"))
   name
+}
+
+# Sample types from group labels.
+# simplified: name patterns ("QC" as a word or after one letter; "blank"/"blk")
+# catch the usual labels; give qc_types / blank_types to be exact.
+.wf_types <- function(groups, qc_types, blank_types, auto_qc = TRUE, auto_blank = TRUE) {
+  lv <- unique(as.character(groups))
+  lo <- tolower(lv)
+  qc <- intersect(qc_types, lv)
+  if (auto_qc) qc <- union(qc, lv[grepl("(^|[^a-z])[a-z]?qcs?([^a-z]|$)", lo)])
+  blank <- intersect(blank_types, lv)
+  if (auto_blank) blank <- union(blank, lv[grepl("(^|[^a-z])(blanks?|blk)([^a-z]|$)", lo)])
+  blank <- setdiff(blank, qc)
+  list(qc = qc, blank = blank, groups = setdiff(lv, c(qc, blank)))
+}
+
+.wf_type_of <- function(g, types)
+  ifelse(g %in% types$qc, "QC", ifelse(g %in% types$blank, "Blank", "Study sample"))
+
+# Group order, reference group and the pairs compared ("later vs earlier")
+.wf_groups <- function(groups, control_group = NULL, group_order = NULL) {
+  ord <- if (is.null(group_order)) sort(groups) else
+    c(intersect(group_order, groups), sort(setdiff(groups, group_order)))
+  ref <- control_group
+  auto <- FALSE
+  if (is.null(ref)) {
+    # simplified: one group named like a control becomes the reference
+    hit <- groups[grepl("\\b(controls?|ctrls?|healthy|normal|placebo|baseline|vehicle|sham)\\b",
+                        groups, ignore.case = TRUE)]
+    if (length(hit) == 1L) { ref <- hit; auto <- TRUE }
+  } else if (!ref %in% groups) {
+    stop("control_group '", ref, "' is not a study group with at least 3 samples. Groups: ",
+         paste(groups, collapse = ", "), call. = FALSE)
+  }
+  if (!is.null(ref)) ord <- c(ref, setdiff(ord, ref))
+  pairs <- if (length(ord) >= 2L)
+    lapply(utils::combn(seq_along(ord), 2L, simplify = FALSE),
+           function(i) c(test = ord[i[2]], ref = ord[i[1]])) else list()
+  names(pairs) <- vapply(pairs, function(p) paste(p[["test"]], "vs", p[["ref"]]), "")
+  list(order = ord, ref = ref, auto_ref = auto, pairs = pairs)
+}
+
+# ---- analysis log -----------------------------------------------------------
+
+.wf_log <- function() {
+  e <- new.env()
+  e$rows <- list()
+  e$add <- function(section, type, message)
+    e$rows[[length(e$rows) + 1L]] <- data.frame(Section = section, Type = type,
+                                                Message = message, stringsAsFactors = FALSE)
+  e$df <- function() if (length(e$rows)) unique(do.call(rbind, e$rows)) else
+    data.frame(Section = character(), Type = character(), Message = character())
+  e
+}
+
+.wf_fail <- function(message) structure(list(message = message), class = "wf_fail")
+.wf_failed <- function(x) is.null(x) || inherits(x, "wf_fail")
+
+# Evaluate `expr`; errors become a wf_fail, warnings go to the log
+.wf_try <- function(expr, log, section) {
+  w <- character()
+  val <- withCallingHandlers(
+    tryCatch(expr, error = function(e) .wf_fail(conditionMessage(e))),
+    warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") },
+    message = function(cm) invokeRestart("muffleMessage"))
+  for (m in unique(w)) log$add(section, "Warning", m)
+  if (inherits(val, "wf_fail")) log$add(section, "Failed", val$message)
+  val
+}
+
+# ---- preprocessing ----------------------------------------------------------
+
+# run_DIpreprocess with fallbacks for what the data cannot support
+.wf_preprocess <- function(d, types, settings, over) {
+  cols <- d$cols
+  args <- list(
+    x = d$features, metadata = d$metadata, sample_id_col = cols$sample,
+    group_col = cols$group,
+    qc_types = if (length(types$qc)) types$qc else "QC",   # run_filterRSD needs a label
+    batch_col = cols$batch, injection_col = cols$injection %||% "InjectionSequence",
+    norm_factor_col = settings$norm_factor_col,
+    blank_types = if (length(types$blank)) types$blank,
+    normalize_method = settings$normalize_method,
+    normalize_qc_method = if (is.null(settings$norm_factor_col)) "none" else settings$normalize_qc_method,
+    verbose = FALSE)
+  args <- .wf_merge(args, over$run_DIpreprocess)
+  log <- list()
+  add <- function(step, problem, action, reason = "")
+    log[[length(log) + 1L]] <<- data.frame(Step = step, Problem = problem, Action = action,
+                                           Reason = reason, stringsAsFactors = FALSE)
+  run <- function(a) {
+    w <- character()
+    di <- withCallingHandlers(suppressMessages(do.call(dimsprepr::run_DIpreprocess, a)),
+                              warning = function(cw) {
+                                w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning")
+                              })
+    if (inherits(di, "run_DIpreprocess_multi"))
+      stop("render_metabolomics() needs one preprocessing combination: give single ",
+           "normalization, transformation and scaling methods.", call. = FALSE)
+    list(di = di, warnings = unique(w))
+  }
+  r <- run(args)
+
+  # Drift correction: the error happened after the missing filter but before
+  # the corrected data existed
+  in_drift <- function(di) !is.null(di$error) &&
+    "After missing filter" %in% di$dimensions$Step && !"After drift correction" %in% di$dimensions$Step
+  if (in_drift(r$di) && !identical(args$drift_method, "none")) {
+    grp <- d$metadata[[cols$group]]
+    is_qc <- grp %in% types$qc
+    n_qc <- if (any(is_qc)) table(d$metadata[[cols$batch]][is_qc]) else integer()
+    first_err <- r$di$error
+    min_qc <- args$drift_args$min_QC %||% 5
+    if (length(n_qc) && all(n_qc >= 4) && min_qc > 4) {
+      a2 <- args; a2$drift_args$min_QC <- 4
+      r2 <- run(a2)
+      if (is.null(r2$di$error)) {
+        add("Drift/batch correction", first_err,
+            "Retried with min_QC = 4 (the smallest number of QC injections a smoothing curve needs); this worked.",
+            "a batch has fewer than 5 QC injections")
+        r <- r2; args <- a2
+      }
+    }
+    if (in_drift(r$di)) {
+      qc_txt <- paste(sprintf("batch %s = %d", names(n_qc), as.integer(n_qc)), collapse = ", ")
+      why <- if (!any(is_qc)) "There are no QC samples, so QC-based correction is impossible." else
+        sprintf("QC injections per batch: %s. QC-based correction needs at least 4-5 QC injections per batch, spread over the run.", qc_txt)
+      a3 <- args; a3$drift_method <- "none"
+      r <- run(a3); args <- a3
+      add("Drift/batch correction", paste(first_err, why),
+          "Drift and batch correction were skipped (drift_method = 'none'); the data are analysed uncorrected.",
+          if (!any(is_qc)) "no QC samples" else sprintf("too few QC injections (%s; at least 4-5 per batch are needed)", qc_txt))
+    }
+  }
+
+  # Quality filters removing everything: relax step by step
+  if (!is.null(r$di$error) && grepl("RSD filter|quality filtering", r$di$error)) {
+    for (t in c(0.5, 1)) {
+      if (t <= (args$rsd_threshold %||% 0.3)) next
+      a2 <- args; a2$rsd_threshold <- t
+      r2 <- run(a2)
+      add("Quality filtering", r$di$error,
+          sprintf("Retried with the QC RSD threshold relaxed to %.0f%%%s.", t * 100,
+                  if (is.null(r2$di$error)) "; this worked" else "; still no feature passed"),
+          "no feature passed the QC precision filter")
+      if (is.null(r2$di$error)) { r <- r2; args <- a2; break }
+    }
+  }
+  if (!is.null(r$di$error))
+    stop("Preprocessing failed: ", r$di$error, call. = FALSE)
+  for (w in r$warnings) add("Preprocessing", w, "Warning from run_DIpreprocess().")
+  list(di = r$di, args = args,
+       log = if (length(log)) do.call(rbind, log) else
+         data.frame(Step = character(), Problem = character(), Action = character(),
+                    Reason = character()))
+}
+
+# QC relative standard deviation of each feature (missing values ignored)
+.wf_rsd <- function(x, rows) {
+  x <- as.matrix(x)[rows, , drop = FALSE]
+  r <- apply(x, 2L, stats::sd, na.rm = TRUE) / colMeans(x, na.rm = TRUE)
+  r[!is.finite(r)] <- NA
+  r
+}
+
+# Input data: dimensions, sample types, missing values, design balance
+.wf_overview <- function(d, types) {
+  x  <- as.matrix(d$features)
+  md <- d$metadata
+  cols <- d$cols
+  grp  <- as.character(md[[cols$group]])
+  type <- .wf_type_of(grp, types)
+  zero <- !is.na(x) & x == 0
+  miss <- is.na(x) | zero
+  inj  <- if (is.null(cols$injection)) seq_len(nrow(x)) else md[[cols$injection]]
+  design <- data.frame(Sample = rownames(x), Group = grp, Type = type,
+                       Batch = as.character(md[[cols$batch]]), Injection = inj,
+                       Missing = rowMeans(miss) * 100, stringsAsFactors = FALSE)
+  lv <- c(intersect(sort(types$groups), grp), intersect(types$qc, grp), intersect(types$blank, grp))
+  by_group <- do.call(rbind, lapply(lv, function(g) {
+    i <- grp == g
+    data.frame(Group = g, Type = type[i][1], Samples = sum(i),
+               `Zero values` = sum(zero[i, ]), `Empty (NA) values` = sum(is.na(x[i, ])),
+               `Missing values (%)` = mean(miss[i, ]) * 100,
+               `Median missing per sample (%)` = stats::median(rowMeans(miss[i, , drop = FALSE]) * 100),
+               `Features without missing values` = sum(colSums(miss[i, , drop = FALSE]) == 0),
+               check.names = FALSE, stringsAsFactors = FALSE)
+  }))
+  study <- type == "Study sample"
+  gb <- table(Group = grp, Batch = design$Batch)
+  balance <- NULL
+  st_tab <- table(grp[study], design$Batch[study])
+  if (nrow(st_tab) > 1L && ncol(st_tab) > 1L) {
+    chi <- suppressWarnings(stats::chisq.test(st_tab, correct = FALSE))
+    fp  <- tryCatch(stats::fisher.test(st_tab, simulate.p.value = TRUE, B = 5000)$p.value,
+                    error = function(e) NA_real_)
+    balance <- list(p = fp, cramer = sqrt(unname(chi$statistic) /
+                                            (sum(st_tab) * (min(dim(st_tab)) - 1))),
+                    absent = which(st_tab == 0, arr.ind = TRUE), table = st_tab)
+  }
+  qcb <- if (any(type == "QC")) tapply(inj[type == "QC"], design$Batch[type == "QC"], function(v)
+    c(n = length(v), first = min(v), last = max(v))) else NULL
+  list(n_samples = nrow(x), n_features = ncol(x), meta_cols = names(md),
+       n_cells = length(x), n_zero = sum(zero), n_na = sum(is.na(x)),
+       n_neg = sum(x < 0, na.rm = TRUE), design = design, by_group = by_group,
+       feature_missing = colMeans(miss[study, , drop = FALSE]) * 100,
+       group_batch = gb, balance = balance, qc_batches = qcb,
+       injection_from_file = is.null(cols$injection), notes = d$notes)
+}
+
+# Re-run the filtering steps with the stored parameters, so every number shown
+# in the report is exactly what the pipeline used
+.wf_prep_detail <- function(di, d, types) {
+  p <- di$parameters
+  meta <- di$metadata
+  out <- list()
+  out$missing <- suppressWarnings(dimsprepr::run_filtermissing(
+    di$data_raw, meta, threshold = p$missing_threshold, filter_by_group = p$missing_by_group,
+    any_group = p$missing_any_group, include_QC = p$missing_include_qc, group_col = "Group",
+    qc_types = p$qc_types, zero_as_missing = FALSE, absent_threshold = p$missing_absent_threshold,
+    sample_iqr = NULL, verbose = FALSE))
+  # Sample check (QComics) on the samples entering the missing-value step
+  kept0 <- setdiff(rownames(d$features), c(p$outliers,
+                   rownames(d$metadata)[d$metadata[[d$cols$group]] %in% p$blank_types]))
+  x0 <- as.matrix(d$features[kept0, colnames(di$data_raw), drop = FALSE])
+  x0[!is.na(x0) & x0 == 0] <- NA
+  m0 <- d$metadata[kept0, , drop = FALSE]
+  out$sample_check <- if (!is.null(p$missing_sample_iqr)) tryCatch(suppressWarnings(
+    dimsprepr::run_filtermissing(x0, m0, threshold = p$missing_threshold,
+      filter_by_group = p$missing_by_group, any_group = p$missing_any_group,
+      include_QC = p$missing_include_qc, group_col = d$cols$group, qc_types = p$qc_types,
+      zero_as_missing = FALSE, absent_threshold = p$missing_absent_threshold,
+      sample_iqr = p$missing_sample_iqr, verbose = FALSE)$sample_missing_rate),
+    error = function(e) NULL)
+
+  norm <- dimsprepr::run_normalize(
+    di$data_imputed, metadata = meta, method = p$normalize_method, factor_col = p$norm_factor_col,
+    ref_sample = p$normalize_ref_sample, qc_normalize = p$normalize_qc_method,
+    group_col = "Group_", qc_types = "QC", sample_id_col = "Sample", verbose = FALSE)$data
+  obs <- as.matrix(norm)
+  obs[is.na(as.matrix(di$data_corrected))] <- NA
+  rsd_qc <- if (identical(p$rsd_qc_type, "QC")) p$qc_types else p$rsd_qc_type
+  rsd <- suppressWarnings(dimsprepr::run_filterRSD(obs, meta, max_rsd = p$rsd_threshold,
+                                                   group_col = "Group", qc_types = rsd_qc,
+                                                   verbose = FALSE))
+  trans <- dimsprepr::run_transform(norm, method = p$transform_method, metadata = meta,
+                                    group_col = "Group_", qc_types = "QC", verbose = FALSE)$data
+  vf <- suppressWarnings(dimsprepr::run_filtervariance(
+    as.matrix(trans)[, rsd$features_kept, drop = FALSE], percentile = p$variance_percentile,
+    verbose = FALSE))
+  out$rsd <- rsd$rsd_values
+  out$rsd_kept <- rsd$features_kept
+  out$variance <- vf$variance_values
+  out$variance_threshold <- vf$variance_threshold
+  out$consistent <- setequal(vf$features_kept, di$features_final)
+
+  qc_rows <- meta$Group %in% p$qc_types
+  out$has_qc <- any(qc_rows)
+  if (any(qc_rows)) {
+    fc <- colnames(di$data_corrected)
+    out$rsd_raw <- .wf_rsd(di$data_missing_filtered[, fc, drop = FALSE], qc_rows)
+    out$rsd_corrected <- .wf_rsd(di$data_corrected, qc_rows)
+  }
+  na_corr <- is.na(as.matrix(di$data_corrected))
+  out$imputed <- sum(na_corr)
+  out$imputed_by_type <- tapply(rowSums(na_corr), .wf_type_of(meta$Group, types), sum)
+
+  # Fate of every input feature
+  f0 <- colnames(d$features)
+  fate <- data.frame(Feature = f0, Status = "Retained", Step = "Retained in final data",
+                     Detail = "", stringsAsFactors = FALSE)
+  set <- function(f, step, detail) {
+    i <- match(f, f0)
+    fate$Status[i] <<- "Removed"; fate$Step[i] <<- step; fate$Detail[i] <<- detail
+  }
+  ms <- out$missing$missingness_summary
+  gcols <- setdiff(names(ms), c("Feature", "Absent", "Kept"))
+  gone0 <- setdiff(f0, colnames(di$data_raw))
+  set(gone0, if (length(p$blank_types)) "Blank filter / no signal" else "No signal",
+      if (length(p$blank_types)) "Unstable in blanks (contaminant) or zero/empty in every sample" else
+        "Zero or empty in every sample")
+  f_miss <- setdiff(colnames(di$data_raw), colnames(di$data_missing_filtered))
+  if (length(f_miss)) {
+    mm <- ms[match(f_miss, ms$Feature), gcols, drop = FALSE]
+    set(f_miss, "Missing-value filter", apply(mm, 1L, function(v)
+      paste0("Missing: ", paste(sprintf("%s %.0f%%", gcols, v * 100), collapse = ", "))))
+  }
+  f_unc <- setdiff(colnames(di$data_missing_filtered), colnames(di$data_corrected))
+  if (length(f_unc)) set(f_unc, "Drift correction", "Too few measured QC values to fit a drift curve in at least one batch")
+  f_rsd <- setdiff(colnames(di$data_corrected), rsd$features_kept)
+  if (length(f_rsd)) set(f_rsd, "QC RSD filter",
+                         ifelse(is.na(out$rsd[f_rsd]), "QC RSD could not be computed (fewer than 2 measured QC values)",
+                                sprintf("QC RSD = %.1f%% (threshold %.0f%%)", out$rsd[f_rsd] * 100,
+                                        p$rsd_threshold * 100)))
+  f_var <- setdiff(rsd$features_kept, di$features_final)
+  if (length(f_var)) set(f_var, "Variance filter",
+                         sprintf("Variance = %.3g (cut-off %.3g, lowest %g%%)", out$variance[f_var],
+                                 out$variance_threshold, p$variance_percentile))
+  fate[["Missing in study samples (%)"]] <- .wf_overview_missing(d, types)[f0]
+  fate[["QC RSD (%)"]] <- unname(out$rsd[f0]) * 100
+  out$fate <- fate
+  out
+}
+
+.wf_overview_missing <- function(d, types) {
+  x <- as.matrix(d$features)
+  st <- .wf_type_of(d$metadata[[d$cols$group]], types) == "Study sample"
+  colMeans(is.na(x[st, , drop = FALSE]) | x[st, , drop = FALSE] == 0, na.rm = FALSE) * 100
+}
+
+# ---- analyses ---------------------------------------------------------------
+
+# Share of each component's variance explained by a factor (one-way ANOVA)
+.wf_eta2 <- function(scores, g, k = 5L, var_expl = NULL) {
+  scores <- as.matrix(scores)
+  k <- min(k, ncol(scores))
+  g <- factor(g)
+  if (nlevels(g) < 2L) return(NULL)
+  do.call(rbind, lapply(seq_len(k), function(i) {
+    a <- stats::anova(stats::lm(scores[, i] ~ g))
+    data.frame(Component = colnames(scores)[i],
+               `Variance explained (%)` = if (is.null(var_expl)) NA_real_ else var_expl[i],
+               `R-squared` = a[["Sum Sq"]][1] / sum(a[["Sum Sq"]]),
+               `F` = a[["F value"]][1], `p-value` = a[["Pr(>F)"]][1],
+               check.names = FALSE)
+  }))
+}
+
+# QC spread relative to study samples in the first two PCs
+.wf_qc_spread <- function(pca, qc) {
+  s <- as.matrix(pca$scores)[, 1:2, drop = FALSE]
+  is_qc <- pca$metadata$Group %in% qc
+  if (sum(is_qc) < 2L || sum(!is_qc) < 2L) return(NULL)
+  disp <- function(m) stats::median(sqrt(rowSums(sweep(m, 2L, colMeans(m))^2)))
+  q <- disp(s[is_qc, , drop = FALSE]); st <- disp(s[!is_qc, , drop = FALSE])
+  # Distance of the QC centre from the study-sample centre, in units of the
+  # study samples' typical spread: a pooled QC should sit near the middle
+  off <- sqrt(sum((colMeans(s[is_qc, , drop = FALSE]) - colMeans(s[!is_qc, , drop = FALSE]))^2)) / st
+  list(qc = q, study = st, ratio = q / st, offset = off)
+}
+
+.wf_pls_stats <- function(fit) {
+  o <- fit$pls_object
+  if (!methods::is(o, "opls")) return(NULL)
+  list(summary = o@summaryDF, model = o@modelDF, perm = o@suppLs$permMN, type = o@typeC)
+}
+
+# OPLS-DA -> OPLS-DA with one forced orthogonal component -> PLS-DA (two
+# groups); PLS-DA only for more groups
+.wf_pls_fit <- function(di, exclude, two, over, seed, log, section) {
+  n <- sum(!di$metadata$Group %in% exclude)
+  tries <- if (two) list(list(method = "oplsda"), list(method = "oplsda", orthoI = 1),
+                         list(method = "plsda")) else list(list(method = "plsda"))
+  why <- character()
+  for (a in tries) {
+    set.seed(seed)
+    fit <- .wf_try(.wf_call("run_pls", c(list(x = di, group = "Group", exclude = exclude,
+                                              crossvalI = min(10L, n), permI = 100,
+                                              verbose = FALSE), a), over), log, section)
+    label <- if (.wf_failed(fit)) toupper(a$method) else
+      switch(fit$method_used, oplsda = if (identical(fit$parameters$orthoI, 1))
+        "OPLS-DA (one orthogonal component forced)" else "OPLS-DA",
+        plsda = "PLS-DA", splsda = "sPLS-DA", fit$method_used)
+    ok <- !.wf_failed(fit) && !all(is.na(as.matrix(fit$scores))) &&
+      !is.na(fit$variance_explained[1])
+    if (ok) {
+      if (length(why)) log$add(section, "Fallback",
+                               paste0("Used ", label, " because: ", paste(why, collapse = "; ")))
+      return(list(fit = fit, label = label, attempts = why, stats = .wf_pls_stats(fit)))
+    }
+    why <- c(why, paste0(label, " - ", if (.wf_failed(fit)) fit$message else
+      "no component was significant in cross-validation"))
+  }
+  .wf_fail(paste(why, collapse = "; "))
+}
+
+# Elastic net: hold-out when every group can give >= 5 test samples, else
+# cross-validation only; lambda.min when the 1-SE rule keeps no feature
+.wf_enet <- function(x, meta, ref, over, seed, log, section) {
+  n_min <- min(table(meta$Group))
+  base <- list(x = x, metadata = meta, pred = "Group", ref = ref, qc_types = NULL,
+               alpha = 0.5, lambda = "1se", cv_folds = 10L, type_measure = "deviance",
+               train_percent = if (n_min >= 25) 0.8 else 1, seed = seed)
+  a <- .wf_merge(base, over$run_regreg)
+  fit <- .wf_try(do.call(run_regreg, a), log, section)
+  if (.wf_failed(fit)) return(fit)
+  nfeat <- function(f) length(setdiff(unique(f$BestModel$Coefficients$Feature), "(Intercept)"))
+  out <- list(fit = fit, args = a, rule = a$lambda, n_min = n_min, fallback = NULL)
+  if (nfeat(fit) == 0L && identical(a$lambda, "1se")) {
+    a2 <- a; a2$lambda <- "min"
+    fit2 <- .wf_try(do.call(run_regreg, a2), log, section)
+    if (!.wf_failed(fit2)) {
+      out$fallback <- sprintf(
+        "The one-standard-error rule (lambda = %.3g) kept no feature, i.e. a model without any feature was within one standard error of the best one. The lambda with the lowest cross-validated error (%.3g) was used instead and keeps %d feature(s).",
+        fit$BestModel$Lambda, fit2$BestModel$Lambda, nfeat(fit2))
+      log$add(section, "Fallback", out$fallback)
+      out$fit <- fit2; out$rule <- "min"; out$args <- a2
+    }
+  }
+  out$n_features <- nfeat(out$fit)
+  out
+}
+
+# One comparison: every analysis on the samples of these two groups only
+.wf_pair <- function(di, g1, g2, feats, thr, over, cores, seed, log) {
+  meta <- di$metadata
+  lab  <- paste(g1, "vs", g2)
+  sec  <- function(s) paste0(lab, ": ", s)
+  drop <- setdiff(unique(meta$Group), c(g1, g2))
+  rows <- meta$Group %in% c(g1, g2)
+  r <- list(label = lab, g1 = g1, g2 = g2,
+            n = c(sum(meta$Group == g1), sum(meta$Group == g2)))
+  r$pls <- .wf_pls_fit(di, drop, two = TRUE, over, seed, log, sec("OPLS-DA"))
+  r$fc <- .wf_try(.wf_call("run_foldchange", list(x = di, from = "normalized", arrange = c(g1, g2),
+                                                  filter = drop, up = thr$up, down = thr$down),
+                           over), log, sec("fold change"))
+  set.seed(seed)
+  r$diff <- .wf_try(.wf_call("run_diff", list(
+    x = di, outcome = feats, filter = drop, summary_table = TRUE, simplify = FALSE,
+    test_alpha = thr$p, p_adjust_method = thr$p_adjust, group_order = c(g1, g2),
+    num_cores = if (length(feats) >= 300L) cores else 1L), over), log, sec("statistical tests"))
+  dat <- .wf_pair_data(di, g1, g2, feats)
+  r$auc <- .wf_try(.wf_call("run_auc", list(x = dat, y = "Group", set_control = g2, plot = "none"),
+                            over), log, sec("ROC analysis"))
+  r$enet <- .wf_enet(di$data_nonpls[rows, feats, drop = FALSE], meta[rows, , drop = FALSE],
+                     ref = g2, over, seed, log, sec("elastic net"))
+  r$table <- .wf_pair_table(r, feats, thr)
+  r$roc <- .wf_roc_pick(r$table, thr, g1)
+  # Keep what the report needs; ROC curves are re-drawn from the data
+  if (!.wf_failed(r$auc)) r$auc <- list(auc_table = r$auc$auc_table)
+  if (!.wf_failed(r$diff)) r$diff <- list(summary_table = r$diff$summary_table)
+  r
+}
+
+# Normalized intensities of one comparison, for ROC curves (cut-offs in data units)
+.wf_pair_data <- function(di, g1, g2, feats) {
+  rows <- di$metadata$Group %in% c(g1, g2)
+  data.frame(Group = di$metadata$Group[rows],
+             di$data_normalized[rows, feats, drop = FALSE],
+             check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+# Integrated feature table of one comparison
+.wf_pair_table <- function(r, feats, thr) {
+  g1 <- r$g1; g2 <- r$g2
+  tb <- data.frame(Feature = feats, stringsAsFactors = FALSE)
+  if (!.wf_failed(r$fc)) {
+    fs <- r$fc$feature_stats
+    m <- match(feats, fs$feature)
+    tb[[sprintf("Mean (%s)", g1)]] <- fs$mean_num[m]
+    tb[[sprintf("Mean (%s)", g2)]] <- fs$mean_den[m]
+    tb[["Fold change"]] <- fs$fold_change[m]
+    tb[["log2 fold change"]] <- fs$log2_fc[m]
+  }
+  if (!.wf_failed(r$diff)) {
+    st <- as.data.frame(unclass(r$diff$summary_table), check.names = FALSE, stringsAsFactors = FALSE)
+    m <- match(feats, st$Variable)
+    tb$Test <- st$Test[m]
+    if ("ES" %in% names(st)) {
+      tb[["Effect size measure"]] <- st[["ES measure"]][m]
+      tb[["Effect size"]] <- st$ES[m]
+      tb[["Effect size 95% CI lower"]] <- st[["ES CI lower"]][m]
+      tb[["Effect size 95% CI upper"]] <- st[["ES CI upper"]][m]
+      tb[["Effect size magnitude"]] <- st$Magnitude[m]
+    }
+    tb[["p-value"]] <- .p_to_num(st[["p-value"]][m])
+    tb[["FDR-adjusted p-value"]] <- .p_to_num(st[["Adjusted p-value"]][m])
+  }
+  if (!.wf_failed(r$pls) && length(r$pls$fit$vip_scores))
+    tb$VIP <- unname(r$pls$fit$vip_scores[feats])
+  if (!.wf_failed(r$auc) && nrow(r$auc$auc_table)) {
+    au <- r$auc$auc_table
+    m <- match(feats, au$Predictor)
+    tb$AUC <- au$AUC[m]
+    tb[["AUC 95% CI lower"]] <- au[["95% CI lower"]][m]
+    tb[["AUC 95% CI upper"]] <- au[["95% CI upper"]][m]
+  }
+  if (!.wf_failed(r$enet)) {
+    cf <- r$enet$fit$BestModel$Coefficients
+    tb[["Elastic-net coefficient"]] <- cf$Coefficient[match(feats, cf$Feature)] %||% NA
+    tb[["Elastic-net coefficient"]][is.na(tb[["Elastic-net coefficient"]])] <- 0
+  }
+  lfc <- tb[["log2 fold change"]]
+  padj <- tb[["FDR-adjusted p-value"]]
+  if (!is.null(lfc))
+    tb$Direction <- ifelse(is.na(lfc), NA, ifelse(lfc > 0, paste("Higher in", g1),
+                                         ifelse(lfc < 0, paste("Lower in", g1), "No change")))
+  if (!is.null(lfc) && !is.null(padj)) {
+    sig <- !is.na(padj) & padj < thr$p
+    tb$Regulation <- ifelse(sig & lfc >= log2(thr$up), paste("Higher in", g1),
+                     ifelse(sig & lfc <= log2(thr$down), paste("Lower in", g1), "Not significant"))
+  }
+  # Evidence: how many of the criteria a feature meets (NA = criterion unavailable)
+  crit <- list(
+    `FDR < alpha`    = if (!is.null(padj)) !is.na(padj) & padj < thr$p,
+    `Fold change`    = if (!is.null(lfc)) !is.na(lfc) & (lfc >= log2(thr$up) | lfc <= log2(thr$down)),
+    `VIP`            = if (!is.null(tb$VIP)) !is.na(tb$VIP) & tb$VIP >= thr$vip,
+    `AUC`            = if (!is.null(tb$AUC)) !is.na(tb$AUC) & tb$AUC >= thr$auc,
+    `Elastic net`    = if (!is.null(tb[["Elastic-net coefficient"]])) tb[["Elastic-net coefficient"]] != 0)
+  crit <- Filter(Negate(is.null), crit)
+  lab <- c(`FDR < alpha` = sprintf("FDR < %g", thr$p),
+           `Fold change` = sprintf("FC >= %g or <= %.3g", thr$up, thr$down),
+           VIP = sprintf("VIP >= %g", thr$vip), AUC = sprintf("AUC >= %g", thr$auc),
+           `Elastic net` = "selected by elastic net")
+  if (length(crit)) {
+    cm <- do.call(cbind, crit)
+    tb[["Criteria met"]] <- rowSums(cm)
+    tb[["Criteria available"]] <- ncol(cm)
+    tb[["Which criteria"]] <- apply(cm, 1L, function(v) paste(lab[colnames(cm)][v], collapse = "; "))
+    ord <- order(-tb[["Criteria met"]], if (is.null(padj)) 0 else padj, na.last = TRUE)
+    tb <- tb[ord, , drop = FALSE]
+  }
+  rownames(tb) <- NULL
+  tb
+}
+
+# Features drawn as ROC curves: the strongest candidates, with fallbacks
+.wf_roc_pick <- function(tb, thr, g1, k = 6L) {
+  if (is.null(tb$AUC)) return(list(features = character(), rule = "No AUC values."))
+  sig <- if (is.null(tb[["FDR-adjusted p-value"]])) rep(FALSE, nrow(tb)) else
+    !is.na(tb[["FDR-adjusted p-value"]]) & tb[["FDR-adjusted p-value"]] < thr$p
+  reg <- if (is.null(tb$Regulation)) sig else tb$Regulation != "Not significant"
+  vip <- if (is.null(tb$VIP)) rep(TRUE, nrow(tb)) else !is.na(tb$VIP) & tb$VIP >= thr$vip
+  rules <- list(
+    list(sig & reg & vip, sprintf("significant (FDR < %g), beyond the fold-change thresholds%s",
+                                  thr$p, if (is.null(tb$VIP)) "" else sprintf(" and VIP >= %g", thr$vip))),
+    list(sig & reg, sprintf("significant (FDR < %g) and beyond the fold-change thresholds (no feature also had VIP >= %g)", thr$p, thr$vip)),
+    list(sig, sprintf("significant (FDR < %g) (no feature also passed the fold-change thresholds)", thr$p)),
+    list(rep(TRUE, nrow(tb)), "highest AUC among all features (exploratory: no feature was significant after FDR correction)"))
+  for (r in rules) {
+    cand <- tb[r[[1]] & !is.na(tb$AUC), , drop = FALSE]
+    if (nrow(cand)) {
+      cand <- cand[order(-cand$AUC), , drop = FALSE]
+      return(list(features = utils::head(cand$Feature, k), rule = r[[2]], n = nrow(cand)))
+    }
+  }
+  list(features = character(), rule = "No feature had an AUC.")
+}
+
+# Omnibus table: tests across all groups, with group means on the normalized scale
+.wf_omnibus_table <- function(dif, di, gp) {
+  st <- as.data.frame(unclass(dif$summary_table), check.names = FALSE, stringsAsFactors = FALSE)
+  feats <- st$Variable
+  dn <- as.matrix(di$data_normalized)
+  g <- di$metadata$Group
+  means <- vapply(gp$order, function(k) colMeans(dn[g == k, feats, drop = FALSE]), numeric(length(feats)))
+  if (is.null(dim(means))) means <- matrix(means, nrow = 1L)
+  colnames(means) <- sprintf("Mean (%s)", gp$order)
+  keep <- intersect(c("Variable", "Test", "Statistic", "df", "ES measure", "ES", "ES CI lower",
+                      "ES CI upper", "Magnitude", "Significant pairs", "Pairs tested", "p-value",
+                      "Adjusted p-value", "Significant", "Interpretation"), names(st))
+  out <- cbind(st[, c("Variable", "Test", "Statistic", "df")], as.data.frame(means, check.names = FALSE),
+               st[, setdiff(keep, c("Variable", "Test", "Statistic", "df")), drop = FALSE])
+  names(out) <- sub("^Variable$", "Feature", names(out))
+  names(out) <- sub("^ES measure$", "Effect size measure", names(out))
+  names(out) <- sub("^ES$", "Effect size", names(out))
+  names(out) <- sub("^ES CI lower$", "Effect size 95% CI lower", names(out))
+  names(out) <- sub("^ES CI upper$", "Effect size 95% CI upper", names(out))
+  names(out) <- sub("^Magnitude$", "Effect size magnitude", names(out))
+  names(out) <- sub("^Adjusted p-value$", "FDR-adjusted p-value", names(out))
+  out[["p-value"]] <- .p_to_num(out[["p-value"]])
+  out[["FDR-adjusted p-value"]] <- .p_to_num(out[["FDR-adjusted p-value"]])
+  out$Significant <- ifelse(out$Significant %in% TRUE, "Yes", "No")
+  out <- out[order(out[["FDR-adjusted p-value"]], na.last = TRUE), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+# Post hoc pairs of every feature (one row per feature and pair)
+.wf_posthoc <- function(dif, feats, omnibus) {
+  rows <- lapply(feats, function(f) {
+    ph <- dif[[f]]$posthoc_result
+    if (!is.data.frame(ph) || !nrow(ph)) return(NULL)
+    keep <- intersect(c("Test", "Group 1", "Group 2", "Estimate", "Statistic", "p-value",
+                        "Adjusted p-value", "Significant", "Interpretation"), names(ph))
+    data.frame(Feature = f, ph[, keep, drop = FALSE], check.names = FALSE, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  if (is.null(out)) return(NULL)
+  out[["Omnibus FDR-adjusted p-value"]] <- omnibus[["FDR-adjusted p-value"]][match(out$Feature, omnibus$Feature)]
+  names(out) <- sub("^Adjusted p-value$", "Post hoc adjusted p-value", names(out))
+  if ("Significant" %in% names(out)) out$Significant <- ifelse(out$Significant %in% TRUE, "Yes", "No")
+  rownames(out) <- NULL
+  out
+}
+
+.wf_analyse <- function(pp, d, types, control_group, group_order, thr, over, cores, seed) {
+  di <- pp$di
+  meta <- di$metadata
+  log <- .wf_log()
+  for (i in seq_len(nrow(pp$log))) log$add(paste("Preprocessing:", pp$log$Step[i]),
+                                           if (grepl("^Warning", pp$log$Action[i])) "Warning" else "Fallback",
+                                           paste(pp$log$Problem[i], pp$log$Action[i]))
+  for (n in d$notes) log$add("Input", "Note", n)
+  feats <- colnames(di$data_nonpls)
+  present <- unique(as.character(meta$Group))
+  qc_present <- intersect(types$qc, present)
+  n_by <- table(meta$Group)
+  study <- intersect(types$groups, present)
+  small <- study[n_by[study] < 3]
+  if (length(small))
+    log$add("Comparisons", "Skipped", sprintf(
+      "Group(s) with fewer than 3 samples after preprocessing are shown in the PCA but left out of all comparisons: %s.",
+      paste(sprintf("%s (n = %d)", small, as.integer(n_by[small])), collapse = ", ")))
+  gp <- .wf_groups(setdiff(study, small), control_group, group_order)
+  if (gp$auto_ref)
+    log$add("Comparisons", "Note", sprintf("'%s' was used as the reference group because its name suggests a control (set control_group to change).", gp$ref))
+  out <- list(gp = gp, feats = feats, qc = qc_present, study = study, small = small,
+              input = .wf_overview(d, types), types = types)
+  message("  preprocessing summary")
+  out$prep <- c(list(di = di, log = pp$log, args = pp$args[setdiff(names(pp$args), c("x", "metadata"))]),
+                .wf_prep_detail(di, d, types))
+  out$prep$missing <- out$prep$missing[c("missingness_summary", "parameters")]
+  if (!out$prep$consistent)
+    log$add("Preprocessing", "Warning", "The re-computed quality filters did not reproduce the pipeline's feature set exactly; the audit table may differ slightly.")
+
+  message("  PCA")
+  non_study <- setdiff(present, study)
+  pca <- .wf_try(.wf_call("run_pca", list(x = di, group = "Group",
+                                          exclude = if (length(non_study)) non_study,
+                                          verbose = FALSE), over), log, "PCA")
+  out$pca <- list(study = pca)
+  if (!.wf_failed(pca)) {
+    out$pca$eta <- .wf_eta2(pca$scores, pca$metadata$Group, 5L, pca$variance_explained)
+    if (length(unique(pca$metadata$Batch)) > 1L)
+      out$pca$eta_batch <- .wf_eta2(pca$scores, pca$metadata$Batch, 5L, pca$variance_explained)
+  }
+  if (length(qc_present)) {
+    pa <- .wf_try(run_pca(di, group = "Group", verbose = FALSE), log, "PCA with QC samples")
+    out$pca$all <- pa
+    if (!.wf_failed(pa)) out$pca$qc <- .wf_qc_spread(pa, qc_present)
+  }
+
+  if (length(gp$order) < 2L) {
+    log$add("Comparisons", "Skipped", "Fewer than two study groups with at least 3 samples: no comparison is possible.")
+    out$log <- log$df()
+    return(out)
+  }
+  excl <- setdiff(present, gp$order)
+  if (length(gp$order) >= 3L) {
+    message("  overall comparison of all groups")
+    ov <- list()
+    ov$pls <- .wf_pls_fit(di, excl, two = FALSE, over, seed, log, "All groups: PLS-DA")
+    set.seed(seed)
+    ov$diff <- .wf_try(.wf_call("run_diff", list(
+      x = di, outcome = feats, filter = excl, summary_table = TRUE, simplify = FALSE,
+      test_alpha = thr$p, p_adjust_method = thr$p_adjust, group_order = gp$order,
+      num_cores = if (length(feats) >= 100L) cores else 1L), over), log, "All groups: statistical tests")
+    if (!.wf_failed(ov$diff)) {
+      ov$table <- .wf_omnibus_table(ov$diff, di, gp)
+      if (!.wf_failed(ov$pls) && length(ov$pls$fit$vip_scores))
+        ov$table$VIP <- unname(ov$pls$fit$vip_scores[ov$table$Feature])
+      ov$posthoc <- .wf_posthoc(ov$diff, feats, ov$table)
+      ov$diff <- list(summary_table = ov$diff$summary_table)   # per-feature objects are large
+    }
+    rows <- meta$Group %in% gp$order
+    ov$enet <- .wf_enet(di$data_nonpls[rows, feats, drop = FALSE], meta[rows, , drop = FALSE],
+                        ref = gp$order[1], over, seed, log, "All groups: elastic net")
+    out$overall <- ov
+  }
+  out$pairs <- list()
+  for (nm in names(gp$pairs)) {
+    message("  ", nm)
+    pr <- gp$pairs[[nm]]
+    out$pairs[[nm]] <- .wf_pair(di, pr[["test"]], pr[["ref"]], feats, thr, over, cores, seed, log)
+  }
+  out$summary <- .wf_summary(out, thr)
+  out$log <- log$df()
+  out
+}
+
+# One row per comparison: the headline numbers
+.wf_summary <- function(out, thr) {
+  do.call(rbind, lapply(out$pairs, function(r) {
+    tb <- r$table
+    padj <- tb[["FDR-adjusted p-value"]]
+    best <- if (!is.null(tb$AUC) && any(!is.na(tb$AUC))) tb[which.max(tb$AUC), ] else NULL
+    st <- if (!.wf_failed(r$pls)) r$pls$stats$summary else NULL
+    en <- if (!.wf_failed(r$enet)) r$enet$fit$BestModel$Performance else NULL
+    data.frame(
+      Comparison = r$label,
+      `n (group 1)` = r$n[1], `n (group 2)` = r$n[2],
+      `Features tested` = nrow(tb),
+      `Significant (FDR)` = if (is.null(padj)) NA_integer_ else sum(padj < thr$p, na.rm = TRUE),
+      `Higher in group 1` = if (is.null(tb$Regulation)) NA_integer_ else sum(startsWith(tb$Regulation, "Higher")),
+      `Lower in group 1` = if (is.null(tb$Regulation)) NA_integer_ else sum(startsWith(tb$Regulation, "Lower")),
+      `Multivariate model` = if (.wf_failed(r$pls)) "None" else r$pls$label,
+      `Q2` = if (is.null(st)) NA_real_ else st[["Q2(cum)"]][1],
+      `Permutation p (Q2)` = if (is.null(st)) NA_real_ else st[["pQ2"]][1],
+      `Best single-feature AUC` = if (is.null(best)) NA_real_ else best$AUC,
+      `Best feature` = if (is.null(best)) NA_character_ else best$Feature,
+      `Features with AUC >= 0.7` = if (is.null(tb$AUC)) NA_integer_ else sum(tb$AUC >= thr$auc, na.rm = TRUE),
+      `Elastic-net features` = if (.wf_failed(r$enet)) NA_integer_ else r$enet$n_features,
+      `Elastic-net AUC` = if (is.null(en$AUC)) NA_real_ else en$AUC,
+      `Elastic-net validation` = if (.wf_failed(r$enet)) NA_character_ else
+        if (r$enet$fit$BestModel$Validation == "hold-out") "Hold-out test set" else "Cross-validation",
+      check.names = FALSE, stringsAsFactors = FALSE)
+  }))
+}
+
+# ---- report helpers (called from the Quarto document) -----------------------
+
+.wf_state <- new.env()
+
+# Figures and the workbook are written to `assets` and referenced by tokens;
+# .wf_inject() puts them into the final HTML. Pandoc is very slow on tens of
+# megabytes of inline base64, so it never sees them.
+.wf_reset <- function(assets = tempfile("wf_assets_")) {
+  dir.create(assets, showWarnings = FALSE, recursive = TRUE)
+  .wf_state$assets <- assets
+  .wf_state$n_fig <- 0L
+  .wf_state$n_tab <- 0L
+  .wf_state$tables <- list()
+  invisible()
+}
+
+# URI-safe placeholder (asset names use only letters, digits, '.' and '-')
+.wf_token <- function(file) paste0("WFASSET_", basename(file), "_WFEND")
+
+# Replace every asset token in `html` (a file) by the asset's base64 content
+.wf_inject <- function(html, assets) {
+  # Byte-level work: the page is UTF-8 and the payloads are ASCII
+  x <- rawToChar(readBin(html, "raw", file.size(html)))
+  m <- gregexpr("WFASSET_[A-Za-z0-9.-]+_WFEND", x, useBytes = TRUE)
+  tok <- regmatches(x, m)[[1]]
+  if (!length(tok)) return(invisible(html))
+  files <- file.path(assets, sub("^WFASSET_(.*)_WFEND$", "\\1", tok, useBytes = TRUE))
+  regmatches(x, m) <- list(vapply(files, function(f)
+    if (file.exists(f)) .wf_b64(f) else "", ""))
+  writeBin(charToRaw(x), html)
+  invisible(html)
+}
+
+# Okabe-Ito colours for the study groups, greys for QC labels
+.wf_palette <- function(groups, qc = character()) {
+  oi <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000", "#F0E442")
+  cols <- if (length(groups) <= length(oi)) oi[seq_along(groups)] else
+    grDevices::hcl.colors(length(groups), "Dark 3")
+  c(stats::setNames(cols, groups),
+    stats::setNames(rep_len(c("grey35", "grey65", "grey50"), length(qc)), qc))
+}
+
+.wf_theme <- function(base_size = 11) .ponder_theme("nature", .text_sizes(base_size))
+
+.wf_esc <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  x <- gsub(">", "&gt;", x, fixed = TRUE)
+  gsub("\"", "&quot;", x, fixed = TRUE)
+}
+
+.wf_b64 <- function(file) sub("^data:[^,]*,", "", knitr::image_uri(file))
+
+.wf_png <- function(p, file, width, height, dpi) {
+  grDevices::png(file, width = width, height = height, units = "in", res = dpi,
+                 type = if (isTRUE(capabilities("cairo"))) "cairo" else getOption("bitmapType"))
+  on.exit(grDevices::dev.off())
+  if (inherits(p, c("gg", "ggplot", "patchwork", "dimsprepr_plot"))) print(p) else
+    if (inherits(p, "grob")) { grid::grid.newpage(); grid::grid.draw(p) } else print(p)
+  invisible(file)
+}
+
+# Raw HTML block, passed through Pandoc untouched
+.wf_html <- function(...) cat("\n```{=html}\n", ..., "\n```\n\n", sep = "")
+
+# A figure: shown at 150 dpi, downloadable at 600 dpi
+.wf_fig <- function(p, caption, width = 7, height = 5, name = caption) {
+  st <- .wf_state
+  st$n_fig <- st$n_fig + 1L
+  k <- st$n_fig
+  id <- sprintf("wf-fig-%d", k)
+  f1 <- file.path(st$assets, paste0(id, ".png"))
+  f2 <- file.path(st$assets, paste0(id, "-600dpi.png"))
+  .wf_png(p, f1, width, height, 150)
+  .wf_png(p, f2, width, height, 600)
+  fname <- sprintf("Figure_%02d_%s.png", k, substr(gsub("[^A-Za-z0-9]+", "_", name), 1, 60))
+  .wf_html(
+    '<figure class="wf-figure" id="', id, '">',
+    '<img src="data:image/png;base64,', .wf_token(f1), '" alt="', .wf_esc(caption),
+    '" style="width:', round(width * 96), 'px">',
+    '<figcaption><strong>Figure ', k, '.</strong> ', .wf_esc(caption), '</figcaption>',
+    '<div class="wf-dl"><button type="button" class="btn btn-sm btn-outline-secondary" ',
+    'onclick="wfDownload(\'', id, '-png\', \'', fname, '\', \'image/png\')">',
+    '&#x2B73; Download figure ', k, ' (PNG, 600 dpi)</button></div>',
+    '<script type="application/octet-stream" id="', id, '-png">', .wf_token(f2), '</script>',
+    '</figure>')
+  invisible(k)
+}
+
+# An interactive table (search, filters, sorting); the full data (or `xl`, the
+# same content in another layout) also go to the Excel workbook. Returns the
+# table number.
+.wf_tab <- function(df, caption, name = caption, digits = 3, page = 10L, xl = NULL) {
+  st <- .wf_state
+  st$n_tab <- st$n_tab + 1L
+  k <- st$n_tab
+  clean <- function(df) {
+    df <- as.data.frame(df, check.names = FALSE, stringsAsFactors = FALSE)
+    for (j in seq_along(df)) {
+      if (is.factor(df[[j]])) df[[j]] <- as.character(df[[j]])
+      if (is.logical(df[[j]])) df[[j]] <- ifelse(df[[j]], "Yes", "No")
+    }
+    rownames(df) <- NULL
+    df
+  }
+  df <- clean(df)
+  st$tables[[k]] <- list(number = k, caption = caption, name = name,
+                         data = if (is.null(xl)) df else clean(xl))
+  big <- nrow(df) > 15L
+  num <- unname(which(vapply(df, is.numeric, logical(1)))) - 1L   # a JSON array, not an object
+  fmt <- DT::JS(
+    "function(d, type) {",
+    "  if (type !== 'display' || d === null || d === '' || isNaN(d)) return d;",
+    "  var x = Number(d), a = Math.abs(x);",
+    "  if (Number.isInteger(x) && a < 1e6) return String(x);",
+    "  if (a !== 0 && (a < 0.001 || a >= 1e6)) return x.toExponential(2);",
+    "  if (a >= 100) return x.toFixed(1);",
+    sprintf("  return String(Number(x.toPrecision(%d)));", digits),
+    "}")
+  opts <- list(pageLength = if (big) page else max(1L, nrow(df)),
+               lengthMenu = list(c(10, 25, 50, 100, -1), c("10", "25", "50", "100", "All")),
+               dom = if (big) "lfrtip" else "t", scrollX = TRUE, autoWidth = FALSE)
+  # Cells stay on one line; only long text (descriptions, interpretations)
+  # wraps, inside a block wide enough to stay readable
+  long <- unname(which(vapply(df, function(v) is.character(v) && any(nchar(v) > 60, na.rm = TRUE), TRUE))) - 1L
+  opts$columnDefs <- c(
+    if (length(num)) list(list(targets = num, render = fmt, className = "dt-right")),
+    if (length(long)) list(list(targets = long, render = DT::JS(
+      "function(d, type) { return type === 'display' && d ? '<div class=\"wf-long\">' + d + '</div>' : d; }"))))
+  dt <- DT::datatable(
+    df, rownames = FALSE, width = "100%",
+    filter = if (big) "top" else "none",
+    class = "compact stripe hover row-border",
+    caption = htmltools::tags$caption(class = "wf-tabcap", htmltools::tags$strong(sprintf("Table %d.", k)),
+                                      " ", caption),
+    options = opts)
+  h <- htmltools::renderTags(dt)
+  knitr::knit_meta_add(h$dependencies)
+  .wf_html('<div class="wf-table">', as.character(h$html),
+           if (big) sprintf('<div class="wf-tabnote">%s rows. Search, sort and filter in the page; the Excel download always holds all rows.</div>',
+                            format(nrow(df), big.mark = ",")), '</div>')
+  invisible(k)
+}
+
+# Every table as one Excel workbook (one sheet each), embedded for download
+.wf_excel <- function(info = NULL) {
+  tabs <- .wf_state$tables
+  wb <- openxlsx::createWorkbook()
+  hs <- openxlsx::createStyle(textDecoration = "bold", fgFill = "#E8EEF4", wrapText = TRUE,
+                              valign = "top", border = "bottom")
+  sheet_names <- character()
+  for (t in tabs) {
+    nm <- substr(sprintf("T%02d %s", t$number, gsub("[\\[\\]:*?/\\\\]", " ", t$name, perl = TRUE)), 1, 31)
+    nm <- trimws(nm)
+    while (nm %in% sheet_names) nm <- paste0(substr(nm, 1, 28), "_", length(sheet_names))
+    sheet_names <- c(sheet_names, nm)
+  }
+  contents <- data.frame(Table = vapply(tabs, function(t) paste("Table", t$number), ""),
+                         Title = vapply(tabs, `[[`, "", "caption"), Sheet = sheet_names,
+                         Rows = vapply(tabs, function(t) nrow(t$data), 1L))
+  openxlsx::addWorksheet(wb, "Contents")
+  if (!is.null(info)) {
+    openxlsx::writeData(wb, "Contents", info, colNames = FALSE)
+    start <- nrow(info) + 2L
+  } else start <- 1L
+  openxlsx::writeData(wb, "Contents", contents, startRow = start, headerStyle = hs)
+  openxlsx::setColWidths(wb, "Contents", 1:4, c(12, 90, 34, 8))
+  for (i in seq_along(tabs)) {
+    df <- tabs[[i]]$data
+    openxlsx::addWorksheet(wb, sheet_names[i])
+    openxlsx::writeData(wb, sheet_names[i], df, headerStyle = hs, keepNA = FALSE)
+    openxlsx::freezePane(wb, sheet_names[i], firstRow = TRUE)
+    w <- pmin(60, pmax(10, nchar(names(df)) + 2,
+                       vapply(df, function(v) max(c(0, nchar(utils::head(format(v), 200))), na.rm = TRUE), 1)))
+    openxlsx::setColWidths(wb, sheet_names[i], seq_along(df), w)
+  }
+  f <- file.path(.wf_state$assets, "wf-tables.xlsx")
+  openxlsx::saveWorkbook(wb, f, overwrite = TRUE)
+  .wf_html('<script type="application/octet-stream" id="wf-xlsx">', .wf_token(f), '</script>')
+  invisible(length(tabs))
+}
+
+# Markdown callout; `body` is markdown text
+.wf_callout <- function(type, title, ..., collapse = NULL) {
+  body <- gsub("= <", "<", paste0(c(...), collapse = "\n\n"), fixed = TRUE)   # "p = < 0.001"
+  cat(sprintf('\n::: {.callout-%s title="%s"%s}\n', type, gsub('"', "'", title),
+              if (is.null(collapse)) "" else sprintf(' collapse="%s"', tolower(collapse))),
+      body, "\n:::\n\n", sep = "")
+}
+
+# Number formatting for the narrative
+.wf_p <- function(p) {
+  if (length(p) != 1L || is.na(p)) return("NA")
+  if (p < 0.001) return("< 0.001")
+  sprintf("%.3f", p)
+}
+.wf_n <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+.wf_pct <- function(x, d = 1) sprintf(paste0("%.", d, "f%%"), x)
+.wf_and <- function(x) {
+  x <- as.character(x)
+  if (length(x) <= 1L) return(paste(x, collapse = ""))
+  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+}
+
+# ---- report plots -----------------------------------------------------------
+
+# Run order of every sample, by group, with batch boundaries
+.wf_plot_runorder <- function(design, pal) {
+  lv <- names(pal)[names(pal) %in% design$Group]
+  design$Group <- factor(design$Group, levels = rev(lv))
+  starts <- sort(tapply(design$Injection, design$Batch, min))
+  edges <- if (length(starts) > 1L) unname(starts[-1]) - 0.5 else numeric()
+  ggplot2::ggplot(design, ggplot2::aes(.data$Injection, .data$Group, colour = .data$Group,
+                                       shape = .data$Type)) +
+    ggplot2::geom_vline(xintercept = edges, linetype = "dashed", colour = "grey60") +
+    ggplot2::geom_point(size = 2.2, alpha = 0.85) +
+    ggplot2::scale_colour_manual(values = pal, guide = "none") +
+    ggplot2::scale_shape_manual(values = c(`Study sample` = 16, QC = 17, Blank = 4), name = NULL) +
+    ggplot2::labs(x = "Injection order", y = NULL,
+                  subtitle = if (length(edges)) "Dashed lines: batch boundaries" else NULL) +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+}
+
+# Per-sample missingness along the run, and the missing-value filter statistic
+.wf_plot_missing <- function(design, stat, threshold, pal, stat_label) {
+  design$Group <- factor(design$Group, levels = names(pal)[names(pal) %in% design$Group])
+  a <- ggplot2::ggplot(design, ggplot2::aes(.data$Injection, .data$Missing, colour = .data$Group)) +
+    ggplot2::geom_point(size = 2, alpha = 0.85) +
+    ggplot2::scale_colour_manual(values = pal, name = NULL) +
+    ggplot2::labs(x = "Injection order", y = "Missing values per sample (%)",
+                  title = "A. Missing values in each sample") +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+  df <- data.frame(v = stat * 100, kept = ifelse(stat <= threshold, "Kept", "Removed"))
+  b <- ggplot2::ggplot(df, ggplot2::aes(.data$v, fill = .data$kept)) +
+    ggplot2::geom_histogram(binwidth = 5, boundary = 0, colour = "white") +
+    ggplot2::geom_vline(xintercept = threshold * 100, linetype = "dashed") +
+    ggplot2::scale_fill_manual(values = c(Kept = "#0072B2", Removed = "#D55E00"), name = NULL) +
+    ggplot2::labs(x = stat_label, y = "Number of features",
+                  title = "B. Missing-value filter") +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+  patchwork::wrap_plots(a, b, ncol = 2)
+}
+
+# Features remaining after each preprocessing step
+.wf_plot_steps <- function(steps) {
+  steps$Step <- factor(steps$Step, levels = rev(steps$Step))
+  ggplot2::ggplot(steps, ggplot2::aes(.data$Features, .data$Step)) +
+    ggplot2::geom_col(fill = "#0072B2", width = 0.7) +
+    ggplot2::geom_text(ggplot2::aes(label = format(.data$Features, big.mark = ",")),
+                       hjust = -0.15, size = .pt_to_mm(9.5)) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.15))) +
+    ggplot2::labs(x = "Features remaining", y = NULL) +
+    .wf_theme(11)
+}
+
+# QC RSD of each feature before and after drift correction
+.wf_plot_rsd_drift <- function(rsd_raw, rsd_corr, threshold, lim = 150) {
+  ok <- !is.na(rsd_raw) & !is.na(rsd_corr)
+  d1 <- rbind(data.frame(v = rsd_raw[ok] * 100, s = "Before drift correction"),
+              data.frame(v = rsd_corr[ok] * 100, s = "After drift correction"))
+  d1$s <- factor(d1$s, levels = c("Before drift correction", "After drift correction"))
+  a <- ggplot2::ggplot(d1, ggplot2::aes(pmin(.data$v, lim), colour = .data$s, fill = .data$s)) +
+    ggplot2::geom_density(alpha = 0.2, adjust = 0.8) +
+    ggplot2::geom_vline(xintercept = threshold * 100, linetype = "dashed") +
+    ggplot2::scale_colour_manual(values = c("#D55E00", "#0072B2"), name = NULL) +
+    ggplot2::scale_fill_manual(values = c("#D55E00", "#0072B2"), name = NULL) +
+    ggplot2::labs(x = sprintf("QC RSD (%%; values above %d drawn at %d)", lim, lim), y = "Density",
+                  title = "A. Distribution of QC RSD") +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+  d2 <- data.frame(b = pmin(rsd_raw[ok] * 100, lim), a = pmin(rsd_corr[ok] * 100, lim))
+  b <- ggplot2::ggplot(d2, ggplot2::aes(.data$b, .data$a)) +
+    ggplot2::geom_abline(slope = 1, intercept = 0, colour = "grey50") +
+    ggplot2::geom_point(alpha = 0.35, size = 1.2, colour = "#0072B2") +
+    ggplot2::coord_equal(xlim = c(0, lim), ylim = c(0, lim)) +
+    ggplot2::labs(x = "QC RSD before correction (%)", y = "QC RSD after correction (%)",
+                  title = "B. Per feature") +
+    .wf_theme(11)
+  patchwork::wrap_plots(a, b, ncol = 2)
+}
+
+# QC RSD used by the quality filter, with the threshold
+.wf_plot_rsd_filter <- function(rsd_filter, threshold, lim = 150) {
+  d2 <- data.frame(v = rsd_filter * 100)
+  d2$k <- ifelse(!is.na(d2$v) & d2$v < threshold * 100, "Kept", "Removed")
+  d2$v[is.na(d2$v)] <- lim
+  ggplot2::ggplot(d2, ggplot2::aes(pmin(.data$v, lim), fill = .data$k)) +
+    ggplot2::geom_histogram(binwidth = 5, boundary = 0, colour = "white") +
+    ggplot2::geom_vline(xintercept = threshold * 100, linetype = "dashed") +
+    ggplot2::scale_fill_manual(values = c(Kept = "#0072B2", Removed = "#D55E00"), name = NULL) +
+    ggplot2::labs(x = sprintf("QC RSD (%%; values above %d, or not computable, drawn at %d)", lim, lim),
+                  y = "Number of features") +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+}
+
+# Significant features shared between comparisons (one bar per combination)
+.wf_plot_overlap <- function(sig) {
+  feats <- unique(unlist(sig))
+  if (!length(feats)) return(NULL)
+  pat <- vapply(feats, function(f) paste(names(sig)[vapply(sig, function(s) f %in% s, TRUE)],
+                                         collapse = "  +  "), "")
+  tb <- sort(table(pat), decreasing = TRUE)
+  df <- data.frame(p = factor(names(tb), levels = rev(names(tb))), n = as.integer(tb))
+  ggplot2::ggplot(df, ggplot2::aes(.data$n, .data$p)) +
+    ggplot2::geom_col(fill = "#0072B2", width = 0.7) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$n), hjust = -0.2, size = .pt_to_mm(9.5)) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.12))) +
+    ggplot2::scale_y_discrete(labels = function(x) vapply(strwrap(x, 45, simplify = FALSE),
+                                                         paste, "", collapse = "\n")) +
+    ggplot2::labs(x = "Number of significant features", y = "Significant in") +
+    .wf_theme(10)
+}
+
+# ropls permutation test: R2Y and Q2 of models with permuted labels
+.wf_plot_perm <- function(perm) {
+  df <- data.frame(sim = perm[, "sim"], R2Y = perm[, "R2Y(cum)"], Q2 = perm[, "Q2(cum)"])
+  orig <- df[1, ]
+  long <- rbind(data.frame(sim = df$sim[-1], v = df$R2Y[-1], m = "R2Y"),
+                data.frame(sim = df$sim[-1], v = df$Q2[-1], m = "Q2"))
+  ggplot2::ggplot(long, ggplot2::aes(.data$sim, .data$v, colour = .data$m)) +
+    ggplot2::geom_hline(yintercept = 0, colour = "grey70") +
+    ggplot2::geom_point(alpha = 0.6, size = 1.8) +
+    ggplot2::geom_point(data = data.frame(sim = 1, v = c(orig$R2Y, orig$Q2), m = c("R2Y", "Q2")),
+                        size = 4.5, shape = 18) +
+    ggplot2::scale_colour_manual(values = c(R2Y = "#0072B2", Q2 = "#D55E00"), name = NULL,
+                                 labels = c(R2Y = "R²Y", Q2 = "Q²")) +
+    ggplot2::labs(x = "Correlation between permuted and original group labels",
+                  y = "Model statistic",
+                  subtitle = "Diamonds at 1: the real model; dots: models fitted to permuted labels") +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+}
+
+# Top VIP scores, coloured by the group with the higher mean
+.wf_plot_vip <- function(vip, direction, thr, n = 20L, pal = NULL) {
+  vip <- sort(vip[!is.na(vip)], decreasing = TRUE)
+  vip <- utils::head(vip, n)
+  df <- data.frame(f = factor(names(vip), levels = rev(names(vip))), v = unname(vip),
+                   d = if (is.null(direction)) "VIP" else unname(direction[names(vip)]))
+  p <- ggplot2::ggplot(df, ggplot2::aes(.data$v, .data$f, fill = .data$d)) +
+    ggplot2::geom_col(width = 0.7) +
+    ggplot2::geom_vline(xintercept = thr, linetype = "dashed") +
+    ggplot2::labs(x = "VIP score", y = NULL) +
+    .wf_theme(10) + ggplot2::theme(legend.position = "bottom")
+  if (!is.null(pal)) p <- p + ggplot2::scale_fill_manual(values = pal, name = NULL)
+  p
+}
+
+# One-dimensional score plot (a single predictive component)
+.wf_plot_scores1 <- function(fit, pal) {
+  df <- data.frame(t1 = fit$scores[[1]], g = factor(fit$metadata$Group, levels = names(pal)[names(pal) %in% fit$metadata$Group]))
+  ggplot2::ggplot(df, ggplot2::aes(.data$g, .data$t1, colour = .data$g)) +
+    ggplot2::geom_boxplot(outlier.shape = NA, width = 0.5) +
+    ggplot2::geom_jitter(width = 0.15, alpha = 0.7, size = 2) +
+    ggplot2::scale_colour_manual(values = pal, guide = "none") +
+    ggplot2::labs(x = NULL, y = sprintf("Predictive component t1 (%.1f%%)", fit$variance_explained[1])) +
+    .wf_theme(11)
+}
+
+# Distributions of the top features (transformed normalized intensity)
+.wf_plot_box <- function(values, group, feats, labels, pal, ncol = 3L,
+                         ylab = "log10 normalized intensity") {
+  df <- do.call(rbind, lapply(seq_along(feats), function(i)
+    data.frame(f = labels[i], v = values[, feats[i]], g = group, stringsAsFactors = FALSE)))
+  df$f <- factor(df$f, levels = labels)
+  df$g <- factor(df$g, levels = names(pal)[names(pal) %in% group])
+  ggplot2::ggplot(df, ggplot2::aes(.data$g, .data$v, colour = .data$g)) +
+    ggplot2::geom_boxplot(outlier.shape = NA, width = 0.55) +
+    ggplot2::geom_jitter(width = 0.15, alpha = 0.6, size = 1.4) +
+    ggplot2::facet_wrap(~ f, scales = "free_y", ncol = ncol) +
+    ggplot2::scale_colour_manual(values = pal, guide = "none") +
+    ggplot2::scale_x_discrete(labels = function(x) vapply(strwrap(x, 14, simplify = FALSE),
+                                                         paste, "", collapse = "\n")) +
+    ggplot2::labs(x = NULL, y = ylab) +
+    .wf_theme(10)
+}
+
+# Cross-validation curve of the elastic net, with both lambda choices
+.wf_plot_cv <- function(cv, chosen) {
+  df <- data.frame(l = log(cv$lambda), m = cv$cvm, lo = cv$cvlo, hi = cv$cvup, nz = cv$nzero)
+  lines <- data.frame(x = log(c(cv$lambda.min, cv$lambda.1se)),
+                      k = c("lambda.min (lowest error)", "lambda.1se (one-SE rule)"))
+  lines$k <- factor(lines$k, levels = lines$k)
+  ax <- df[unique(round(seq(1, nrow(df), length.out = 8))), ]
+  ggplot2::ggplot(df, ggplot2::aes(.data$l, .data$m)) +
+    ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$lo, ymax = .data$hi), colour = "grey70", width = 0) +
+    ggplot2::geom_point(colour = "#D55E00", size = 1.6) +
+    ggplot2::geom_vline(data = lines, ggplot2::aes(xintercept = .data$x, linetype = .data$k)) +
+    ggplot2::scale_linetype_manual(values = c("dashed", "solid"), name = NULL) +
+    ggplot2::scale_x_continuous(sec.axis = ggplot2::dup_axis(breaks = ax$l, labels = ax$nz,
+                                                             name = "Number of features kept")) +
+    ggplot2::labs(x = "log(lambda)", y = paste("Cross-validated", cv$name),
+                  subtitle = sprintf("Used: %s", chosen)) +
+    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+}
+
+# Non-zero elastic-net coefficients
+.wf_plot_coef <- function(coefs, n = 25L) {
+  cf <- coefs[coefs$Feature != "(Intercept)", , drop = FALSE]
+  if (!nrow(cf)) return(NULL)
+  if (!"Comparison" %in% names(cf)) cf$Comparison <- "Coefficient"
+  top <- utils::head(unique(cf$Feature[order(-abs(cf$Coefficient))]), n)
+  cf <- cf[cf$Feature %in% top, , drop = FALSE]
+  imp <- tapply(abs(cf$Coefficient), cf$Feature, max)
+  cf$Feature <- factor(cf$Feature, levels = names(sort(imp)))
+  p <- ggplot2::ggplot(cf, ggplot2::aes(.data$Coefficient, .data$Feature,
+                                        fill = .data$Coefficient > 0)) +
+    ggplot2::geom_col(width = 0.7) +
+    ggplot2::geom_vline(xintercept = 0, colour = "grey40") +
+    ggplot2::scale_fill_manual(values = c(`TRUE` = "#D55E00", `FALSE` = "#0072B2"), guide = "none") +
+    ggplot2::labs(x = "Coefficient (log-odds per standard deviation)", y = NULL) +
+    .wf_theme(10)
+  if (length(unique(cf$Comparison)) > 1L) p <- p + ggplot2::facet_wrap(~ Comparison, nrow = 1)
+  p
 }

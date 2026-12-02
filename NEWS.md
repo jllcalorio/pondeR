@@ -1,6 +1,48 @@
 # pondeR (development version)
 
+## Breaking changes
+
+* `render_metabolomics()`: `get_volcanodata` is no longer a valid override
+  (the workflow no longer calls it), and arguments that choose the groups
+  compared (e.g. `run_foldchange(arrange, filter)`) or the thresholds shared
+  by several steps (e.g. `plot_volcano(up, down, pval)`) can no longer be
+  overridden. Thresholds are set once, in `run_foldchange` (`up`, `down`),
+  `run_diff` (`test_alpha`, `p_adjust_method`) and `run_auc` (`min_vip`), so
+  every table and figure uses the same ones.
+* `run_regreg()`: `modelsummary` reports `CV error` and `CV rank` instead of
+  `Accuracy rank` / `RMSE rank` (see Bug fixes).
+
 ## New features
+
+* `render_metabolomics()` writes a full, self-contained report that explains
+  and interprets every table and figure (from basic reading to advanced
+  notes, in callouts) for any dataset laid out like its input: dimensions and
+  missing values of the input, the design (groups, batches, injection order,
+  group-batch balance), every preprocessing step with what it removed and why,
+  an audit trail of every feature and sample, QC assessment, PCA, PLS-DA /
+  OPLS-DA with permutation tests, fold changes, tests with FDR control, volcano
+  plots, ROC curves, an elastic-net classifier with an explained choice of
+  lambda, an integrated feature table per comparison, a synthesis across
+  comparisons, an analysis log and the session information. With three or
+  more groups it adds an overall analysis (PLS-DA, ANOVA/Kruskal-Wallis with
+  post hoc tests, multinomial elastic net) and analyses every pair of groups
+  exactly as a two-group study, so the tables and figures of a comparison
+  always agree. Every figure downloads as a 600 dpi PNG and one button
+  downloads all tables as an Excel workbook (one sheet each, always complete).
+  When the data do not allow a step it falls back and says why (drift
+  correction with too few QC injections, OPLS-DA without a significant
+  component, a lambda that keeps no feature, groups with fewer than three
+  samples). New arguments `blank_types`, `group_order`, `cores` and `seed`;
+  QC and blank labels, a control group and an `Injection` column are
+  recognised automatically.
+* `run_regreg()`: `train_percent = 1` holds out no test set and evaluates the
+  model by out-of-fold cross-validation predictions, for small datasets. Every
+  model also returns `CVPerformance`, `CVPredictions`, `CVError` and
+  `Validation`; predictions carry the sample IDs and predicted probabilities,
+  and two-class performance includes the AUC.
+* `run_diff()` with several outcomes and `num_cores > 1` now analyses the
+  outcomes in parallel (previously it only parallelised the per-group
+  normality checks of each outcome, which was slower than one core).
 
 * `run_apim()` fits the actor-partner interdependence model to dyadic data
   with generalized estimating equations, following Loeys and Molenberghs
@@ -28,6 +70,16 @@
 
 ## Bug fixes
 
+* `run_regreg()` chose the best `alpha` by its accuracy (or RMSE) on the
+  test set, so the reported test performance was optimistic whenever several
+  `alpha` values were compared. It now chooses by cross-validated error at the
+  selected lambda; the test set is only used for the final evaluation.
+* `render_metabolomics()`: with three or more groups, the volcano plots gave
+  every pairwise comparison the p-value of the overall (ANOVA /
+  Kruskal-Wallis) test, so they could disagree with the fold-change tables;
+  each comparison is now tested on its own two groups. The "before vs after
+  drift correction" plot compared the corrected data with themselves (both
+  panels were identical); it now shows the data before correction.
 * `plot_diff()` with a `run_diff` object no longer draws post-hoc brackets
   when the adjusted omnibus p-value is not significant (`gate_posthoc = TRUE`,
   the default), matching the `Significant pairs` and `Interpretation`

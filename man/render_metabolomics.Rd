@@ -2,7 +2,7 @@
 % Please edit documentation in R/render_metabolomics.R
 \name{render_metabolomics}
 \alias{render_metabolomics}
-\title{Render a standalone metabolomics analysis report}
+\title{Render a full metabolomics analysis report}
 \usage{
 render_metabolomics(
   features,
@@ -17,10 +17,14 @@ render_metabolomics(
   batch_col = "Batch",
   injection_col = "InjectionSequence",
   qc_types = c("QC", "SQC", "EQC"),
+  blank_types = NULL,
   normalize_method = "median",
   norm_factor_col = NULL,
   normalize_qc_method = "none",
   control_group = NULL,
+  group_order = NULL,
+  cores = NULL,
+  seed = 123,
   ...,
   overwrite = FALSE,
   timestamp = FALSE,
@@ -44,7 +48,15 @@ folder of the \code{features} file.}
 
 \item{sample_id_col, group_col, batch_col, injection_col}{Metadata column names.}
 
-\item{qc_types}{Group labels identifying QC samples.}
+\item{qc_types}{Group labels identifying QC samples. When left at the
+default, labels such as \code{"PQC"} or \code{"Pooled QC"} (a word
+\code{QC}, alone or after one letter) are recognised as QC too; give the
+argument to use exactly the labels listed.}
+
+\item{blank_types}{Group labels identifying blank samples, which are used
+for blank filtering and then removed. \code{NULL} (default) recognises
+labels containing the word \code{blank} or \code{blk}; \code{character(0)}
+means none.}
 
 \item{normalize_method}{Normalization method (e.g. \code{"median"}, \code{"sum"},
 \code{"pqn_global"}); see \code{dimsprepr::run_DIpreprocess}.}
@@ -57,7 +69,22 @@ values (e.g. specific gravity for urine). When given, it overrides
 \code{norm_factor_col} is used (QC rows usually have no value): \code{"median"},
 \code{"mean"} or \code{"none"} (default). Ignored without \code{norm_factor_col}.}
 
-\item{control_group}{Reference group for ROC (two-group designs).}
+\item{control_group}{Reference group: the denominator of fold changes and
+the control of ROC curves in every comparison that involves it. When
+\code{NULL}, a single group whose name contains \code{control},
+\code{healthy}, \code{normal}, \code{placebo}, \code{baseline},
+\code{vehicle} or \code{sham} is used; otherwise none.}
+
+\item{group_order}{Order of the study groups in tables and figures.
+Comparisons are "later vs earlier", so with \code{c("Mild", "Severe")}
+the comparison is "Severe vs Mild". Default: alphabetical, with the
+reference group first.}
+
+\item{cores}{Cores for the feature-wise statistical tests. Default: up to
+8, one fewer than available.}
+
+\item{seed}{Random seed for cross-validation folds, permutation tests and
+bootstrap intervals, so the report is reproducible.}
 
 \item{...}{Per-function argument lists, see above.}
 
@@ -73,13 +100,54 @@ a timestamp (\code{_YYYYmmdd-HHMMSS}) is appended to the new file names.
 Invisibly, the path of the HTML report.
 }
 \description{
-Runs the full direct-injection metabolomics workflow (preprocessing, batch
-correction views, PCA, OPLS-DA / PLS-DA, fold change, t-test / ANOVA, volcano
-plot, ROC) on one dataset and writes a single self-contained HTML report
-(all tables and figures embedded) plus an \code{.rds} of the results to a
-\code{results} folder next to the input file. The workflow lives in the
-package, so projects never hold their own copy.
+Runs the complete untargeted metabolomics workflow on one dataset and writes
+a single self-contained HTML report that explains and interprets every
+table and figure. The workflow covers preprocessing (missing values,
+QC-based drift and batch correction, imputation, normalization,
+transformation, QC quality filters, scaling), quality control, PCA, PLS-DA /
+OPLS-DA with permutation tests, fold changes and statistical tests with
+false-discovery-rate control, volcano plots, ROC analysis, elastic-net
+(regularized) logistic regression and a synthesis across comparisons.
+All analyses run in the R session first, so input problems surface
+immediately; Quarto then only draws the report.
 }
+\section{What you get}{
+
+In a \code{results} folder next to the input file (or in \code{output_dir}):
+\itemize{
+\item \code{<name>_report.html}: the report. It needs no other file; every
+figure has a button that downloads it as a 600 dpi PNG, and one button
+downloads all tables as one Excel workbook (one sheet per table, always
+complete whatever filters are applied in the page).
+\item \code{<name>_results.rds}: every result object, for further work.
+}
+}
+
+\section{Two groups or more}{
+
+QC samples (\code{qc_types}) and blanks (\code{blank_types}) never enter a
+comparison. With two study groups the report has one comparison. With
+three or more it adds an overall analysis of all groups (PLS-DA, ANOVA /
+Kruskal-Wallis with post hoc tests, multinomial elastic net) and then
+analyses every pair of groups exactly as a two-group study: fold changes,
+tests, volcano plot, ROC curves, OPLS-DA and the elastic net of a pair all
+use the samples of that pair only, so its tables and figures always agree.
+The comparison "A vs B" uses B as the reference: fold change = A / B, and a
+positive log2 fold change means higher in A.
+}
+
+\section{Fallbacks}{
+
+When the data do not allow a step, the report says why and continues:
+drift correction needs enough QC injections per batch (it retries with
+\code{min_QC = 4}, then skips the correction); OPLS-DA falls back to one
+forced orthogonal component and then to PLS-DA; the elastic net uses
+cross-validation instead of a hold-out set when groups are small and the
+lambda minimizing the error when the one-standard-error rule keeps no
+feature; groups with fewer than three samples are left out of the
+comparisons. Every fallback is listed in the report's analysis log.
+}
+
 \section{Data layout}{
 
 Samples are rows and features are columns in \code{features}; \code{metadata}
@@ -96,7 +164,11 @@ Supported formats: \code{.csv}, \code{.tsv}/\code{.txt}, \code{.xlsx}/\code{.xls
 A data frame can also be given instead of a path (then set \code{output_dir}).
 Features may carry a sample ID column, or be in the same row order as
 \code{metadata}; a features table with samples as columns is transposed
-automatically.
+automatically. Metadata column names are matched ignoring case and
+punctuation, and an injection-order column called \code{Injection},
+\code{InjectionOrder}, \code{InjectionSequence} or \code{RunOrder} is found
+automatically. Without a batch column all samples form one batch; without
+an injection-order column drift correction is skipped.
 }
 
 \section{Overriding function arguments}{
@@ -107,16 +179,28 @@ never ambiguous:
 \preformatted{
 render_metabolomics("serum.xlsx", features_sheet = "features",
   metadata_sheet = "metadata",
-  run_foldchange = list(arrange = c("Control", "Case"), up = 2),
-  plot_volcano   = list(pval = 0.01),
+  run_foldchange = list(up = 2),          # fold-change threshold (down = 1/2)
+  run_diff       = list(test_alpha = 0.01),
+  run_regreg     = list(alpha = 1),       # LASSO instead of elastic net
   run_DIpreprocess = list(missing_threshold = 0.3))
 }
 Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
-\code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{run_pls}},
-\code{\link{plot_score}} (PCA and PLS plots), \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override \code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
-\code{\link{get_volcanodata}}, \code{\link{plot_volcano}}, \code{\link{plot_meanmap}},
-\code{\link{run_auc}}. Argument names are checked against the function, and a
-supplied value replaces the workflow's default (including \code{NULL}).
-Data inputs (\code{x}) cannot be overridden.
+\code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{plot_scree}},
+\code{\link{run_pls}}, \code{\link{plot_score}} (PCA and PLS plots),
+\code{plot_score.pca} and \code{plot_score.pls} (only that plot; override
+\code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
+\code{\link{plot_volcano}}, \code{\link{plot_meanmap}}, \code{\link{run_auc}},
+\code{\link{run_regreg}}. Argument names are checked against the function,
+and a supplied value replaces the workflow's default (including \code{NULL}).
+Arguments the workflow sets itself (the data, the groups compared, and the
+thresholds shared by several steps) cannot be overridden; the thresholds
+come from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
+(\code{test_alpha}, \code{p_adjust_method}) and \code{run_auc}
+(\code{min_vip}), and every table and figure uses them.
 }
 
+\seealso{
+\code{\link{run_pca}}, \code{\link{run_pls}},
+\code{\link{run_foldchange}}, \code{\link{run_diff}},
+\code{\link{run_auc}}, \code{\link{run_regreg}}
+}

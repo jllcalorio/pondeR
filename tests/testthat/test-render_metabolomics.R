@@ -57,6 +57,80 @@ test_that("function overrides are validated", {
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = c(1, 2))), "named list")
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = list(x = 1))), "not allowed")
   expect_equal(pondeR:::.wf_merge(list(a = 1, b = 2), list(b = NULL))$b, NULL)
+  # the workflow sets the groups compared and the shared thresholds itself
+  expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(arrange = "A"))), "not allowed")
+  expect_error(pondeR:::.wf_check_overrides(list(plot_volcano = list(pval = 0.01))), "not allowed")
+  thr <- pondeR:::.wf_thresholds(list(run_foldchange = list(up = 2), run_diff = list(test_alpha = 0.01)))
+  expect_equal(c(thr$up, thr$down, thr$p), c(2, 0.5, 0.01))
+  expect_error(pondeR:::.wf_thresholds(list(run_foldchange = list(up = 0.5))), "up > 1")
+})
+
+test_that("sample types, reference group and comparison direction are detected", {
+  ty <- pondeR:::.wf_types(c("A", "SQC", "EQC", "Pooled QC", "Process blank", "Healthy control", "B"),
+                           c("QC", "SQC", "EQC"), NULL)
+  expect_setequal(ty$qc, c("SQC", "EQC", "Pooled QC"))
+  expect_equal(ty$blank, "Process blank")
+  expect_setequal(ty$groups, c("A", "Healthy control", "B"))
+  # explicit labels are used as given
+  expect_equal(pondeR:::.wf_types(c("A", "PQC"), "QC", character(0), auto_qc = FALSE, auto_blank = FALSE)$qc,
+               character(0))
+  gp <- pondeR:::.wf_groups(c("Severe", "Mild", "Healthy control"))
+  expect_equal(gp$ref, "Healthy control")
+  expect_equal(names(gp$pairs), c("Mild vs Healthy control", "Severe vs Healthy control", "Severe vs Mild"))
+  expect_equal(names(pondeR:::.wf_groups(c("A", "B"), group_order = c("B", "A"))$pairs), "A vs B")
+  expect_error(pondeR:::.wf_groups(c("A", "B"), control_group = "C"), "not a study group")
+})
+
+test_that("an 'Injection' column is found and too few QCs skip drift correction with a reason", {
+  d <- withr::local_tempdir(); m <- make_files(d)
+  meta <- m$meta
+  names(meta)[names(meta) == "InjectionSequence"] <- "Injection"
+  meta$Batch <- 1L
+  meta$Group[meta$Group == "QC"][-(1:3)] <- "A"   # only 3 QC injections left
+  w <- pondeR:::.wf_prepare(cbind(Sample = meta$Sample, m$feat), meta, NULL, NULL, NULL,
+                            "Sample", "Group", "Batch", "InjectionSequence")
+  expect_equal(w$cols$injection, "Injection")
+  pp <- pondeR:::.wf_preprocess(w, pondeR:::.wf_types(meta$Group, "QC", NULL),
+                                list(normalize_method = "median", norm_factor_col = NULL,
+                                     normalize_qc_method = "none"), list())
+  expect_equal(pp$di$parameters$drift_method, "none")
+  expect_true(any(grepl("too few QC injections", pp$log$Reason)))
+})
+
+test_that("assets are injected into the page byte for byte", {
+  d <- withr::local_tempdir()
+  writeBin(as.raw(1:10), file.path(d, "wf-fig-1.png"))
+  h <- file.path(d, "page.html")
+  writeBin(charToRaw(enc2utf8(paste0("<p>R² ≥ 0.5</p><img src=\"data:image/png;base64,",
+                                     pondeR:::.wf_token("wf-fig-1.png"), "\">"))), h)
+  pondeR:::.wf_inject(h, d)
+  x <- rawToChar(readBin(h, "raw", file.size(h)))
+  Encoding(x) <- "UTF-8"
+  expect_true(grepl("R² ≥ 0.5", x, fixed = TRUE))
+  expect_true(grepl(pondeR:::.wf_b64(file.path(d, "wf-fig-1.png")), x, fixed = TRUE))
+  expect_false(grepl("WFASSET_", x, fixed = TRUE))
+})
+
+test_that("every analysis of a comparison agrees with its feature table", {
+  skip_on_cran(); skip_if_not_installed("ropls"); skip_if_not_installed("glmnet")
+  skip_if_not_installed("caret")
+  d <- withr::local_tempdir(); m <- make_files(d)
+  w <- pondeR:::.wf_prepare(file.path(d, "feat.csv"), file.path(d, "meta.csv"), NULL, NULL, NULL,
+                            "Sample", "Group", "Batch", "InjectionSequence")
+  ty <- pondeR:::.wf_types(w$metadata$Group, "QC", NULL)
+  thr <- pondeR:::.wf_thresholds(list())
+  pp <- pondeR:::.wf_preprocess(w, ty, list(normalize_method = "median", norm_factor_col = NULL,
+                                            normalize_qc_method = "none"), list())
+  res <- suppressMessages(pondeR:::.wf_analyse(pp, w, ty, NULL, NULL, thr, list(), cores = 1L, seed = 1))
+  expect_named(res$pairs, "B vs A")                      # later vs earlier: A is the reference
+  tb <- res$pairs[[1]]$table
+  padj <- tb[["FDR-adjusted p-value"]]; lfc <- tb[["log2 fold change"]]
+  up <- !is.na(padj) & padj < thr$p & lfc >= log2(thr$up)
+  expect_equal(startsWith(tb$Regulation, "Higher"), up)
+  expect_true(all(c("m1", "m2") %in% tb$Feature[up]))   # the simulated 3-fold features
+  expect_true(all(tb$AUC[tb$Feature %in% c("m1", "m2")] > 0.9))
+  expect_equal(res$summary[["Significant (FDR)"]], sum(padj < thr$p, na.rm = TRUE))
+  expect_false(pondeR:::.wf_failed(res$pairs[[1]]$enet))
 })
 
 test_that("render_metabolomics writes one standalone report into results/", {

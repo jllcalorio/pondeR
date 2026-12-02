@@ -59,6 +59,7 @@ Suggests:
     contentValidity,
     data.table,
     dimsprepr,
+    DT,
     foreach,
     ggdendro,
     ggtext,

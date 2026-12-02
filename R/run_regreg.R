@@ -26,6 +26,18 @@
 #' \strong{Cross-validation consistency:}
 #' Fold IDs are generated once (using \code{seed}) and reused across all tested alpha
 #' values, ensuring a fair, apple-to-apple comparison of regularization paths.
+#' The best alpha is the one with the lowest cross-validated error at its
+#' selected lambda (highest, for \code{type_measure = "auc"}); the hold-out
+#' test set is never used to choose a model, so its performance stays an
+#' honest estimate.
+#'
+#' \strong{Small data sets:}
+#' With \code{train_percent = 1} no test set is held out. The model is
+#' trained on all samples and its performance is estimated from out-of-fold
+#' (pre-validated) cross-validation predictions, i.e. each sample is predicted
+#' by the model fitted without its fold. Use this when a hold-out set would be
+#' too small to be informative (for example fewer than five samples per
+#' group).
 #'
 #' \strong{Multinomial coefficients:}
 #' For multinomial models the raw coefficient matrix is normalized relative to
@@ -77,9 +89,11 @@
 #'   \code{factor} (e.g. due to upstream data import). All names must exist in
 #'   \code{metadata} or \code{x} and must also appear in \code{not_penalized}.
 #'   Default: \code{NULL}.
-#' @param train_percent A numeric scalar in \code{(0, 1)} specifying the
+#' @param train_percent A numeric scalar in \code{(0, 1]} specifying the
 #'   proportion of samples used for model training. The remaining
-#'   \code{1 - train_percent} is held out for evaluation. Default: \code{0.8}.
+#'   \code{1 - train_percent} is held out for evaluation. \code{1} holds out
+#'   nothing and evaluates the model by cross-validation (see Details).
+#'   Default: \code{0.8}.
 #' @param alpha A numeric scalar or vector with values in \code{[0, 1]}:
 #'   \describe{
 #'     \item{0}{Ridge regression (L2 penalty; retains all predictors)}
@@ -126,16 +140,26 @@
 #' @return A named list of class \code{"run_regreg"} with the following elements:
 #' \describe{
 #'   \item{\code{modelsummary}}{A \code{data.frame} summarising performance
-#'     metrics (and a rank column) for every alpha tested.}
+#'     metrics, the cross-validated error and its rank (\code{CV rank}, which
+#'     decides the best alpha) for every alpha tested.}
 #'   \item{\code{sampledistribution}}{A \code{data.frame} showing the number of
 #'     training and testing samples per group (classification) or overall
 #'     (regression), with a \code{Total} row appended.}
 #'   \item{\code{BestModel}}{A named list for the best-performing alpha:
 #'     \describe{
-#'       \item{\code{Model}}{The fitted \code{cv.glmnet} object.}
-#'       \item{\code{Performance}}{A one-row \code{data.frame} of metrics
-#'         (Accuracy + Kappa for classification; MSE, RMSE, MAE, R2 for
-#'         regression).}
+#'       \item{\code{Model}}{The fitted \code{cv.glmnet} object (fitted with
+#'         \code{keep = TRUE}, so \code{fit.preval} holds the out-of-fold
+#'         predictions).}
+#'       \item{\code{Performance}}{A one-row \code{data.frame} of metrics on
+#'         the test set, or on the out-of-fold predictions when
+#'         \code{train_percent = 1} (Accuracy + Kappa, and AUC for two classes,
+#'         for classification; MSE, RMSE, MAE, R2 for regression).}
+#'       \item{\code{CVPerformance}}{The same metrics computed from the
+#'         out-of-fold predictions of the training samples.}
+#'       \item{\code{CVError}}{Cross-validated error (in units of
+#'         \code{type_measure}) at the selected lambda; used to choose alpha.}
+#'       \item{\code{Validation}}{\code{"hold-out"} or \code{"cross-validation"}:
+#'         where \code{Performance} comes from.}
 #'       \item{\code{Coefficients}}{A \code{data.frame} of non-zero coefficients
 #'         (intercept included if non-zero). Columns: \code{Feature},
 #'         \code{Coefficient}, and \code{Odds ratio} (classification) or just
@@ -144,9 +168,16 @@
 #'       \item{\code{N_Coefficients}}{Integer; total non-zero coefficients
 #'         including intercept(s).}
 #'       \item{\code{ConfusionMatrix}}{A \code{confusionMatrix} object
-#'         (\pkg{caret}); \code{NULL} for regression.}
+#'         (\pkg{caret}) for the data behind \code{Performance}; \code{NULL}
+#'         for regression.}
 #'       \item{\code{Predictions}}{A \code{data.frame} with columns
-#'         \code{Actual} and \code{Predicted}.}
+#'         \code{Sample}, \code{Actual}, \code{Predicted} and, for
+#'         classification, the predicted probabilities (\code{Probability} of
+#'         the non-reference class for two classes, one \code{P(<class>)}
+#'         column per class otherwise), for the samples behind
+#'         \code{Performance}.}
+#'       \item{\code{CVPredictions}}{The same for the out-of-fold
+#'         predictions of the training samples.}
 #'       \item{\code{Lambda}}{Numeric; the selected lambda value.}
 #'       \item{\code{Alpha}}{Numeric; the alpha value of this model.}
 #'     }
@@ -319,8 +350,9 @@ run_regreg <- function(
   .rr_check_metadata(metadata, x)
   .rr_check_pred(pred, metadata)
   .rr_check_qc_types(qc_types)
-  .rr_check_scalar_numeric(train_percent, "train_percent", lo = 0, hi = 1,
-                           exclusive = TRUE)
+  .rr_check_scalar_numeric(train_percent, "train_percent", lo = 0, hi = 1)
+  if (train_percent == 0)
+    stop("'train_percent' must be greater than 0.", call. = FALSE)
   .rr_check_alpha(alpha)
   .rr_check_lambda(lambda)
   .rr_check_cv_folds(cv_folds)
@@ -360,15 +392,17 @@ run_regreg <- function(
   # ---------------------------------------------------------------------------
   if (!is.null(seed)) set.seed(seed)
 
+  # train_percent = 1: no hold-out; performance comes from out-of-fold predictions
+  holdout    <- train_percent < 1
   n_total    <- nrow(feat_mat)
-  train_idx  <- .rr_split(resp, resp_type, train_percent)
+  train_idx  <- if (holdout) .rr_split(resp, resp_type, train_percent) else seq_len(n_total)
   x_train    <- feat_mat[train_idx,  , drop = FALSE]
-  x_test     <- feat_mat[-train_idx, , drop = FALSE]
   y_train    <- resp[train_idx]
-  y_test     <- resp[-train_idx]
+  x_test     <- if (holdout) feat_mat[-train_idx, , drop = FALSE]
+  y_test     <- if (holdout) resp[-train_idx]
 
   # Guard: non-empty splits
-  if (nrow(x_train) == 0L || nrow(x_test) == 0L)
+  if (nrow(x_train) == 0L || (holdout && nrow(x_test) == 0L))
     stop("Train/test split produced an empty set. Adjust 'train_percent'.",
          call. = FALSE)
 
@@ -446,6 +480,7 @@ run_regreg <- function(
     alpha_perf[[i]] <- data.frame(
       Alpha          = av,
       fit$Performance,
+      "CV error"     = fit$CVError,
       "Non-zero coefficients" = fit$N_Coefficients,
       stringsAsFactors = FALSE, check.names = FALSE
     )
@@ -456,25 +491,19 @@ run_regreg <- function(
   rownames(perf_df) <- NULL
 
   # ---------------------------------------------------------------------------
-  # 10. Select best model
+  # 10. Select best model: by cross-validated error, never by the test set
+  # (choosing on the test set would make its performance optimistic)
   # ---------------------------------------------------------------------------
-  best_idx <- if (resp_type == "categorical") {
-    which.max(perf_df$Accuracy)
-  } else {
-    which.min(perf_df$RMSE)
-  }
+  cv_sign  <- if (identical(type_measure, "auc")) -1 else 1   # AUC: higher is better
+  cv_rank  <- rank(cv_sign * perf_df[["CV error"]], ties.method = "min")
+  best_idx <- which.min(cv_rank)
   best_model <- all_models[[best_idx]]
 
   # ---------------------------------------------------------------------------
   # 11. Model summary with rank
   # ---------------------------------------------------------------------------
   modelsummary <- perf_df
-  if (resp_type == "categorical") {
-    modelsummary[["Accuracy rank"]] <- rank(-modelsummary$Accuracy,
-                                     ties.method = "min")
-  } else {
-    modelsummary[["RMSE rank"]] <- rank(modelsummary$RMSE, ties.method = "min")
-  }
+  modelsummary[["CV rank"]] <- cv_rank
   modelsummary <- modelsummary[order(modelsummary$Alpha), ]
   rownames(modelsummary) <- NULL
 
@@ -1008,6 +1037,7 @@ run_regreg <- function(
     penalty.factor = pen_fac,
     parallel       = parallel,
     standardize    = standardize,
+    keep           = TRUE,   # out-of-fold predictions in $fit.preval
     ...
   )
   # glmnet >= 5 takes maxit through `control`; older versions take it directly
@@ -1033,46 +1063,29 @@ run_regreg <- function(
     cv_fit$lambda.min
   }
 
-  # Predictions and performance
-  if (resp_type == "categorical") {
+  idx <- which.min(abs(cv_fit$lambda - sel_lambda))
 
-    pred_class <- as.vector(
-      predict(cv_fit, newx = x_test, s = sel_lambda, type = "class")
-    )
-    pred_class <- factor(pred_class, levels = resp_info$levels)
-    y_test_f   <- factor(y_test,     levels = resp_info$levels)
-
-    cm        <- caret::confusionMatrix(pred_class, y_test_f)
-    accuracy  <- unname(cm$overall["Accuracy"])
-    kappa     <- unname(cm$overall["Kappa"])
-    perf      <- data.frame(Accuracy = accuracy, Kappa = kappa,
-                             stringsAsFactors = FALSE)
-
-    pred_df <- data.frame(Actual    = as.character(y_test),
-                          Predicted = as.character(pred_class),
-                          stringsAsFactors = FALSE)
-    conf_mat <- cm
-
+  # Out-of-fold predictions of the training samples at the selected lambda.
+  # fit.preval is on the link scale for binomial/multinomial models.
+  pv <- cv_fit$fit.preval
+  cv_out <- if (family_type == "multinomial") {
+    eta <- pv[, , idx, drop = TRUE]
+    if (is.null(dim(eta))) eta <- matrix(eta, nrow = 1L)
+    eta <- exp(eta - apply(eta, 1L, max))   # softmax, overflow-safe
+    .rr_predictions(eta / rowSums(eta), y_train, rownames(x_train),
+                    family_type, resp_info)
   } else {
+    p <- pv[, idx]
+    .rr_predictions(if (family_type == "binomial") stats::plogis(p) else p,
+                    y_train, rownames(x_train), family_type, resp_info)
+  }
 
-    pred_num <- as.vector(
-      predict(cv_fit, newx = x_test, s = sel_lambda, type = "response")
-    )
-    residuals <- y_test - pred_num
-    mse_val  <- mean(residuals^2)
-    rmse_val <- sqrt(mse_val)
-    mae_val  <- mean(abs(residuals))
-    sst      <- sum((y_test - mean(y_test))^2)
-    sse      <- sum(residuals^2)
-    r2       <- 1 - sse / sst
-
-    perf <- data.frame(MSE = mse_val, RMSE = rmse_val,
-                        MAE = mae_val, R2   = r2,
-                        stringsAsFactors = FALSE)
-
-    pred_df  <- data.frame(Actual = y_test, Predicted = pred_num,
-                            stringsAsFactors = FALSE)
-    conf_mat <- NULL
+  # Hold-out predictions, or the out-of-fold ones when nothing is held out
+  test_out <- if (is.null(x_test)) cv_out else {
+    pr <- predict(cv_fit, newx = x_test, s = sel_lambda, type = "response")
+    if (family_type == "multinomial") pr <- pr[, , 1L]
+    .rr_predictions(if (family_type == "multinomial") pr else as.vector(pr),
+                    y_test, rownames(x_test), family_type, resp_info)
   }
 
   # Coefficients
@@ -1080,14 +1093,61 @@ run_regreg <- function(
 
   list(
     Model           = cv_fit,
-    Performance     = perf,
-    ConfusionMatrix = conf_mat,
-    Predictions     = pred_df,
+    Performance     = test_out$perf,
+    ConfusionMatrix = test_out$cm,
+    Predictions     = test_out$pred,
+    CVPerformance   = cv_out$perf,
+    CVPredictions   = cv_out$pred,
+    CVError         = cv_fit$cvm[idx],
+    Validation      = if (is.null(x_test)) "cross-validation" else "hold-out",
     Coefficients    = coef_out$coef_df,
     N_Coefficients  = coef_out$n_coefs,
     Lambda          = sel_lambda,
     Alpha           = av
   )
+}
+
+# ---- Predictions and their performance --------------------------------------
+
+# `prob`: P(non-reference class) for binomial, an n x K probability matrix for
+# multinomial, fitted values for gaussian. Rows with a missing prediction (a
+# lambda not reached in a fold) are dropped.
+.rr_predictions <- function(prob, actual, ids, family_type, resp_info) {
+  ids <- ids %||% as.character(seq_along(actual))
+  if (family_type == "gaussian") {
+    ok  <- !is.na(prob)
+    res <- actual[ok] - prob[ok]
+    sst <- sum((actual[ok] - mean(actual[ok]))^2)
+    return(list(
+      pred = data.frame(Sample = ids[ok], Actual = actual[ok], Predicted = prob[ok],
+                        stringsAsFactors = FALSE),
+      perf = data.frame(MSE = mean(res^2), RMSE = sqrt(mean(res^2)),
+                        MAE = mean(abs(res)), R2 = 1 - sum(res^2) / sst),
+      cm   = NULL))
+  }
+  lv <- resp_info$levels
+  if (family_type == "binomial") {
+    ok  <- !is.na(prob)
+    cls <- ifelse(prob[ok] > 0.5, lv[2L], lv[1L])
+    pred <- data.frame(Sample = ids[ok], Actual = as.character(actual[ok]),
+                       Predicted = cls, Probability = prob[ok], stringsAsFactors = FALSE)
+  } else {
+    prob <- matrix(prob, ncol = length(lv), dimnames = list(NULL, lv))
+    ok   <- stats::complete.cases(prob)
+    pred <- data.frame(Sample = ids[ok], Actual = as.character(actual[ok]),
+                       Predicted = lv[max.col(prob[ok, , drop = FALSE], ties.method = "first")],
+                       stringsAsFactors = FALSE)
+    pred[paste0("P(", lv, ")")] <- as.data.frame(prob[ok, , drop = FALSE])
+  }
+  cm   <- caret::confusionMatrix(factor(pred$Predicted, levels = lv),
+                                 factor(pred$Actual, levels = lv))
+  perf <- data.frame(Accuracy = unname(cm$overall["Accuracy"]),
+                     Kappa    = unname(cm$overall["Kappa"]))
+  if (family_type == "binomial")
+    perf$AUC <- tryCatch(as.numeric(pROC::auc(pROC::roc(
+      pred$Actual, pred$Probability, levels = lv, direction = "<", quiet = TRUE))),
+      error = function(e) NA_real_)   # e.g. one class absent from a tiny test set
+  list(pred = pred, perf = perf, cm = cm)
 }
 
 # ---- Extract coefficients ---------------------------------------------------
@@ -1162,12 +1222,15 @@ print.run_regreg <- function(x, ...) {
   cat("Best alpha     :", bm$Alpha, "\n")
   cat("Selected lambda:", signif(bm$Lambda, 4L), "\n")
   cat("Non-zero coefs :", bm$N_Coefficients, "\n")
+  lab <- if (identical(bm$Validation, "cross-validation")) "CV  " else "Test"
   if (rtype == "categorical") {
-    cat("Test Accuracy  :", round(bm$Performance$Accuracy, 4L), "\n")
-    cat("Test Kappa     :", round(bm$Performance$Kappa,    4L), "\n")
+    cat(lab, "Accuracy  :", round(bm$Performance$Accuracy, 4L), "\n")
+    cat(lab, "Kappa     :", round(bm$Performance$Kappa,    4L), "\n")
+    if (!is.null(bm$Performance$AUC))
+      cat(lab, "AUC       :", round(bm$Performance$AUC, 4L), "\n")
   } else {
-    cat("Test RMSE      :", round(bm$Performance$RMSE, 4L), "\n")
-    cat("Test R2        :", round(bm$Performance$R2,   4L), "\n")
+    cat(lab, "RMSE      :", round(bm$Performance$RMSE, 4L), "\n")
+    cat(lab, "R2        :", round(bm$Performance$R2,   4L), "\n")
   }
   if (!is.null(x$AlphaComparison)) {
     cat("\nAlpha comparison:\n")

@@ -166,7 +166,10 @@ scientific notation, matching \code{\link{run_summarytable}}'s \code{zero_as_exp
 
 \item{verbose}{Logical. Print progress messages. Default \code{FALSE}.}
 
-\item{num_cores}{Integer or \code{"max"}. Default \code{1}.}
+\item{num_cores}{Integer or \code{"max"} (all cores but two). With several
+outcomes, the outcomes are analysed in parallel on this many cores (one
+core per outcome; random streams follow the caller's seed); with one
+outcome, the per-group normality checks are. Default \code{1}.}
 }
 \value{
 When \code{outcome} is a single string, a list of class

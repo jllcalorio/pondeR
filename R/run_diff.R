@@ -1052,7 +1052,10 @@
 #'   to \code{0} at \code{n_digits} but are genuinely non-zero are shown in
 #'   scientific notation, matching \code{\link{run_summarytable}}'s \code{zero_as_exp}.
 #' @param verbose Logical. Print progress messages. Default \code{FALSE}.
-#' @param num_cores Integer or \code{"max"}. Default \code{1}.
+#' @param num_cores Integer or \code{"max"} (all cores but two). With several
+#'   outcomes, the outcomes are analysed in parallel on this many cores (one
+#'   core per outcome; random streams follow the caller's seed); with one
+#'   outcome, the per-group normality checks are. Default \code{1}.
 #'
 #' @return When \code{outcome} is a single string, a list of class
 #'   \code{"run_diff"} containing: \code{test_used}, \code{test_result},
@@ -1274,30 +1277,43 @@ run_diff <- function(
     if (!is.logical(zero_as_exp) || length(zero_as_exp) != 1L)
       stop("'zero_as_exp' must be TRUE or FALSE.")
 
-    results <- lapply(outcome, function(oc) {
-      tryCatch(
-        .run_diff_single(
-          x = x, metadata = metadata, outcome = oc, group = group,
-          within = within,
-          subject_id = subject_id, paired = paired,
-          test_type = test_type, normality_method = normality_method,
-          alpha_normality = alpha_normality, alpha_variance = alpha_variance,
-          alpha_sphericity = alpha_sphericity,
-          type_sosquares = type_sosquares, rm_effect_size = rm_effect_size,
-          correction = correction, test_alpha = test_alpha,
-          min_n_threshold = min_n_threshold,
-          calculate_effect_size = calculate_effect_size,
-          perform_posthoc = perform_posthoc, p_adjust_method = p_adjust_method,
-          group_order = group_order, subgroup = subgroup,
-          verbose = verbose, num_cores = num_cores
-        ),
-        error = function(e) {
-          warning(paste0("run_diff failed for outcome '", oc, "': ", e$message),
-                  call. = FALSE)
-          NULL
-        }
-      )
-    })
+    # With several outcomes, num_cores parallelises across outcomes (each
+    # outcome then runs on one core). A failed outcome returns its message.
+    args <- list(
+      x = x, metadata = metadata, group = group, within = within,
+      subject_id = subject_id, paired = paired,
+      test_type = test_type, normality_method = normality_method,
+      alpha_normality = alpha_normality, alpha_variance = alpha_variance,
+      alpha_sphericity = alpha_sphericity,
+      type_sosquares = type_sosquares, rm_effect_size = rm_effect_size,
+      correction = correction, test_alpha = test_alpha,
+      min_n_threshold = min_n_threshold,
+      calculate_effect_size = calculate_effect_size,
+      perform_posthoc = perform_posthoc, p_adjust_method = p_adjust_method,
+      group_order = group_order, subgroup = subgroup,
+      verbose = verbose, num_cores = 1L
+    )
+    one <- function(oc) tryCatch(do.call(.run_diff_single, c(args, list(outcome = oc))),
+                                 error = function(e) conditionMessage(e))
+    # Ship only `args` to the workers, not this whole frame
+    environment(one) <- list2env(list(args = args), parent = environment(run_diff))
+    n_cores <- if (identical(num_cores, "max"))
+      max(1L, parallel::detectCores() - 2L, na.rm = TRUE) else as.integer(num_cores)
+    n_cores <- min(n_cores, length(outcome))
+    results <- if (n_cores > 1L) {
+      cl <- parallel::makeCluster(n_cores)
+      on.exit(parallel::stopCluster(cl), add = TRUE)
+      # Reproducible random streams (bootstrap CIs) given the caller's seed
+      parallel::clusterSetRNGStream(cl, sample.int(.Machine$integer.max, 1L))
+      parallel::parLapply(cl, outcome, one)
+    } else {
+      lapply(outcome, one)
+    }
+    failed <- vapply(results, is.character, logical(1))
+    for (i in which(failed))
+      warning(paste0("run_diff failed for outcome '", outcome[i], "': ", results[[i]]),
+              call. = FALSE)
+    results[failed] <- list(NULL)
     names(results) <- outcome
 
     if (summary_table) {

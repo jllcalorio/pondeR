@@ -239,6 +239,39 @@ test_that("run_regreg and get_sigfeatures find the informative feature", {
   expect_true("f1" %in% unlist(sf))
 })
 
+test_that("run_regreg picks alpha by CV error and can evaluate without a hold-out set", {
+  skip_on_cran()
+  skip_if_not_installed("glmnet")
+  skip_if_not_installed("caret")
+  set.seed(4)
+  n <- 40
+  feat <- as.data.frame(matrix(rnorm(n * 8), n, dimnames = list(paste0("s", 1:n), paste0("f", 1:8))))
+  meta <- data.frame(Group = rep(c("A", "B"), each = n / 2))
+  feat$f1 <- feat$f1 + 2 * (meta$Group == "B")
+  res <- suppressWarnings(run_regreg(feat, meta, pred = "Group", ref = "A", alpha = c(0.5, 1),
+                                     train_percent = 1, type_measure = "deviance", seed = 1))
+  bm <- res$BestModel
+  expect_equal(bm$Validation, "cross-validation")
+  expect_equal(nrow(bm$Predictions), n)                  # every sample predicted out of fold
+  expect_true(all(c("Sample", "Probability") %in% names(bm$Predictions)))
+  expect_gt(bm$Performance$AUC, 0.8)
+  # the best alpha has the lowest cross-validated error, whatever its test performance
+  expect_equal(bm$Alpha, res$modelsummary$Alpha[which.min(res$modelsummary[["CV error"]])])
+  ho <- suppressWarnings(run_regreg(feat, meta, pred = "Group", ref = "A", seed = 1))
+  expect_equal(ho$BestModel$Validation, "hold-out")
+  expect_equal(nrow(ho$BestModel$CVPredictions) + nrow(ho$BestModel$Predictions), n)
+})
+
+test_that("run_diff gives the same multi-outcome results on several cores", {
+  skip_on_cran()
+  oc <- c("Sepal.Length", "Sepal.Width", "Petal.Length")
+  one <- run_diff(iris[oc], iris["Species"], oc, "Species", summary_table = TRUE,
+                  calculate_effect_size = FALSE)
+  two <- run_diff(iris[oc], iris["Species"], oc, "Species", summary_table = TRUE,
+                  calculate_effect_size = FALSE, num_cores = 2)
+  expect_equal(two$summary_table, one$summary_table)
+})
+
 test_that("run_summarytable test_letters fixes the letter key and lists it in full", {
   key <- c("One-way ANOVA" = "a", "Welch's ANOVA" = "b", "Kruskal-Wallis test" = "c")
   g <- suppressMessages(run_summarytable(iris, summarize_what = "Sepal.Width", split_by = "Species",
