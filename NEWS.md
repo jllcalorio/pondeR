@@ -99,6 +99,12 @@
 
 ## Documentation
 
+* Help pages no longer lose text after a percent sign. With markdown
+  roxygen, a written `\%` became `\\%`, which comments out the rest of the
+  line: the `plot_relabund()` page was broken (warnings when building the
+  package), and `get_volcanodata()`, `plot_apim()`, `plot_multi_y()`,
+  `run_apim()`, `run_logreg()`, `run_mixedmodel()` and `run_summarytable()`
+  silently dropped words.
 * `run_mixedmodel()` explains that a random intercept can hide negative
   within-dyad dependence, and points to `run_apim()` for dyadic data.
 

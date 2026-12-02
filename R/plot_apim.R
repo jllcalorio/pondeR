@@ -4,7 +4,7 @@
 #' Draws the figures of Loeys et al. (2014) from a \code{\link{run_apim}}
 #' result. \code{type = "effects"} shows the predicted outcome (probability,
 #' expected count, or mean) against the actor's own score and against the
-#' partner's score, one line per role, with 95\% confidence bands.
+#' partner's score, one line per role, with 95% confidence bands.
 #' \code{type = "counts"} compares the observed distribution of a count
 #' outcome with the distributions expected under Poisson and negative
 #' binomial models, to check for overdispersion (Atkins and Gallop, 2007;
@@ -36,7 +36,7 @@
 #' partner effect: a person's predicted outcome against their partner's
 #' score. For distinguishable dyads the line for a role is that member's
 #' outcome, so in the partner panel it reflects the other member's score. The
-#' bands are pointwise 95\% Wald intervals from the robust covariance matrix,
+#' bands are pointwise 95% Wald intervals from the robust covariance matrix,
 #' computed on the link scale and back-transformed (Atkins and Gallop, 2007).
 #' With an \code{offset} (such as the log library size), the curves are drawn
 #' at its mean. With several predictors, each gets its own pair of panels.

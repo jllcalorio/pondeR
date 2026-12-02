@@ -159,12 +159,12 @@
 #' @return
 #' If \code{crude = TRUE}, returns a single tidy data frame with rows for all \code{indep}
 #' variables stacked sequentially (separated by blank spacer rows). Columns: Predictor, Log Odds,
-#' Std. error, p-value, Significance, OR, 95\% CI Low, 95\% CI High, VIF (all \code{NA}),
+#' Std. error, p-value, Significance, OR, 95% CI Low, 95% CI High, VIF (all \code{NA}),
 #' Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected.
 #' Inline model metrics are placed in the first (intercept) row of each variable's block.
 #'
 #' If \code{crude = FALSE} and \code{iterate = FALSE}, returns a data frame containing Predictor,
-#' Log Odds, Std. error, p-value, Significance, OR, 95\% CIs, VIF, and inline model metrics
+#' Log Odds, Std. error, p-value, Significance, OR, 95% CIs, VIF, and inline model metrics
 #' (Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected) in
 #' the first row. Model metrics are also attached as \code{attr(result, "model_metrics")}. When
 #' \code{stepwise = TRUE}, the variables removed at each step (and their triggering VIF) are

@@ -20,7 +20,7 @@
 #'   Cohen's d vs. rank-biserial correlation) are not strictly comparable.
 #'
 #' @return A \code{data.frame} containing merged data from both objects:
-#'   fold change columns, effect size (95\% CI) and magnitude, and a single
+#'   fold change columns, effect size (95% CI) and magnitude, and a single
 #'   p-value column (\code{Adjusted p-value} when present, otherwise
 #'   \code{p-value}). Column names are ready for reports.
 #'   When the \code{\link{run_diff}} summary table is simplified, the p-value column

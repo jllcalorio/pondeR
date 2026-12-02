@@ -119,7 +119,7 @@ extracted and stored to support downstream visualization:
 \item \strong{Residuals vs. Fitted}: raw residuals and fitted values.
 \item \strong{Q-Q plot}: standardized residuals and theoretical quantiles.
 \item \strong{Observed vs. Predicted}: response vector alongside fitted values.
-\item \strong{Effect plots}: fixed effect estimates with 95\\% Wald CIs.
+\item \strong{Effect plots}: fixed effect estimates with 95\% Wald CIs.
 \item \strong{Random effects (caterpillar)}: conditional modes and
 conditional standard deviations per random effect grouping factor.
 }

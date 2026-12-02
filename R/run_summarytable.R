@@ -97,8 +97,8 @@
 #'   level percentages - including the missing row - are calculated using the
 #'   total group N (i.e., missing observations count toward the denominator).
 #'   For example, with 2 Normocardia, 2 Tachycardia, and 41 missing (N = 45):
-#'   \code{FALSE} gives 50\\%, 50\\%, 91.11\\%; \code{TRUE} gives 4.44\\%, 4.44\\%,
-#'   91.11\\%. Defaults to \code{FALSE}.
+#'   \code{FALSE} gives 50%, 50%, 91.11%; \code{TRUE} gives 4.44%, 4.44%,
+#'   91.11%. Defaults to \code{FALSE}.
 #' @param add_inferential_pvalues Logical. If \code{TRUE}, p-values are
 #'   computed via \code{\link{run_diff}} (continuous variables) and
 #'   \code{\link{run_assoc}} (categorical variables) and injected into the
