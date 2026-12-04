@@ -603,15 +603,7 @@
     es_val   <- as.numeric(primary_row[[primary_es_col]])
     es_label <- if (primary_es_col == "ges") "Generalized eta-squared (ges)"
                 else                         "Partial eta-squared (pes)"
-    mag      <- if (es_val >= 0.14) "large" else if (es_val >= 0.06) "medium" else "small"
-    list(
-      estimate  = es_val,
-      ci_low    = NA_real_,
-      ci_high   = NA_real_,
-      magnitude = mag,
-      metric    = es_label,
-      interpretation = sprintf("Effect size: %s (%s = %.3f)", mag, primary_es_col, es_val)
-    )
+    .es_entry(es_val, NA_real_, NA_real_, "eta2", es_label)
   } else NULL
 
   # ---- 5.  Post-hoc ----------------------------------------------------------
@@ -798,6 +790,15 @@
 #  SECTION 5 — Effect-size helper (unexported)
 # =============================================================================
 
+# One effect size with its benchmark magnitude (see .es_bench); `extra` is
+# appended inside the brackets of the interpretation.
+.es_entry <- function(est, lo, hi, type, metric, extra = "") {
+  mag <- .es_label(est, type)
+  list(estimate = est, ci_low = lo, ci_high = hi, magnitude = mag, metric = metric,
+       interpretation = sprintf("Effect size: %s (%s = %.3f%s; %s)", mag, metric, est,
+                                extra, .es_source(mag, type)))
+}
+
 # -----------------------------------------------------------------------------
 #' Compute the appropriate effect size for a classical run_diff result
 #'
@@ -824,14 +825,8 @@
                     paired    = is_paired_fam,
                     verbose   = FALSE
                   )
-        interp <- effectsize::interpret(es, rules = "cohen1988")
-        list(estimate  = es$Cohens_d,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = if (is_paired_fam) "Cohen's d (paired)" else "Cohen's d",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation), es$Cohens_d))
+        .es_entry(es$Cohens_d, es$CI_low, es$CI_high, if (is_paired_fam) "dz" else "d",
+                  if (is_paired_fam) "Cohen's d (paired)" else "Cohen's d")
       } else {
         es     <- effectsize::rank_biserial(
                     x       = y[grp == groups[1]],
@@ -839,16 +834,9 @@
                     paired  = is_paired_fam,
                     verbose = FALSE
                   )
-        interp <- effectsize::interpret(es, rules = "funder2019")
-        list(estimate  = es$r_rank_biserial,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = if (is_paired_fam) "Rank-biserial correlation (paired)"
-                         else "Rank-biserial correlation",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation),
-                                      es$r_rank_biserial))
+        .es_entry(es$r_rank_biserial, es$CI_low, es$CI_high, "r",
+                  if (is_paired_fam) "Rank-biserial correlation (paired)"
+                  else "Rank-biserial correlation")
       }
     } else {
       # independent_anova
@@ -859,26 +847,14 @@
           stats::aov(y ~ grp)
         } else fitted_model
         es     <- effectsize::eta_squared(es_model, ci = 0.95, verbose = FALSE)
-        interp <- effectsize::interpret(es, rules = "field2013")
-        list(estimate  = es$Eta2,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = "Eta-squared",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation), es$Eta2))
+        # Cohen's f (f^2 = eta2 / (1 - eta2)) is what G*Power asks for
+        .es_entry(es$Eta2, es$CI_low, es$CI_high, "eta2", "Eta-squared",
+                  sprintf(", Cohen's f = %.3f", sqrt(es$Eta2 / (1 - es$Eta2))))
       } else {
         es     <- effectsize::rank_epsilon_squared(x = y, groups = grp,
                                                    ci = 0.95, verbose = FALSE)
-        interp <- effectsize::interpret(es, rules = "field2013")
-        list(estimate  = es$rank_epsilon_squared,
-             ci_low    = if (!is.null(es$CI_low))  es$CI_low  else NA_real_,
-             ci_high   = if (!is.null(es$CI_high)) es$CI_high else NA_real_,
-             magnitude = as.character(interp$Interpretation),
-             metric    = "Rank epsilon-squared",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation),
-                                      es$rank_epsilon_squared))
+        .es_entry(es$rank_epsilon_squared, es$CI_low %||% NA_real_,
+                  es$CI_high %||% NA_real_, "eta2", "Rank epsilon-squared")
       }
     }
   }, error = function(e) {
@@ -946,8 +922,20 @@
 #'
 #' \strong{Effect Sizes:}
 #' Cohen's d / paired Cohen's d (t-tests), rank-biserial correlation
-#' (Wilcoxon/Mann-Whitney), eta-squared (ANOVA), epsilon-squared
-#' (Kruskal-Wallis), generalized or partial eta-squared (RM / Mixed ANOVA).
+#' (Wilcoxon/Mann-Whitney), eta-squared (ANOVA; Cohen's f is added to the
+#' interpretation), epsilon-squared (Kruskal-Wallis), generalized or partial
+#' eta-squared (RM / Mixed ANOVA).
+#'
+#' \strong{Effect Size Magnitude:} the absolute estimate is compared with
+#' the benchmarks of Cohen (1988), as used by the \pkg{sampsizer} package:
+#' d (also paired d) 0.2 small, 0.5 medium, 0.8 large, extended with 0.01
+#' very small, 1.2 very large and 2.0 huge (Sawilowsky, 2009); correlations
+#' (rank-biserial) 0.1, 0.3, 0.5; eta-squared, epsilon-squared and partial or
+#' generalized eta-squared 0.01, 0.06, 0.14, extended with 0.265 very large
+#' and 0.5 huge (Sawilowsky's d benchmarks converted). A value within 1% of
+#' a benchmark takes its name, a value between two benchmarks is labelled
+#' with both (e.g. \code{"small-to-medium"}), and a value below the first is
+#' \code{"below small"} (or \code{"below very small"}).
 #'
 #' \strong{Non-Parametric Interpretation (Stochastic Dominance):}
 #' For non-parametric tests the \code{interpretation} column reads
@@ -1139,6 +1127,10 @@
 #'
 #' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 #'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+#'
+#' Sawilowsky SS (2009). New effect size rules of thumb. \emph{Journal of
+#'   Modern Applied Statistical Methods}, 8(2), 597-599.
+#'   \doi{10.22237/jmasm/1257035100}
 #'
 #' Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 #'   effect size indices and standardized parameters. \emph{Journal of Open

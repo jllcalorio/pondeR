@@ -72,6 +72,90 @@
   out
 }
 
+# ---- Effect size benchmarks -------------------------------------------------
+
+# The benchmarks of the sampsizer package (its interpret_es()): Cohen (1988)
+# for every index, extended for d with very small, very large and huge by
+# Sawilowsky (2009), and the same extension carried to f (f = d/2) and to
+# eta-squared; Funder and Ozer (2019) for correlations; Chen, Cohen and Chen
+# (2010) for odds ratios. "dz" (paired d) uses the d benchmarks.
+.es_bench <- list(
+  d        = list(source = "Cohen, 1988", ext = "Sawilowsky, 2009",
+                  cut = c(`very small` = 0.01, small = 0.2, medium = 0.5, large = 0.8,
+                          `very large` = 1.2, huge = 2)),
+  r        = list(source = "Cohen, 1988", cut = c(small = 0.1, medium = 0.3, large = 0.5)),
+  r_funder = list(source = "Funder & Ozer, 2019",
+                  cut = c(`very small` = 0.05, small = 0.1, medium = 0.2, large = 0.3,
+                          `very large` = 0.4)),
+  q        = list(source = "Cohen, 1988", cut = c(small = 0.1, medium = 0.3, large = 0.5)),
+  f        = list(source = "Cohen, 1988", ext = "Sawilowsky, 2009",
+                  cut = c(`very small` = 0.005, small = 0.1, medium = 0.25, large = 0.4,
+                          `very large` = 0.6, huge = 1)),
+  eta2     = list(source = "Cohen, 1988", ext = "Sawilowsky, 2009",
+                  cut = c(small = 0.01, medium = 0.06, large = 0.14, `very large` = 0.265,
+                          huge = 0.5)),
+  f2       = list(source = "Cohen, 1988", cut = c(small = 0.02, medium = 0.15, large = 0.35)),
+  R2       = list(source = "Cohen, 1988", cut = c(small = 0.02, medium = 0.13, large = 0.26)),
+  w        = list(source = "Cohen, 1988", cut = c(small = 0.1, medium = 0.3, large = 0.5)),
+  h        = list(source = "Cohen, 1988", cut = c(small = 0.2, medium = 0.5, large = 0.8)),
+  or       = list(source = "Chen et al., 2010", cut = c(small = 1.68, medium = 3.47, large = 6.71))
+)
+.es_bench$dz <- .es_bench$d
+
+# Magnitude label of each value; the sign is ignored and odds ratios below 1
+# are inverted. A value within 1% of a benchmark takes that benchmark's name,
+# a value between two benchmarks is "lower-to-upper" (e.g. "small-to-medium"),
+# and a value below the first is "below <first>".
+.es_label <- function(value, type) {
+  cut <- .es_bench[[type]]$cut
+  nm  <- names(cut)
+  vapply(value, function(v) {
+    if (is.na(v) || !is.finite(v)) return(NA_character_)
+    v <- abs(v)
+    if (type == "or" && v < 1) v <- 1 / v
+    hit <- which(abs(v - cut) <= 0.01 * cut)
+    if (length(hit)) return(nm[hit[1L]])
+    if (v < cut[1L]) return(paste("below", nm[1L]))
+    if (v > cut[length(cut)]) return(nm[length(cut)])
+    i <- max(which(cut < v))
+    paste0(nm[i], "-to-", nm[i + 1L])
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# Citation for a label; the extension's author is cited for its labels.
+.es_source <- function(label, type) {
+  b <- .es_bench[[type]]
+  ifelse(!is.null(b$ext) & grepl("very|huge", label), paste(b$source, b$ext, sep = "; "),
+         b$source)
+}
+
+# ---- Category maps ----------------------------------------------------------
+
+# `remove` and `ref_levels` of run_logreg() and run_linreg(): lists of
+# "column" ~ "category" formulas. "remove" drops the rows of each category;
+# "ref_levels" makes each category the reference level of its column.
+.apply_level_maps <- function(x, maps, arg = c("remove", "ref_levels")) {
+  arg <- match.arg(arg)
+  if (is.null(maps)) return(x)
+  if (!is.list(maps))
+    stop(sprintf("'%s' must be a list of formulas (e.g., list(\"Sex\" ~ \"%s\")).", arg,
+                 if (arg == "remove") "Unknown" else "Female"), call. = FALSE)
+  for (m in maps) {
+    if (!inherits(m, "formula") || length(m) != 3L)
+      stop(sprintf("Each element in '%s' must be a two-sided formula.", arg), call. = FALSE)
+    col <- as.character(m[[2L]])
+    val <- as.character(m[[3L]])
+    if (!col %in% names(x))
+      stop(sprintf("Column '%s' from '%s' not found in data.", col, arg), call. = FALSE)
+    if (arg == "ref_levels") x[[col]] <- as.factor(x[[col]])
+    if (!val %in% (if (arg == "remove") as.character(x[[col]]) else levels(x[[col]])))
+      stop(sprintf("Category '%s' not found in column '%s'.", val, col), call. = FALSE)
+    if (arg == "remove") x <- x[!as.character(x[[col]]) %in% val, , drop = FALSE]
+    else x[[col]] <- stats::relevel(x[[col]], ref = val)
+  }
+  x
+}
+
 # ---- Report tables ----------------------------------------------------------
 
 # Report-ready headers for test-result tables; drops columns that only repeat

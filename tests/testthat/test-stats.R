@@ -92,6 +92,80 @@ test_that("run_logreg matches glm() coefficients", {
   ref <- coef(glm(am ~ wt, family = binomial, data = d))
   expect_equal(r$`Log Odds`[r$Predictor == "wt"], unname(ref["wt"]), tolerance = 1e-6)
   expect_equal(r$OR[r$Predictor == "wt"], exp(unname(ref["wt"])), tolerance = 1e-6)
+  # OR magnitude only for categorical predictors (Chen et al., 2010)
+  d$vs <- factor(d$vs, labels = c("V", "S"))
+  r2 <- run_logreg(d, y = "am", indep = c("wt", "vs"), ref = "auto", crude = TRUE)
+  expect_true(is.na(r2$Magnitude[r2$Predictor == "wt"]))
+  expect_equal(r2$Magnitude[r2$Predictor == "vsS"], "small-to-medium")    # OR = 2
+})
+
+test_that("effect size labels follow the sampsizer benchmarks", {
+  expect_equal(.es_label(c(0.5, 0.35, 0.005, 1.25, 3, NA), "d"),
+               c("medium", "small-to-medium", "below very small", "very large-to-huge",
+                 "huge", NA))
+  expect_equal(.es_label(c(1.5, 0.498, 0.17), "or"),                    # ORs < 1 inverted
+               c("below small", "small-to-medium", "medium-to-large"))
+  expect_equal(.es_source(c("medium", "very large"), "d"),
+               c("Cohen, 1988", "Cohen, 1988; Sawilowsky, 2009"))
+  expect_equal(.es_magnitude_rank(c("below small", "small", "small-to-medium", "huge")),
+               c(1.5, 2, 2.5, 6))
+
+  iv <- droplevels(iris[iris$Species != "setosa", ])
+  expect_equal(run_diff(iv, outcome = "Sepal.Length", group = "Species")$effect_size$magnitude,
+               "large-to-very large")                                    # d = -1.13
+  a <- suppressMessages(run_assoc(mtcars, "am", "vs", force_categorical = TRUE))
+  expect_equal(a$association$Metric, c("Phi", "Cohen's h", "Odds ratio"))
+  he <- as.data.frame.table(HairEyeColor)
+  v <- suppressWarnings(run_assoc(he[he$Sex == "Male", ], "Hair", "Eye", weight = "Freq"))$association
+  expect_equal(v$Magnitude, .es_label(v$Estimate * sqrt(3), "w"))       # w = V sqrt(k - 1)
+  s <- run_single_assoc(mtcars, y = "am", force_categorical = "am")$summary_table
+  expect_equal(s$ES, 2 * asin(sqrt(19 / 32)) - 2 * asin(sqrt(0.5)))
+  k <- run_correl(mtcars[c("mpg", "wt")], method = "kendall", interpretation = "cohen1988",
+                  summary_table_only = TRUE)
+  expect_equal(k$Interpretation, "large")                               # tau -0.73 -> r -0.92
+})
+
+test_that("run_linreg matches lm() and reports Cohen's f2", {
+  d <- mtcars
+  d$cyl <- factor(d$cyl)
+  r <- run_linreg(d, y = "mpg", confounders = "cyl", indep = c("wt", "hp"))
+  m <- lm(mpg ~ cyl + wt + hp, d)
+  cf <- r$coefficients
+  expect_equal(cf$Estimate, unname(coef(m)))
+  expect_equal(cf[["p-value"]], unname(summary(m)$coefficients[, 4]))
+  expect_equal(r$fit$R2, summary(m)$r.squared)
+  expect_equal(r$fit$F, unname(summary(m)$fstatistic[1]))
+  # f2 of a term = (R2 full - R2 without it) / (1 - R2 full), also for the 2-df factor
+  r2 <- summary(m)$r.squared
+  expect_equal(cf[["Partial f2"]][cf$Predictor == "cyl8"],
+               (r2 - summary(lm(mpg ~ wt + hp, d))$r.squared) / (1 - r2))
+  expect_equal(cf[["Std. beta"]][cf$Predictor == "wt"],
+               unname(coef(m)["wt"]) * sd(d$wt) / sd(d$mpg))
+  expect_equal(r$assumptions$Check[1], "Linearity")
+  hc3 <- run_linreg(d, y = "mpg", indep = c("wt", "hp"), robust = TRUE)
+  expect_equal(hc3$coefficients[["Std. error"]],
+               unname(sqrt(diag(car::hccm(lm(mpg ~ wt + hp, d), type = "hc3")))))
+  expect_named(run_linreg(d, y = "mpg", indep = c("wt", "cyl"), crude = TRUE)$models,
+               c("wt", "cyl"))
+  st <- run_linreg(d, y = "mpg", indep = c("disp", "cyl", "hp", "wt"), stepwise = TRUE)
+  expect_equal(st$stepwise_removed$Removed, c("disp", "cyl"))          # VIF 12.9, then GVIF 5.1
+  expect_equal(names(st$models), "hp + wt")
+  expect_output(print(r), "Assumption checks")
+})
+
+test_that("run_correldiff reproduces Fisher's z test and Cohen's q", {
+  d <- mtcars
+  d$am <- factor(d$am, labels = c("auto", "manual"))
+  r <- run_correldiff(d, y = "wt", z = "mpg", group = "am")$comparisons
+  a <- d[d$am == "auto", ]
+  m <- d[d$am == "manual", ]
+  q <- atanh(cor(a$wt, a$mpg)) - atanh(cor(m$wt, m$mpg))
+  se <- sqrt(1 / (nrow(a) - 3) + 1 / (nrow(m) - 3))
+  expect_equal(r[["Cohen's q"]], q)
+  expect_equal(r[["p-value"]], 2 * pnorm(-abs(q / se)))
+  expect_equal(r$Magnitude, "large")                                     # q = 0.51
+  expect_error(run_correldiff(iris, y = "Sepal.Length", z = "Sepal.Width", group = "Species"),
+               "exactly two groups")
 })
 
 test_that("run_summarytable returns a gt table", {

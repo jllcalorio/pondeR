@@ -14,7 +14,8 @@
 #' @param sort_es Row order by effect size: \code{"desc"} (default) puts the
 #'   largest effects first, \code{"asc"} the smallest first, and \code{"none"}
 #'   keeps the original order. Features are ordered by effect size magnitude
-#'   (very large, large, medium, small, very small) and then by the absolute
+#'   (huge, very large, large, medium, small, very small, with in-between
+#'   labels such as "small-to-medium" in between) and then by the absolute
 #'   effect size estimate. Ignored when no \code{\link{run_diff}} effect sizes are
 #'   available. Note that estimates from different effect size metrics (e.g.
 #'   Cohen's d vs. rank-biserial correlation) are not strictly comparable.
@@ -219,10 +220,12 @@ get_volcanodata <- function(..., up = NULL, down = NULL, pval = NULL, filter = T
 }
 
 
-# Internal: ordinal rank of an effect size magnitude label (NA if unknown)
+# Internal: ordinal rank of an effect size magnitude label from .es_label()
+# (NA if unknown): "small-to-medium" sits half a tier above "small", and
+# "below small" half a tier below it.
 .es_magnitude_rank <- function(x) {
-  lv <- c("tiny", "very small", "small", "medium", "large", "very large")
-  r <- match(tolower(x), lv)
-  # "tiny" and "very small" are the same tier
-  ifelse(r == 1L, 2L, r)
+  x <- tolower(x)
+  tiers <- c("very small", "small", "medium", "large", "very large", "huge")
+  match(sub("-to-.*$", "", sub("^below ", "", x)), tiers) +
+    0.5 * grepl("-to-", x, fixed = TRUE) - 0.5 * startsWith(x, "below ")
 }

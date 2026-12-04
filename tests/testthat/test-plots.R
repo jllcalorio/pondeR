@@ -32,6 +32,30 @@ test_that("plot_meanmap returns a patchwork", {
   expect_s3_class(p, "patchwork")
 })
 
+test_that("plot_linreg draws the checks, effects and coefficients", {
+  d <- mtcars
+  d$am <- factor(d$am, labels = c("auto", "manual"))
+  fit <- run_linreg(d, y = "mpg", indep = c("wt", "am"))
+  diag <- plot_linreg(fit)
+  expect_s3_class(diag, "patchwork")
+  expect_length(diag$patches$plots, 3L)                     # four panels in one figure
+  expect_s3_class(plot_linreg(fit, type = "effects"), "patchwork")
+  expect_built(plot_linreg(fit, type = "coefficients"))
+  crude <- run_linreg(d, y = "mpg", indep = c("wt", "am"), crude = TRUE)
+  expect_equal(nrow(plot_linreg(crude, type = "coefficients")$data), 2L)
+  expect_built(plot_linreg(crude, model = "wt", type = "effects"))
+})
+
+test_that("plot_correldiff draws scatter and forest plots", {
+  d <- mtcars
+  d$am <- factor(d$am, labels = c("auto", "manual"))
+  r <- run_correldiff(d, y = c("wt", "hp"), z = "mpg", group = "am")
+  expect_built(plot_correldiff(r))
+  expect_built(plot_correldiff(r, pairs = "wt vs mpg"))
+  expect_built(plot_correldiff(r, type = "forest"))
+  expect_error(plot_correldiff(r, pairs = "nope"), "pairs")
+})
+
 test_that("plot_diff returns one plot per outcome", {
   r <- suppressMessages(plot_diff(PlantGrowth, outcome = "weight", group = "group"))
   expect_named(r$plots, "weight")

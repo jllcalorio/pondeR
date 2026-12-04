@@ -82,17 +82,21 @@ reference:
       - starts_with("plot_fcmetric")
       - starts_with("get_volcanodata")
       - starts_with("run_correl")
+      - starts_with("plot_correldiff")
       - starts_with("plot_heatmap")
       - starts_with("plot_dend")
       - starts_with("run_lefse")
 
   - title: "Predictive Modeling & Classification"
     desc: >
+      Linear regression with assumption checks,
       Regularized regression (Ridge, LASSO, and Elastic Net),
       Linear Mixed-Effect Model,
       Actor-Partner Interdependence Model for dyadic data,
       Logistic regression analysis and performance evaluation (AUC/AUROC).
     contents:
+      - starts_with("run_linreg")
+      - starts_with("plot_linreg")
       - starts_with("run_regreg")
       - starts_with("run_mixedmodel")
       - starts_with("plot_mixedmodel")

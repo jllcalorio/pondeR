@@ -58,8 +58,30 @@ test_that("function overrides are validated", {
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = list(x = 1))), "not allowed")
   expect_equal(pondeR:::.wf_merge(list(a = 1, b = 2), list(b = NULL))$b, NULL)
   # the workflow sets the groups compared and the shared thresholds itself
-  expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(arrange = "A"))), "not allowed")
+  expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(filter = "A"))), "not allowed")
   expect_error(pondeR:::.wf_check_overrides(list(plot_volcano = list(pval = 0.01))), "not allowed")
+  # the same function given twice is one list; a repeated argument is an error
+  two <- pondeR:::.wf_check_overrides(list(run_DIpreprocess = list(transform_method = "log10"),
+                                           run_DIpreprocess = list(rsd_threshold = 0.2)))
+  expect_equal(two$run_DIpreprocess, list(transform_method = "log10", rsd_threshold = 0.2))
+  expect_error(pondeR:::.wf_check_overrides(list(run_DIpreprocess = list(rsd_threshold = 0.3),
+                                                 run_DIpreprocess = list(rsd_threshold = 0.2))),
+               "more than once")
+  # run_foldchange arrange: arrange[1] / arrange[2], the last group is the reference
+  a <- pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Case", "Ctrl"), up = 2)),
+                            c("Ctrl", "Case"), NULL, NULL)
+  expect_equal(a$over$run_foldchange, list(up = 2))
+  gp <- pondeR:::.wf_groups(c("Ctrl", "Case"), a$control_group, a$group_order)
+  expect_equal(names(gp$pairs), "Case vs Ctrl")
+  # an auto-detected control never overrides the order arrange asks for
+  b <- pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Normal", "Sick"))),
+                            c("Normal", "Sick"), NULL, NULL)
+  expect_equal(names(pondeR:::.wf_groups(c("Normal", "Sick"), b$control_group, b$group_order)$pairs),
+               "Normal vs Sick")
+  expect_error(pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Case", "Ctrl"))),
+                                    c("Ctrl", "Case"), "Case", NULL), "last group")
+  expect_error(pondeR:::.wf_arrange(list(run_foldchange = list(arrange = "Case")),
+                                    c("Ctrl", "Case"), NULL, NULL), "at least two")
   thr <- pondeR:::.wf_thresholds(list(run_foldchange = list(up = 2), run_diff = list(test_alpha = 0.01)))
   expect_equal(c(thr$up, thr$down, thr$p), c(2, 0.5, 0.01))
   expect_error(pondeR:::.wf_thresholds(list(run_foldchange = list(up = 0.5))), "up > 1")
@@ -149,6 +171,44 @@ test_that("render_metabolomics writes one standalone report into results/", {
   expect_equal(normalizePath(dirname(out)), normalizePath(file.path(d, "results")))
   expect_equal(sort(list.files(file.path(d, "results"))), c("feat_report.html", "feat_results.rds"))
   expect_true(any(grepl("data:image/png;base64", readLines(out, warn = FALSE), fixed = TRUE)))
+})
+
+test_that("injection pattern, sample flags, filter bins and hover text are computed as reported", {
+  # 3 conditioning QCs, then a QC after every 4 study samples, 2 samples after the last QC
+  ty <- c(rep("QC", 3), rep(c(rep("Study sample", 4), "QC"), 2), rep("Study sample", 2))
+  des <- data.frame(Sample = paste0("s", seq_along(ty)), Type = ty, Batch = "1", Injection = seq_along(ty))
+  rp <- pondeR:::.wf_run_pattern(des[sample(nrow(des)), ])           # order comes from Injection
+  expect_equal(unlist(rp[1, c("qc.before", "qc.gap_med", "qc.after")]),
+               c(qc.before = 3, qc.gap_med = 4, qc.after = 2))
+  expect_equal(rp$blank.before, 0)
+
+  # a sample with almost no signal is flagged against its own batch, not the other batch
+  set.seed(3)
+  x <- matrix(rlnorm(40 * 50, 10), 40, 50, dimnames = list(paste0("s", 1:40), paste0("m", 1:50)))
+  x[21:40, 1:20] <- 0                       # batch 2 detects fewer features: no flag
+  x["s5", 1:40] <- 0                        # s5 detects 10 of 50 features: flagged
+  md <- data.frame(Sample = rownames(x), Group = rep(c("A", "B"), 20), Batch = rep(1:2, each = 20),
+                   Inj = 1:40)
+  ov <- pondeR:::.wf_overview(list(features = as.data.frame(x), metadata = md, notes = character(),
+                                   cols = list(sample = "Sample", group = "Group", batch = "Batch",
+                                               injection = "Inj")),
+                              list(qc = character(), blank = character(), groups = c("A", "B")))
+  expect_equal(ov$design$Sample[nzchar(ov$design$Flag)], "s5")
+  expect_equal(ov$design$Flag[5], "Little or no signal")
+
+  # bins of 10%: every feature counted once, NA and >= lim in their own bars
+  v <- c(5, 15, 29.9, 30, 31, 200, NA)
+  pb <- pondeR:::.wf_plot_bins(v, !is.na(v) & v < 30, 0.3, "x", lim = 150, overflow = TRUE)
+  expect_equal(sum(pb$data$n), length(v))
+  expect_equal(pb$data$n[pb$data$lab == "20-30%"], 1)
+  expect_equal(sort(pb$data$lab[pb$data$x > 150]), c("150% or more", "not computable"))
+
+  # hover text is added to a copy; the static plot keeps its layers
+  p <- ggplot2::ggplot(data.frame(a = 1:2, b = 1:2, id = c("u", "v")), ggplot2::aes(a, b)) +
+    ggplot2::geom_point()
+  h <- pondeR:::.wf_hover(p, "id", c(u = "U", v = "V"))
+  expect_null(p$layers[[1]]$mapping$text)
+  expect_equal(ggplot2::layer_data(h)$text, c("U", "V"))
 })
 
 test_that("output names are stamped instead of overwriting unless asked", {

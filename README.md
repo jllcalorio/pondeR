@@ -81,8 +81,8 @@ as_gt(res$summary_table)
 |:--|:--|
 | Summary tables | `run_summarytable()`, `run_anthroindex()` |
 | Group comparisons | `run_diff()`, `plot_diff()`, `run_foldchange()`, `plot_volcano()`, `plot_fcmetric()`, `run_lefse()` |
-| Associations and correlations | `run_assoc()`, `run_single_assoc()`, `run_correl()`, `plot_heatmap()`, `plot_dend()` |
-| Modelling | `run_logreg()`, `run_regreg()`, `run_mixedmodel()`, `plot_mixedmodel()`, `run_apim()`, `plot_apim()`, `plot_oddsratio()`, `run_auc()` |
+| Associations and correlations | `run_assoc()`, `run_single_assoc()`, `run_correl()`, `run_correldiff()`, `plot_correldiff()`, `plot_heatmap()`, `plot_dend()` |
+| Modelling | `run_linreg()`, `plot_linreg()`, `run_logreg()`, `run_regreg()`, `run_mixedmodel()`, `plot_mixedmodel()`, `run_apim()`, `plot_apim()`, `plot_oddsratio()`, `run_auc()` |
 | Multivariate analysis | `run_pca()`, `run_pls()`, `run_pcoa()`, `plot_score()`, `plot_scree()` |
 | Other figures | `plot_bar()`, `plot_meanmap()`, `plot_multi_y()`, `plot_relabund()` |
 | Content validity | `run_contentvalidity()`, `run_contentvaliditycvr()` |

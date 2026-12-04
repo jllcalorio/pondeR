@@ -18,7 +18,7 @@ render_metabolomics(
   injection_col = "InjectionSequence",
   qc_types = c("QC", "SQC", "EQC"),
   blank_types = NULL,
-  normalize_method = "median",
+  normalize_method = "sum",
   norm_factor_col = NULL,
   normalize_qc_method = "none",
   control_group = NULL,
@@ -58,8 +58,11 @@ for blank filtering and then removed. \code{NULL} (default) recognises
 labels containing the word \code{blank} or \code{blk}; \code{character(0)}
 means none.}
 
-\item{normalize_method}{Normalization method (e.g. \code{"median"}, \code{"sum"},
-\code{"pqn_global"}); see \code{dimsprepr::run_DIpreprocess}.}
+\item{normalize_method}{Normalization method. Default \code{"sum"}: every
+sample, QC samples included, is divided by its own total intensity (with
+\code{"median"}, by its own median). Others: e.g. \code{"pqn_global"}; see
+\code{dimsprepr::run_DIpreprocess}. The data are then log10-transformed
+(change with \code{run_DIpreprocess = list(transform_method = ...)}).}
 
 \item{norm_factor_col}{Numeric metadata column with per-sample normalization
 values (e.g. specific gravity for urine). When given, it overrides
@@ -118,7 +121,10 @@ In a \code{results} folder next to the input file (or in \code{output_dir}):
 \item \code{<name>_report.html}: the report. It needs no other file; every
 figure has a button that downloads it as a 600 dpi PNG, and one button
 downloads all tables as one Excel workbook (one sheet per table, always
-complete whatever filters are applied in the page).
+complete whatever filters are applied in the page). In figures whose
+points are samples or features, hovering a point shows the sample ID
+(or feature) when the \pkg{plotly} package is installed; the downloaded
+PNG is static.
 \item \code{<name>_results.rds}: every result object, for further work.
 }
 }
@@ -184,7 +190,7 @@ render_metabolomics("serum.xlsx", features_sheet = "features",
   run_regreg     = list(alpha = 1),       # LASSO instead of elastic net
   run_DIpreprocess = list(missing_threshold = 0.3))
 }
-Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
+Valid names: \code{run_DIpreprocess},
 \code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{plot_scree}},
 \code{\link{run_pls}}, \code{\link{plot_score}} (PCA and PLS plots),
 \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override
@@ -192,11 +198,18 @@ Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
 \code{\link{plot_volcano}}, \code{\link{plot_meanmap}}, \code{\link{run_auc}},
 \code{\link{run_regreg}}. Argument names are checked against the function,
 and a supplied value replaces the workflow's default (including \code{NULL}).
-Arguments the workflow sets itself (the data, the groups compared, and the
-thresholds shared by several steps) cannot be overridden; the thresholds
-come from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
-(\code{test_alpha}, \code{p_adjust_method}) and \code{run_auc}
-(\code{min_vip}), and every table and figure uses them.
+Lists given twice for the same function are combined (an argument may
+appear only once). Arguments the workflow sets itself (the data, the groups
+compared, and the thresholds shared by several steps) cannot be overridden;
+the thresholds come from \code{run_foldchange} (\code{up}, \code{down}),
+\code{run_diff} (\code{test_alpha}, \code{p_adjust_method}) and
+\code{run_auc} (\code{min_vip}), and every table and figure uses them.
+\code{run_foldchange = list(arrange = ...)} lists every study group and sets
+the direction of every comparison, as in \code{\link{run_foldchange}}:
+\code{arrange[i]} vs \code{arrange[j]} for \eqn{i < j}, the later group
+being the reference (so \code{c("Case", "Control")} gives fold change =
+Case / Control). It replaces \code{group_order}, and \code{control_group},
+when given, must be its last group.
 }
 
 \seealso{

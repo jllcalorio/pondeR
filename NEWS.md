@@ -11,8 +11,42 @@
   every table and figure uses the same ones.
 * `run_regreg()`: `modelsummary` reports `CV error` and `CV rank` instead of
   `Accuracy rank` / `RMSE rank` (see Bug fixes).
+* Effect size magnitudes now use the benchmarks of the sampsizer package, so
+  `Magnitude` labels change: Cohen (1988) for every index, extended with very
+  small, very large and huge by Sawilowsky (2009) for d, f and eta-squared,
+  and Chen, Cohen and Chen (2010) for odds ratios. Values between two
+  benchmarks get in-between labels (`"small-to-medium"`), and values below
+  the first are `"below small"`. `run_diff()`'s rank-biserial correlations
+  use Cohen's benchmarks for r (0.1, 0.3, 0.5) instead of Funder and Ozer's,
+  and its eta-squared, epsilon-squared and repeated-measures (partial or
+  generalized) eta-squared use 0.01, 0.06, 0.14, 0.265, 0.5. The effect size
+  `interpretation` names the measure and cites the source.
+* `run_assoc()`: `association` has one row per measure. 2x2 tables report
+  phi, Cohen's h and the odds ratio; phi and Cramer's V are labelled as
+  Cohen's w (`w = V * sqrt(k - 1)`), and odds ratios with Chen et al. (2010).
 
 ## New features
+
+* `run_linreg()` fits linear regression with the arguments of `run_logreg()`
+  (`confounders`, `indep`, `ref_levels`, `remove`, `crude`, `iterate`,
+  `stepwise`, `add_vif`) plus HC3 robust standard errors (`robust`). It
+  reports standardized coefficients, Cohen's f-squared per predictor and per
+  model with its magnitude, and six assumption checks (RESET linearity,
+  residual normality, Breusch-Pagan homoscedasticity, Durbin-Watson, VIF,
+  Cook's distance). `plot_linreg()` draws the checks in one four-panel
+  figure, predictor effect plots with partial residuals, and a coefficient
+  forest plot.
+* `run_correldiff()` tests whether a correlation differs between two
+  independent groups (Fisher's z test) with Cohen's q as the effect size,
+  for one or many variable pairs; `plot_correldiff()` draws grouped scatter
+  plots or a forest plot of the correlations.
+* `run_single_assoc()` reports Cohen's h for binomial tests and Cohen's w for
+  goodness-of-fit tests, with their magnitude.
+* `run_logreg()` adds a `Magnitude` column for the odds ratios of categorical
+  predictors (Chen et al., 2010).
+* `run_correl(interpretation = )` accepts `"cohen1988"` and `"funder2019"`
+  (Funder and Ozer, 2019); rank correlations are converted to the equivalent
+  Pearson r before labelling.
 
 * `render_metabolomics()` writes a full, self-contained report that explains
   and interprets every table and figure (from basic reading to advanced
@@ -70,6 +104,13 @@
 
 ## Bug fixes
 
+* `run_assoc()` returned `NA` for Cramer's V (with magnitude `"unknown"`) on
+  every table larger than 2x2, and `NA` for the 2x2 interpretation, because
+  effectsize 1.0 renamed the estimate columns (`Cramers_v_adjusted`,
+  `Odds_ratio`). Estimates are now read by position.
+* `run_logreg(remove = )` turned rows with a missing value in the named
+  column into empty rows, which were then dropped. They are now kept, and
+  dropped only when that column is in the model.
 * `run_regreg()` chose the best `alpha` by its accuracy (or RMSE) on the
   test set, so the reported test performance was optimistic whenever several
   `alpha` values were compared. It now chooses by cross-validated error at the

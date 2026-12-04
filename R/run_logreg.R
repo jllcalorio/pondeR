@@ -147,6 +147,15 @@
 #' Firth-corrected models is computed from a parallel standard \code{glm()} fit on the same
 #' formula and data.
 #'
+#' \strong{Odds ratio magnitude:} The \code{Magnitude} column labels the odds ratio of each
+#' categorical predictor (a factor, character or logical column, or a numeric column with two
+#' values) with the benchmarks of Chen, Cohen and Chen (2010), as used by the \pkg{sampsizer}
+#' package: 1.68 small, 3.47 medium, 6.71 large, with odds ratios below 1 inverted (so 0.5 is
+#' read as 2). A value within 1% of a benchmark takes its name, a value between two is
+#' labelled with both (e.g. \code{"small-to-medium"}), and a value below 1.68 is
+#' \code{"below small"}. Continuous predictors get \code{NA}: their odds ratio is per unit,
+#' so its size depends on the unit (per year or per decade of age).
+#'
 #' \strong{Significance codes:} The \code{Significance} column uses the conventional scheme:
 #' \code{***} if \eqn{p < .001}, \code{**} if \eqn{p < .01}, \code{*} if \eqn{p < .05},
 #' and blank otherwise.
@@ -159,12 +168,12 @@
 #' @return
 #' If \code{crude = TRUE}, returns a single tidy data frame with rows for all \code{indep}
 #' variables stacked sequentially (separated by blank spacer rows). Columns: Predictor, Log Odds,
-#' Std. error, p-value, Significance, OR, 95% CI Low, 95% CI High, VIF (all \code{NA}),
+#' Std. error, p-value, Significance, OR, 95% CI Low, 95% CI High, Magnitude, VIF (all \code{NA}),
 #' Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected.
 #' Inline model metrics are placed in the first (intercept) row of each variable's block.
 #'
 #' If \code{crude = FALSE} and \code{iterate = FALSE}, returns a data frame containing Predictor,
-#' Log Odds, Std. error, p-value, Significance, OR, 95% CIs, VIF, and inline model metrics
+#' Log Odds, Std. error, p-value, Significance, OR, 95% CIs, Magnitude, VIF, and inline model metrics
 #' (Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected) in
 #' the first row. Model metrics are also attached as \code{attr(result, "model_metrics")}. When
 #' \code{stepwise = TRUE}, the variables removed at each step (and their triggering VIF) are
@@ -200,6 +209,10 @@
 #' @author John Lennon L. Calorio
 #'
 #' @references
+#' Chen H, Cohen P, Chen S (2010). How big is a big odds ratio? Interpreting the magnitudes of
+#' odds ratios in epidemiological studies. \emph{Communications in Statistics - Simulation and
+#' Computation}, 39(4), 860-864. \doi{10.1080/03610911003650383}
+#'
 #' Fox J, Weisberg S (2019). \emph{An R Companion to Applied Regression}, 3rd ed. Sage.
 #'
 #' Firth D (1993). "Bias reduction of maximum likelihood estimates." \emph{Biometrika}, 80(1),
@@ -310,34 +323,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
   }
 
   # Drop specified categories from predictor variables via 'remove'
-  if (!is.null(remove)) {
-    if (!is.list(remove)) {
-      stop("'remove' must be a list of formulas (e.g., list(\"Sex\" ~ \"Unknown\")).")
-    }
-
-    for (mapping in remove) {
-      if (!inherits(mapping, "formula") || length(mapping) != 3) {
-        stop("Each element in 'remove' must be a two-sided formula.")
-      }
-
-      lhs      <- mapping[[2]]
-      col_name <- if (is.character(lhs)) lhs else as.character(lhs)
-
-      rhs     <- mapping[[3]]
-      cat_val <- if (is.character(rhs)) rhs else as.character(rhs)
-
-      if (!(col_name %in% names(x))) {
-        stop(sprintf("Column '%s' from 'remove' not found in data.", col_name))
-      }
-
-      col_vals <- as.character(x[[col_name]])
-      if (!(cat_val %in% col_vals)) {
-        stop(sprintf("Category '%s' not found in column '%s'.", cat_val, col_name))
-      }
-
-      x <- x[col_vals != cat_val, , drop = FALSE]
-    }
-  }
+  x <- .apply_level_maps(x, remove, "remove")
 
   # Factorize and set reference level for dependent variable
   x[[y]] <- as.factor(x[[y]])
@@ -354,33 +340,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
   x[[y]] <- stats::relevel(x[[y]], ref = ref)
 
   # Apply reference levels to predictor variables
-  if (!is.null(ref_levels)) {
-    if (!is.list(ref_levels)) {
-      stop("'ref_levels' must be a list of formulas (e.g., list(\"Sex\" ~ \"Female\")).")
-    }
-
-    for (mapping in ref_levels) {
-      if (!inherits(mapping, "formula") || length(mapping) != 3) {
-        stop("Each element in 'ref_levels' must be a two-sided formula.")
-      }
-
-      lhs      <- mapping[[2]]
-      col_name <- if (is.character(lhs)) lhs else as.character(lhs)
-
-      rhs     <- mapping[[3]]
-      ref_val <- if (is.character(rhs)) rhs else as.character(rhs)
-
-      if (!(col_name %in% names(x))) {
-        stop(sprintf("Column '%s' from ref_levels not found in data.", col_name))
-      }
-
-      x[[col_name]] <- as.factor(x[[col_name]])
-      if (!(ref_val %in% levels(x[[col_name]]))) {
-        stop(sprintf("Category '%s' not found in column '%s'.", ref_val, col_name))
-      }
-      x[[col_name]] <- stats::relevel(x[[col_name]], ref = ref_val)
-    }
-  }
+  x <- .apply_level_maps(x, ref_levels, "ref_levels")
 
   # ---------------------------------------------------------------------------
   # Helper: wrap column names in backticks for safe formula building
@@ -573,6 +533,21 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
         check.names  = FALSE
       )
     }
+
+    # --- OR magnitude (Chen et al., 2010) --------------------------------------
+    # Only for categorical predictors (factor, character, logical, or a numeric
+    # with two values): a continuous predictor's OR is per unit, so its size
+    # depends on the unit chosen.
+    form   <- stats::formula(mod)
+    mm     <- stats::model.matrix(form, data)
+    labs   <- gsub("`", "", attr(stats::terms(form), "term.labels"))
+    term_i <- attr(mm, "assign")[match(res_df$Predictor, colnames(mm))]
+    var_i  <- labs[replace(term_i, term_i %in% 0L, NA)]
+    is_cat <- vapply(var_i, function(v) {
+      col <- if (is.na(v)) NULL else data[[v]]
+      !is.null(col) && (!is.numeric(col) || length(unique(col[!is.na(col)])) <= 2L)
+    }, logical(1))
+    res_df$Magnitude <- ifelse(is_cat, .es_label(res_df$OR, "or"), NA_character_)
 
     # --- VIF ------------------------------------------------------------------
     if (add_vif) {
@@ -805,6 +780,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
           OR           = NA_real_,
           `95% CI lower` = NA_real_,
           `95% CI upper`= NA_real_,
+          Magnitude    = NA_character_,
           VIF          = NA_real_,
           Deviance     = NA_real_,
           AIC          = NA_real_,

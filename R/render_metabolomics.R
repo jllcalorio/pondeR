@@ -17,7 +17,10 @@
 #'   \item \code{<name>_report.html}: the report. It needs no other file; every
 #'     figure has a button that downloads it as a 600 dpi PNG, and one button
 #'     downloads all tables as one Excel workbook (one sheet per table, always
-#'     complete whatever filters are applied in the page).
+#'     complete whatever filters are applied in the page). In figures whose
+#'     points are samples or features, hovering a point shows the sample ID
+#'     (or feature) when the \pkg{plotly} package is installed; the downloaded
+#'     PNG is static.
 #'   \item \code{<name>_results.rds}: every result object, for further work.
 #' }
 #'
@@ -75,7 +78,7 @@
 #'   run_regreg     = list(alpha = 1),       # LASSO instead of elastic net
 #'   run_DIpreprocess = list(missing_threshold = 0.3))
 #' }
-#' Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
+#' Valid names: \code{run_DIpreprocess},
 #' \code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{plot_scree}},
 #' \code{\link{run_pls}}, \code{\link{plot_score}} (PCA and PLS plots),
 #' \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override
@@ -83,11 +86,18 @@
 #' \code{\link{plot_volcano}}, \code{\link{plot_meanmap}}, \code{\link{run_auc}},
 #' \code{\link{run_regreg}}. Argument names are checked against the function,
 #' and a supplied value replaces the workflow's default (including \code{NULL}).
-#' Arguments the workflow sets itself (the data, the groups compared, and the
-#' thresholds shared by several steps) cannot be overridden; the thresholds
-#' come from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
-#' (\code{test_alpha}, \code{p_adjust_method}) and \code{run_auc}
-#' (\code{min_vip}), and every table and figure uses them.
+#' Lists given twice for the same function are combined (an argument may
+#' appear only once). Arguments the workflow sets itself (the data, the groups
+#' compared, and the thresholds shared by several steps) cannot be overridden;
+#' the thresholds come from \code{run_foldchange} (\code{up}, \code{down}),
+#' \code{run_diff} (\code{test_alpha}, \code{p_adjust_method}) and
+#' \code{run_auc} (\code{min_vip}), and every table and figure uses them.
+#' \code{run_foldchange = list(arrange = ...)} lists every study group and sets
+#' the direction of every comparison, as in \code{\link{run_foldchange}}:
+#' \code{arrange[i]} vs \code{arrange[j]} for \eqn{i < j}, the later group
+#' being the reference (so \code{c("Case", "Control")} gives fold change =
+#' Case / Control). It replaces \code{group_order}, and \code{control_group},
+#' when given, must be its last group.
 #'
 #' @param features Path to the features file (or the combined file), or a data frame.
 #' @param metadata Path to the metadata file, or a data frame. Omit when
@@ -106,8 +116,11 @@
 #'   for blank filtering and then removed. \code{NULL} (default) recognises
 #'   labels containing the word \code{blank} or \code{blk}; \code{character(0)}
 #'   means none.
-#' @param normalize_method Normalization method (e.g. \code{"median"}, \code{"sum"},
-#'   \code{"pqn_global"}); see \code{dimsprepr::run_DIpreprocess}.
+#' @param normalize_method Normalization method. Default \code{"sum"}: every
+#'   sample, QC samples included, is divided by its own total intensity (with
+#'   \code{"median"}, by its own median). Others: e.g. \code{"pqn_global"}; see
+#'   \code{dimsprepr::run_DIpreprocess}. The data are then log10-transformed
+#'   (change with \code{run_DIpreprocess = list(transform_method = ...)}).
 #' @param norm_factor_col Numeric metadata column with per-sample normalization
 #'   values (e.g. specific gravity for urine). When given, it overrides
 #'   \code{normalize_method}.
@@ -145,7 +158,7 @@ render_metabolomics <- function(features, metadata = NULL,
                                 sample_id_col = "Sample", group_col = "Group",
                                 batch_col = "Batch", injection_col = "InjectionSequence",
                                 qc_types = c("QC", "SQC", "EQC"), blank_types = NULL,
-                                normalize_method = "median", norm_factor_col = NULL,
+                                normalize_method = "sum", norm_factor_col = NULL,
                                 normalize_qc_method = "none", control_group = NULL,
                                 group_order = NULL, cores = NULL, seed = 123,
                                 ..., overwrite = FALSE, timestamp = FALSE, quiet = TRUE) {
@@ -179,6 +192,8 @@ render_metabolomics <- function(features, metadata = NULL,
   if (!length(types$groups))
     stop("No study groups: every group label is a QC or blank label (",
          paste(c(types$qc, types$blank), collapse = ", "), ").", call. = FALSE)
+  ar <- .wf_arrange(over, types$groups, control_group, group_order)
+  over <- ar$over; control_group <- ar$control_group; group_order <- ar$group_order
 
   message("Preprocessing...")
   set.seed(seed)
@@ -187,6 +202,8 @@ render_metabolomics <- function(features, metadata = NULL,
                                       normalize_qc_method = normalize_qc_method), over)
   message("Running the analyses (this can take a few minutes)...")
   res <- .wf_analyse(pp, d, types, control_group, group_order, thr, over, cores, seed)
+  if (!is.null(ar$note))
+    res$log <- rbind(data.frame(Section = "Comparisons", Type = "Note", Message = ar$note), res$log)
   res$meta <- list(
     name = name, date = Sys.time(), seed = seed, cores = cores,
     files = vapply(list(features = features, metadata = metadata), function(f)
@@ -218,7 +235,8 @@ render_metabolomics <- function(features, metadata = NULL,
   assets <- file.path(tmp, "wf_assets")
   tryCatch(
     quarto::quarto_render(file.path(tmp, "metabolomics_report.qmd"),
-                          execute_params = list(spec_file = results_file, asset_dir = assets),
+                          execute_params = list(spec_file = results_file, asset_dir = assets,
+                                                pkg_path = getNamespaceInfo("pondeR", "path")),
                           execute_dir = tmp, output_file = report, quiet = quiet),
     error = function(e) stop("Report rendering failed; rerun with `quiet = FALSE` for details.\n",
                              conditionMessage(e), call. = FALSE))
@@ -236,7 +254,6 @@ render_metabolomics <- function(features, metadata = NULL,
   s3 <- function(g, cls) formals(utils::getS3method(g, cls, envir = asNamespace("pondeR")))
   list(
     run_DIpreprocess      = formals(dimsprepr::run_DIpreprocess),
-    plot_beforeafter      = formals(dimsprepr::plot_beforeafter),
     plot_dist_beforeafter = formals(dimsprepr::plot_dist_beforeafter),
     run_pca               = formals(run_pca),
     plot_scree            = formals(plot_scree),
@@ -260,7 +277,7 @@ render_metabolomics <- function(features, metadata = NULL,
   run_pca          = c("metadata", "group", "exclude"),
   plot_scree       = "pca_result",
   run_pls          = c("metadata", "group", "exclude"),
-  run_foldchange   = c("metadata", "group", "arrange", "filter", "select"),
+  run_foldchange   = c("metadata", "group", "filter", "select"),   # arrange: see .wf_arrange()
   run_diff         = c("metadata", "outcome", "group", "filter", "summary_table", "simplify",
                        "group_order", "within", "subject_id", "paired", "subgroup"),
   plot_volcano     = c("y", "z", "group", "features", "up", "down", "pval"),
@@ -276,6 +293,10 @@ render_metabolomics <- function(features, metadata = NULL,
   if (is.null(names(over)) || any(names(over) == ""))
     stop("Extra arguments must be named lists, e.g. run_foldchange = list(up = 2). ",
          "Valid names: ", paste(names(fns), collapse = ", "), call. = FALSE)
+  # The same function given twice (e.g. two run_DIpreprocess lists) becomes one list
+  if (anyDuplicated(names(over)) && all(vapply(over, is.list, TRUE)))
+    over <- lapply(split(over, factor(names(over), unique(names(over)))),
+                   function(l) do.call(c, unname(l)))
   for (fn in names(over)) {
     if (!fn %in% names(fns))
       stop("Unknown function '", fn, "'. Valid names: ", paste(names(fns), collapse = ", "),
@@ -283,6 +304,10 @@ render_metabolomics <- function(features, metadata = NULL,
     o <- over[[fn]]
     if (!is.list(o) || (length(o) && (is.null(names(o)) || any(names(o) == ""))))
       stop("`", fn, "` must be a named list of arguments, e.g. ", fn, " = list(arg = value).",
+           call. = FALSE)
+    dup <- unique(names(o)[duplicated(names(o))])
+    if (length(dup))
+      stop("Argument(s) given more than once for ", fn, ": ", paste(dup, collapse = ", "), ".",
            call. = FALSE)
     ok <- names(fns[[fn]])
     reserved <- c("x", "res", .wf_reserved[[sub("\\..*$", "", fn)]])
@@ -297,6 +322,35 @@ render_metabolomics <- function(features, metadata = NULL,
   over
 }
 
+# run_foldchange's `arrange` sets the direction of every comparison, with
+# run_foldchange's own meaning: arrange[i] vs arrange[j] for i < j, the later
+# group being the reference. It becomes the group order (reference first) and
+# the reference group, and is removed so each comparison keeps its two groups
+# and every table and figure of a comparison agrees.
+.wf_arrange <- function(over, groups, control_group, group_order) {
+  arr <- over$run_foldchange$arrange
+  if (is.null(arr))
+    return(list(over = over, control_group = control_group, group_order = group_order, note = NULL))
+  if (!is.character(arr) || length(arr) < 2L || anyDuplicated(arr))
+    stop("run_foldchange arrange must name at least two different study groups.", call. = FALSE)
+  bad <- setdiff(arr, groups); miss <- setdiff(groups, arr)
+  if (length(bad) || length(miss))
+    stop("run_foldchange arrange must list every study group once. ",
+         if (length(bad)) paste0("Not study groups: ", paste(bad, collapse = ", "), ". "),
+         if (length(miss)) paste0("Missing: ", paste(miss, collapse = ", "), ". "),
+         "Study groups: ", paste(groups, collapse = ", "), ".", call. = FALSE)
+  ref <- arr[length(arr)]
+  if (!is.null(control_group) && !identical(control_group, ref))
+    stop("control_group '", control_group, "' must be the last group of run_foldchange arrange ",
+         "(the reference of every comparison); arrange ends with '", ref, "'.", call. = FALSE)
+  over$run_foldchange$arrange <- NULL
+  pairs <- utils::combn(arr, 2L, function(p) paste(p[1], "vs", p[2]))
+  note <- sprintf("run_foldchange arrange = c(%s) set the comparisons (%s; fold change = first / second) and the reference group (%s)%s.",
+                  paste0('"', arr, '"', collapse = ", "), paste(pairs, collapse = ", "), ref,
+                  if (!is.null(group_order) && !identical(group_order, rev(arr))) "; it replaced group_order" else "")
+  list(over = over, control_group = ref, group_order = rev(arr), note = note)
+}
+
 # Replace defaults with user values (NULL values are kept)
 .wf_merge <- function(defaults, user) {
   if (length(user)) defaults[names(user)] <- user
@@ -307,7 +361,7 @@ render_metabolomics <- function(features, metadata = NULL,
 # plot_score.pca / plot_score.pls call plot_score; their overrides win over plot_score's
 .wf_call <- function(fn, defaults, over) {
   base <- if (startsWith(fn, "plot_score.")) "plot_score" else fn
-  f <- if (base %in% c("run_DIpreprocess", "plot_beforeafter", "plot_dist_beforeafter"))
+  f <- if (base %in% c("run_DIpreprocess", "plot_dist_beforeafter"))
     getExportedValue("dimsprepr", base) else getExportedValue("pondeR", base)
   ov <- over[[base]]
   if (fn != base) ov <- .wf_merge(if (is.null(ov)) list() else ov, over[[fn]])
@@ -558,6 +612,7 @@ render_metabolomics <- function(features, metadata = NULL,
     blank_types = if (length(types$blank)) types$blank,
     normalize_method = settings$normalize_method,
     normalize_qc_method = if (is.null(settings$norm_factor_col)) "none" else settings$normalize_qc_method,
+    transform_method = "log10",
     verbose = FALSE)
   args <- .wf_merge(args, over$run_DIpreprocess)
   log <- list()
@@ -651,7 +706,21 @@ render_metabolomics <- function(features, metadata = NULL,
   inj  <- if (is.null(cols$injection)) seq_len(nrow(x)) else md[[cols$injection]]
   design <- data.frame(Sample = rownames(x), Group = grp, Type = type,
                        Batch = as.character(md[[cols$batch]]), Injection = inj,
-                       Missing = rowMeans(miss) * 100, stringsAsFactors = FALSE)
+                       Missing = rowMeans(miss) * 100, Detected = rowSums(!miss),
+                       Total = rowSums(x, na.rm = TRUE), stringsAsFactors = FALSE)
+  # Each sample against the others of its batch (sensitivity differs between
+  # batches). simplified: "little or no signal" = fewer than half the batch's
+  # median number of detected features; "unusual missingness" = more than 20
+  # percentage points from the median of its group in its batch. Descriptive
+  # flags; the pipeline's own sample check decides what is removed.
+  nb <- type != "Blank"
+  rel <- function(v) 100 * v / stats::ave(ifelse(nb, v, NA), design$Batch,
+                                          FUN = function(u) stats::median(u, na.rm = TRUE))
+  design$DetectedRel <- rel(design$Detected)
+  design$TotalRel <- rel(design$Total)
+  design$MissingDev <- design$Missing - stats::ave(design$Missing, grp, design$Batch, FUN = stats::median)
+  design$Flag <- ifelse(nb & (design$DetectedRel < 50) %in% TRUE, "Little or no signal",
+                        ifelse(nb & abs(design$MissingDev) > 20, "Unusual missingness", ""))
   lv <- c(intersect(sort(types$groups), grp), intersect(types$qc, grp), intersect(types$blank, grp))
   by_group <- do.call(rbind, lapply(lv, function(g) {
     i <- grp == g
@@ -680,8 +749,31 @@ render_metabolomics <- function(features, metadata = NULL,
        n_cells = length(x), n_zero = sum(zero), n_na = sum(is.na(x)),
        n_neg = sum(x < 0, na.rm = TRUE), design = design, by_group = by_group,
        feature_missing = colMeans(miss[study, , drop = FALSE]) * 100,
-       group_batch = gb, balance = balance, qc_batches = qcb,
+       group_batch = gb, balance = balance, qc_batches = qcb, run_pattern = .wf_run_pattern(design),
        injection_from_file = is.null(cols$injection), notes = d$notes)
+}
+
+# Per batch and for QC and blank injections: how many come before the first
+# study sample, the numbers of study samples between two consecutive ones
+# (min / median / max), and the study samples after the last one
+.wf_run_pattern <- function(design) {
+  out <- lapply(split(design, design$Batch), function(b) {
+    b <- b[order(b$Injection), ]
+    st <- b$Type == "Study sample"
+    n_st <- cumsum(st)
+    first <- match(TRUE, st)
+    one <- function(type) {
+      at <- which(b$Type == type)
+      gap <- diff(n_st[at])
+      gap <- gap[gap > 0]   # consecutive QCs (e.g. conditioning) hold no study sample
+      c(before = if (is.na(first)) length(at) else sum(at < first),
+        gap_min = if (length(gap)) min(gap) else NA, gap_med = if (length(gap)) stats::median(gap) else NA,
+        gap_max = if (length(gap)) max(gap) else NA,
+        after = if (length(at)) sum(st) - n_st[max(at)] else NA)
+    }
+    c(qc = one("QC"), blank = one("Blank"))
+  })
+  data.frame(Batch = names(out), do.call(rbind, out), row.names = NULL)
 }
 
 # Re-run the filtering steps with the stored parameters, so every number shown
@@ -713,6 +805,16 @@ render_metabolomics <- function(features, metadata = NULL,
     di$data_imputed, metadata = meta, method = p$normalize_method, factor_col = p$norm_factor_col,
     ref_sample = p$normalize_ref_sample, qc_normalize = p$normalize_qc_method,
     group_col = "Group_", qc_types = "QC", sample_id_col = "Sample", verbose = FALSE)$data
+  # Each sample's normalization factor, and the share of its total taken by its
+  # largest feature and its five largest (a total is swayed by a few features)
+  imp <- as.matrix(di$data_imputed)
+  tops <- apply(imp, 1L, function(v) {
+    v <- sort(v, decreasing = TRUE)
+    c(v[1], sum(v[seq_len(min(5L, length(v)))])) / sum(v)
+  })
+  out$norm_check <- data.frame(Sample = meta$Sample, Factor = apply(imp / as.matrix(norm), 1L, stats::median, na.rm = TRUE),
+                               Top1 = tops[1, ], Top5 = tops[2, ], TopFeature = colnames(imp)[max.col(imp, "first")],
+                               stringsAsFactors = FALSE)
   obs <- as.matrix(norm)
   obs[is.na(as.matrix(di$data_corrected))] <- NA
   rsd_qc <- if (identical(p$rsd_qc_type, "QC")) p$qc_types else p$rsd_qc_type
@@ -726,6 +828,8 @@ render_metabolomics <- function(features, metadata = NULL,
     verbose = FALSE))
   out$rsd <- rsd$rsd_values
   out$rsd_kept <- rsd$features_kept
+  # Measured QC values per feature: fewer than 2 make the RSD not computable
+  out$rsd_n_qc <- colSums(!is.na(obs[meta$Group %in% rsd_qc, , drop = FALSE]))
   out$variance <- vf$variance_values
   out$variance_threshold <- vf$variance_threshold
   out$consistent <- setequal(vf$features_kept, di$features_final)
@@ -736,6 +840,17 @@ render_metabolomics <- function(features, metadata = NULL,
     fc <- colnames(di$data_corrected)
     out$rsd_raw <- .wf_rsd(di$data_missing_filtered[, fc, drop = FALSE], qc_rows)
     out$rsd_corrected <- .wf_rsd(di$data_corrected, qc_rows)
+    # PCA of all samples just before and just after drift/batch correction
+    # (missing values imputed as in the pipeline, then transformed and auto-scaled)
+    if (!identical(p$drift_method, "none"))
+      out$drift_pca <- lapply(list(before = di$data_missing_filtered[, fc, drop = FALSE],
+                                   after = di$data_corrected), function(x) tryCatch({
+        x <- dimsprepr::run_mvimpute(x, method = p$impute_method, verbose = FALSE)$data
+        pc <- run_pca(x, meta, transform_method = if (!identical(p$transform_method, "none")) p$transform_method,
+                      scale_method = "auto", group = "Group")
+        pc$data_used <- NULL; pc$pca_object <- NULL   # only the scores are drawn
+        pc
+      }, error = function(e) NULL))
   }
   na_corr <- is.na(as.matrix(di$data_corrected))
   out$imputed <- sum(na_corr)
@@ -765,7 +880,9 @@ render_metabolomics <- function(features, metadata = NULL,
   if (length(f_unc)) set(f_unc, "Drift correction", "Too few measured QC values to fit a drift curve in at least one batch")
   f_rsd <- setdiff(colnames(di$data_corrected), rsd$features_kept)
   if (length(f_rsd)) set(f_rsd, "QC RSD filter",
-                         ifelse(is.na(out$rsd[f_rsd]), "QC RSD could not be computed (fewer than 2 measured QC values)",
+                         ifelse(is.na(out$rsd[f_rsd]), ifelse(out$rsd_n_qc[f_rsd] < 2,
+                                  sprintf("QC RSD not computable: %d measured (non-missing) QC value(s)", out$rsd_n_qc[f_rsd]),
+                                  "QC RSD not computable: QC mean is zero or not finite"),
                                 sprintf("QC RSD = %.1f%% (threshold %.0f%%)", out$rsd[f_rsd] * 100,
                                         p$rsd_threshold * 100)))
   f_var <- setdiff(rsd$features_kept, di$features_final)
@@ -1102,7 +1219,8 @@ render_metabolomics <- function(features, metadata = NULL,
       out$pca$eta_batch <- .wf_eta2(pca$scores, pca$metadata$Batch, 5L, pca$variance_explained)
   }
   if (length(qc_present)) {
-    pa <- .wf_try(run_pca(di, group = "Group", verbose = FALSE), log, "PCA with QC samples")
+    pa <- .wf_try(.wf_call("run_pca", list(x = di, group = "Group", verbose = FALSE), over),
+                  log, "PCA with QC samples")
     out$pca$all <- pa
     if (!.wf_failed(pa)) out$pca$qc <- .wf_qc_spread(pa, qc_present)
   }
@@ -1207,13 +1325,68 @@ render_metabolomics <- function(features, metadata = NULL,
   invisible(html)
 }
 
-# Okabe-Ito colours for the study groups, greys for QC labels
-.wf_palette <- function(groups, qc = character()) {
+# Okabe-Ito colours for the study groups, greys for QC labels, browns for
+# blanks; the order (study groups, QC, blanks) is the legend order everywhere
+.wf_palette <- function(groups, qc = character(), blank = character()) {
   oi <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000", "#F0E442")
   cols <- if (length(groups) <= length(oi)) oi[seq_along(groups)] else
     grDevices::hcl.colors(length(groups), "Dark 3")
   c(stats::setNames(cols, groups),
-    stats::setNames(rep_len(c("grey35", "grey65", "grey50"), length(qc)), qc))
+    stats::setNames(rep_len(c("grey35", "grey65", "grey50"), length(qc)), qc),
+    stats::setNames(rep_len(c("#A6761D", "#D9B26F"), length(blank)), blank))
+}
+
+# Hover text of the interactive figure: on every point (and bar) layer, `text`
+# is tips[<key column>], or the key column itself when `tips` is NULL. Layers
+# are copied, so `p` is unchanged; repelled labels become plain labels
+# because plotly cannot draw them.
+.wf_hover <- function(p, key, tips = NULL) {
+  q <- if (is.null(tips)) rlang::quo(.data[[key]]) else
+    rlang::quo(unname(tips[as.character(.data[[key]])]))
+  p$layers <- lapply(p$layers, function(orig) {
+    # (ggproto finds its parent by re-evaluating `orig`, so never reassign it)
+    l <- ggplot2::ggproto(NULL, orig)
+    if (inherits(l$geom, c("GeomTextRepel", "GeomLabelRepel"))) l$geom <- ggplot2::GeomText
+    if (inherits(l$geom, c("GeomPoint", "GeomRect"))) {
+      m <- l$mapping %||% ggplot2::aes()
+      m$text <- q
+      l$mapping <- m
+    }
+    l
+  })
+  p
+}
+
+# Interactive version of a figure (a ggplot, or a list of them side by side);
+# NULL without plotly or when the conversion fails, so the static image is used
+.wf_plotly <- function(p, caption, width, height) {
+  if (!requireNamespace("plotly", quietly = TRUE)) return(NULL)
+  w <- tryCatch(suppressWarnings(suppressMessages({
+    one <- function(g) plotly::ggplotly(g, tooltip = "text", height = round(height * 96))
+    if (inherits(p, "ggplot")) w <- one(p) else {
+      # Panel titles become annotations: a subplot keeps one title only
+      tt <- vapply(p, function(g) g$labels$title %||% "", "")
+      w <- plotly::subplot(lapply(p, function(g) one(g + ggplot2::labs(title = NULL))),
+                           nrows = 1, titleX = TRUE, titleY = TRUE, margin = 0.06)
+      w <- plotly::layout(w, margin = list(t = 50), annotations = lapply(seq_along(p), function(i)
+        list(text = paste0("<b>", tt[i], "</b>"), x = (i - 1) / length(p), xref = "paper",
+             xanchor = "left", y = 1.06, yref = "paper", showarrow = FALSE, font = list(size = 15))))
+    }
+    # Legend on the right (a bottom legend overlaps the axis title) and text
+    # labels above their point or bar (plotly ignores ggplot's vjust)
+    w <- plotly::plotly_build(plotly::layout(w, legend = list(orientation = "v", x = 1.02, xanchor = "left",
+                                                              y = 1, yanchor = "top")))
+    for (i in seq_along(w$x$data))
+      if (identical(w$x$data[[i]]$mode, "text")) w$x$data[[i]]$textposition <- "top center"
+    plotly::config(w, displaylogo = FALSE,
+                   modeBarButtonsToRemove = c("toImage", "lasso2d", "select2d", "autoScale2d"))
+  })), error = function(e) NULL)
+  if (is.null(w)) return(NULL)
+  w$width <- NULL   # fill the figure box
+  h <- htmltools::renderTags(w)
+  knitr::knit_meta_add(h$dependencies)
+  sprintf('<div class="wf-live" role="img" aria-label="%s" style="max-width:%dpx">%s</div>',
+          .wf_esc(caption), round(width * 96), as.character(h$html))
 }
 
 .wf_theme <- function(base_size = 11) .ponder_theme("nature", .text_sizes(base_size))
@@ -1239,21 +1412,23 @@ render_metabolomics <- function(features, metadata = NULL,
 # Raw HTML block, passed through Pandoc untouched
 .wf_html <- function(...) cat("\n```{=html}\n", ..., "\n```\n\n", sep = "")
 
-# A figure: shown at 150 dpi, downloadable at 600 dpi
-.wf_fig <- function(p, caption, width = 7, height = 5, name = caption) {
+# A figure: shown at 150 dpi (or interactive, from `hover`: a ggplot or a list
+# of ggplots, see .wf_hover), downloadable as a static PNG at 600 dpi
+.wf_fig <- function(p, caption, width = 7, height = 5, name = caption, hover = NULL) {
   st <- .wf_state
   st$n_fig <- st$n_fig + 1L
   k <- st$n_fig
   id <- sprintf("wf-fig-%d", k)
   f1 <- file.path(st$assets, paste0(id, ".png"))
   f2 <- file.path(st$assets, paste0(id, "-600dpi.png"))
-  .wf_png(p, f1, width, height, 150)
   .wf_png(p, f2, width, height, 600)
+  live <- if (!is.null(hover)) .wf_plotly(hover, caption, width, height)
+  if (is.null(live)) .wf_png(p, f1, width, height, 150)
   fname <- sprintf("Figure_%02d_%s.png", k, substr(gsub("[^A-Za-z0-9]+", "_", name), 1, 60))
   .wf_html(
     '<figure class="wf-figure" id="', id, '">',
-    '<img src="data:image/png;base64,', .wf_token(f1), '" alt="', .wf_esc(caption),
-    '" style="width:', round(width * 96), 'px">',
+    if (is.null(live)) paste0('<img src="data:image/png;base64,', .wf_token(f1), '" alt="',
+                              .wf_esc(caption), '" style="width:', round(width * 96), 'px">') else live,
     '<figcaption><strong>Figure ', k, '.</strong> ', .wf_esc(caption), '</figcaption>',
     '<div class="wf-dl"><button type="button" class="btn btn-sm btn-outline-secondary" ',
     'onclick="wfDownload(\'', id, '-png\', \'', fname, '\', \'image/png\')">',
@@ -1264,9 +1439,9 @@ render_metabolomics <- function(features, metadata = NULL,
 }
 
 # An interactive table (search, filters, sorting); the full data (or `xl`, the
-# same content in another layout) also go to the Excel workbook. Returns the
-# table number.
-.wf_tab <- function(df, caption, name = caption, digits = 3, page = 10L, xl = NULL) {
+# same content in another layout) also go to the Excel workbook. `id` is an
+# anchor for links (#id). Returns the table number.
+.wf_tab <- function(df, caption, name = caption, digits = 3, page = 10L, xl = NULL, id = NULL) {
   st <- .wf_state
   st$n_tab <- st$n_tab + 1L
   k <- st$n_tab
@@ -1312,7 +1487,7 @@ render_metabolomics <- function(features, metadata = NULL,
     options = opts)
   h <- htmltools::renderTags(dt)
   knitr::knit_meta_add(h$dependencies)
-  .wf_html('<div class="wf-table">', as.character(h$html),
+  .wf_html('<div class="wf-table"', if (!is.null(id)) sprintf(' id="%s"', id), '>', as.character(h$html),
            if (big) sprintf('<div class="wf-tabnote">%s rows. Search, sort and filter in the page; the Excel download always holds all rows.</div>',
                             format(nrow(df), big.mark = ",")), '</div>')
   invisible(k)
@@ -1380,41 +1555,82 @@ render_metabolomics <- function(features, metadata = NULL,
 
 # ---- report plots -----------------------------------------------------------
 
+.wf_batch_edges <- function(design) {
+  starts <- sort(tapply(design$Injection, design$Batch, min, na.rm = TRUE))
+  if (length(starts) > 1L) unname(starts[-1]) - 0.5 else numeric()
+}
+
 # Run order of every sample, by group, with batch boundaries
 .wf_plot_runorder <- function(design, pal) {
   lv <- names(pal)[names(pal) %in% design$Group]
-  design$Group <- factor(design$Group, levels = rev(lv))
-  starts <- sort(tapply(design$Injection, design$Batch, min))
-  edges <- if (length(starts) > 1L) unname(starts[-1]) - 0.5 else numeric()
+  design$Group <- factor(design$Group, levels = rev(lv))   # first group on top
+  design$Type <- factor(design$Type, levels = c("Study sample", "QC", "Blank"))
+  edges <- .wf_batch_edges(design)
   ggplot2::ggplot(design, ggplot2::aes(.data$Injection, .data$Group, colour = .data$Group,
                                        shape = .data$Type)) +
     ggplot2::geom_vline(xintercept = edges, linetype = "dashed", colour = "grey60") +
     ggplot2::geom_point(size = 2.2, alpha = 0.85) +
     ggplot2::scale_colour_manual(values = pal, guide = "none") +
-    ggplot2::scale_shape_manual(values = c(`Study sample` = 16, QC = 17, Blank = 4), name = NULL) +
+    ggplot2::scale_shape_manual(values = c(`Study sample` = 16, QC = 17, Blank = 4), name = NULL,
+                                drop = TRUE) +
     ggplot2::labs(x = "Injection order", y = NULL,
                   subtitle = if (length(edges)) "Dashed lines: batch boundaries" else NULL) +
     .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
 }
 
-# Per-sample missingness along the run, and the missing-value filter statistic
-.wf_plot_missing <- function(design, stat, threshold, pal, stat_label) {
-  design$Group <- factor(design$Group, levels = names(pal)[names(pal) %in% design$Group])
-  a <- ggplot2::ggplot(design, ggplot2::aes(.data$Injection, .data$Missing, colour = .data$Group)) +
-    ggplot2::geom_point(size = 2, alpha = 0.85) +
-    ggplot2::scale_colour_manual(values = pal, name = NULL) +
-    ggplot2::labs(x = "Injection order", y = "Missing values per sample (%)",
-                  title = "A. Missing values in each sample") +
+# Missing values and total intensity of every sample along the run; samples
+# with a Flag are ringed (and named when there are few)
+.wf_plot_signal <- function(design, pal) {
+  lv <- names(pal)[names(pal) %in% design$Group]
+  m <- c("Missing values per sample (%)", "Total intensity (log10 of the sum of all features)")
+  long <- rbind(data.frame(design[c("Sample", "Group", "Injection", "Flag")], m = m[1], v = design$Missing),
+                data.frame(design[c("Sample", "Group", "Injection", "Flag")], m = m[2],
+                           v = log10(pmax(design$Total, 1))))
+  long$m <- factor(long$m, levels = m)
+  long$Group <- factor(long$Group, levels = lv)
+  fl <- long[nzchar(long$Flag), , drop = FALSE]
+  p <- ggplot2::ggplot(long, ggplot2::aes(.data$Injection, .data$v, colour = .data$Group)) +
+    ggplot2::geom_vline(xintercept = .wf_batch_edges(design), linetype = "dashed", colour = "grey60") +
+    ggplot2::geom_point(size = 1.8, alpha = 0.8) +
+    ggplot2::geom_point(data = fl, shape = 1, size = 3.8, stroke = 0.8, colour = "black") +
+    ggplot2::facet_wrap(~ m, ncol = 1, scales = "free_y") +
+    ggplot2::scale_colour_manual(values = pal, limits = lv, name = NULL) +
+    ggplot2::labs(x = "Injection order", y = NULL,
+                  subtitle = "Black rings: flagged samples (table below); dashed lines: batch boundaries") +
     .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
-  df <- data.frame(v = stat * 100, kept = ifelse(stat <= threshold, "Kept", "Removed"))
-  b <- ggplot2::ggplot(df, ggplot2::aes(.data$v, fill = .data$kept)) +
-    ggplot2::geom_histogram(binwidth = 5, boundary = 0, colour = "white") +
+  if (nrow(fl) && nrow(fl) <= 30L)
+    p <- p + ggplot2::geom_text(data = fl, ggplot2::aes(label = .data$Sample), colour = "black",
+                                size = .pt_to_mm(8), vjust = -1, show.legend = FALSE)
+  p
+}
+
+# Features binned by a filter statistic (in %): kept/removed fill, the
+# threshold, the count above each bar and in the hover text. With `overflow`,
+# values >= lim get their own bar, as do values that could not be computed (NA).
+.wf_plot_bins <- function(v, kept, threshold, xlab, step = 10, lim = 100, overflow = FALSE) {
+  x0 <- floor(v / step) * step
+  x0 <- if (overflow) pmin(x0, lim) else pmin(x0, lim - step)
+  na_at <- lim + if (overflow) step else 0
+  x0[is.na(v)] <- na_at
+  lab <- ifelse(x0 < lim, sprintf("%g-%g%%", x0, x0 + step),
+                ifelse(is.na(v), "not computable", sprintf("%g%% or more", lim)))
+  df <- stats::aggregate(n ~ x + k + lab, data.frame(x = x0 + step / 2, n = 1, lab = lab,
+                                                     k = ifelse(kept, "Kept", "Removed")), sum)
+  tot <- stats::aggregate(n ~ x, df, sum)
+  df$tip <- sprintf("%s: %s feature%s, %s", df$lab, .wf_n(df$n), ifelse(df$n == 1, "", "s"), tolower(df$k))
+  extra <- c(if (overflow) stats::setNames(lim + step / 2, sprintf("≥%g", lim)),
+             if (any(is.na(v))) stats::setNames(na_at + step / 2, "n/a"))
+  brk <- seq(0, if (overflow) lim - step else lim, step)
+  ggplot2::ggplot(df, ggplot2::aes(.data$x, .data$n, fill = .data$k)) +
+    ggplot2::geom_col(width = step * 0.9) +
+    ggplot2::geom_text(data = tot, ggplot2::aes(.data$x, .data$n, label = .data$n), inherit.aes = FALSE,
+                       vjust = -0.4, size = .pt_to_mm(8.5)) +
     ggplot2::geom_vline(xintercept = threshold * 100, linetype = "dashed") +
+    ggplot2::scale_x_continuous(breaks = c(brk, unname(extra)), labels = c(brk, names(extra))) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.08))) +
     ggplot2::scale_fill_manual(values = c(Kept = "#0072B2", Removed = "#D55E00"), name = NULL) +
-    ggplot2::labs(x = stat_label, y = "Number of features",
-                  title = "B. Missing-value filter") +
+    ggplot2::labs(x = xlab, y = "Number of features") +
     .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
-  patchwork::wrap_plots(a, b, ncol = 2)
 }
 
 # Features remaining after each preprocessing step
@@ -1429,7 +1645,7 @@ render_metabolomics <- function(features, metadata = NULL,
     .wf_theme(11)
 }
 
-# QC RSD of each feature before and after drift correction
+# QC RSD of each feature before and after drift correction: two panels (a list)
 .wf_plot_rsd_drift <- function(rsd_raw, rsd_corr, threshold, lim = 150) {
   ok <- !is.na(rsd_raw) & !is.na(rsd_corr)
   d1 <- rbind(data.frame(v = rsd_raw[ok] * 100, s = "Before drift correction"),
@@ -1443,29 +1659,45 @@ render_metabolomics <- function(features, metadata = NULL,
     ggplot2::labs(x = sprintf("QC RSD (%%; values above %d drawn at %d)", lim, lim), y = "Density",
                   title = "A. Distribution of QC RSD") +
     .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
-  d2 <- data.frame(b = pmin(rsd_raw[ok] * 100, lim), a = pmin(rsd_corr[ok] * 100, lim))
+  d2 <- data.frame(b = pmin(rsd_raw[ok] * 100, lim), a = pmin(rsd_corr[ok] * 100, lim),
+                   tip = sprintf("<b>%s</b><br>QC RSD before: %.1f%%<br>QC RSD after: %.1f%%",
+                                 .wf_esc(names(rsd_raw)[ok]), rsd_raw[ok] * 100, rsd_corr[ok] * 100))
   b <- ggplot2::ggplot(d2, ggplot2::aes(.data$b, .data$a)) +
     ggplot2::geom_abline(slope = 1, intercept = 0, colour = "grey50") +
     ggplot2::geom_point(alpha = 0.35, size = 1.2, colour = "#0072B2") +
-    ggplot2::coord_equal(xlim = c(0, lim), ylim = c(0, lim)) +
+    # square panel without coord_equal(), which plotly cannot place in a subplot
+    ggplot2::coord_cartesian(xlim = c(0, lim), ylim = c(0, lim)) +
     ggplot2::labs(x = "QC RSD before correction (%)", y = "QC RSD after correction (%)",
                   title = "B. Per feature") +
-    .wf_theme(11)
-  patchwork::wrap_plots(a, b, ncol = 2)
+    .wf_theme(11) + ggplot2::theme(aspect.ratio = 1)
+  list(a, b)
 }
 
-# QC RSD used by the quality filter, with the threshold
-.wf_plot_rsd_filter <- function(rsd_filter, threshold, lim = 150) {
-  d2 <- data.frame(v = rsd_filter * 100)
-  d2$k <- ifelse(!is.na(d2$v) & d2$v < threshold * 100, "Kept", "Removed")
-  d2$v[is.na(d2$v)] <- lim
-  ggplot2::ggplot(d2, ggplot2::aes(pmin(.data$v, lim), fill = .data$k)) +
-    ggplot2::geom_histogram(binwidth = 5, boundary = 0, colour = "white") +
-    ggplot2::geom_vline(xintercept = threshold * 100, linetype = "dashed") +
-    ggplot2::scale_fill_manual(values = c(Kept = "#0072B2", Removed = "#D55E00"), name = NULL) +
-    ggplot2::labs(x = sprintf("QC RSD (%%; values above %d, or not computable, drawn at %d)", lim, lim),
-                  y = "Number of features") +
-    .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
+# Example features along the run before and after drift/batch correction
+# (log10 intensity), two panels per feature; dark red lines: LOESS through the
+# QC injections of each batch; grey dashed lines: batch boundaries
+.wf_plot_drift_features <- function(before, after, meta, feats, pal, qc) {
+  lv <- names(pal)[names(pal) %in% meta$Group]
+  st <- c("Before correction", "After correction")
+  n <- nrow(meta)
+  df <- do.call(rbind, lapply(feats, function(f) data.frame(
+    Panel = paste0(f, "\n", rep(st, each = n)), Sample = meta$Sample, Group = meta$Group,
+    Batch = meta$Batch, Injection = meta$InjectionSequence,
+    v = suppressWarnings(log10(c(before[, f], after[, f]))), stringsAsFactors = FALSE)))
+  df$v[!is.finite(df$v)] <- NA
+  df$Panel <- factor(df$Panel, levels = paste0(rep(feats, each = 2), "\n", st))
+  df$Group <- factor(df$Group, levels = lv)
+  ggplot2::ggplot(df, ggplot2::aes(.data$Injection, .data$v)) +
+    ggplot2::geom_vline(xintercept = .wf_batch_edges(df), linetype = "dashed", colour = "grey60") +
+    ggplot2::geom_point(ggplot2::aes(colour = .data$Group), size = 1.4, alpha = 0.7, na.rm = TRUE) +
+    ggplot2::geom_smooth(data = df[df$Group %in% qc, , drop = FALSE], ggplot2::aes(group = .data$Batch),
+                         method = "loess", formula = y ~ x, se = FALSE, colour = "darkred",
+                         linewidth = 0.7, na.rm = TRUE) +
+    ggplot2::facet_wrap(~ Panel, ncol = 4, scales = "free_y") +
+    ggplot2::scale_colour_manual(values = pal, limits = lv, name = NULL) +
+    ggplot2::labs(x = "Injection order", y = "log10 intensity",
+                  subtitle = "Dark red lines: trend of the QC injections in each batch; grey dashed lines: batch boundaries") +
+    .wf_theme(10) + ggplot2::theme(legend.position = "bottom", strip.text = ggplot2::element_text(size = 8.5))
 }
 
 # Significant features shared between comparisons (one bar per combination)
@@ -1522,7 +1754,8 @@ render_metabolomics <- function(features, metadata = NULL,
 
 # One-dimensional score plot (a single predictive component)
 .wf_plot_scores1 <- function(fit, pal) {
-  df <- data.frame(t1 = fit$scores[[1]], g = factor(fit$metadata$Group, levels = names(pal)[names(pal) %in% fit$metadata$Group]))
+  df <- data.frame(t1 = fit$scores[[1]], g = factor(fit$metadata$Group, levels = names(pal)[names(pal) %in% fit$metadata$Group]),
+                   Sample = fit$metadata$Sample %||% NA)
   ggplot2::ggplot(df, ggplot2::aes(.data$g, .data$t1, colour = .data$g)) +
     ggplot2::geom_boxplot(outlier.shape = NA, width = 0.5) +
     ggplot2::geom_jitter(width = 0.15, alpha = 0.7, size = 2) +
@@ -1535,7 +1768,8 @@ render_metabolomics <- function(features, metadata = NULL,
 .wf_plot_box <- function(values, group, feats, labels, pal, ncol = 3L,
                          ylab = "log10 normalized intensity") {
   df <- do.call(rbind, lapply(seq_along(feats), function(i)
-    data.frame(f = labels[i], v = values[, feats[i]], g = group, stringsAsFactors = FALSE)))
+    data.frame(f = labels[i], v = values[, feats[i]], g = group, Sample = rownames(values) %||% NA,
+               stringsAsFactors = FALSE)))
   df$f <- factor(df$f, levels = labels)
   df$g <- factor(df$g, levels = names(pal)[names(pal) %in% group])
   ggplot2::ggplot(df, ggplot2::aes(.data$g, .data$v, colour = .data$g)) +

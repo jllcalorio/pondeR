@@ -5,9 +5,12 @@ Authors@R:
     person("John Lennon", "Calorio", , "jllcalorio@gmail.com", role = c("aut", "cre"))
 Description: Generate publication-ready statistical tables and figures
     with minimal code. Provides descriptive summary tables, automatic
-    selection of group-difference and association tests with effect sizes
-    and post hoc comparisons, correlation analysis, receiver operating
-    characteristic curves, logistic regression with optional Firth
+    selection of group-difference and association tests with post hoc
+    comparisons and effect sizes, labelled with the benchmarks of Cohen
+    (1988) and Chen, Cohen and Chen (2010) <doi:10.1080/03610911003650383>,
+    correlation analysis and the comparison of correlations between groups,
+    receiver operating characteristic curves, linear regression with
+    assumption checks, logistic regression with optional Firth
     correction (Firth, 1993) <doi:10.1093/biomet/80.1.27>, penalized
     regression (Friedman, Hastie and Tibshirani, 2010)
     <doi:10.18637/jss.v033.i01>, linear mixed-effects models (Bates et al.,

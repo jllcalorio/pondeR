@@ -242,8 +242,20 @@ Tukey HSD (ANOVA), Games-Howell (Welch's ANOVA), Dunn's test
 
 \strong{Effect Sizes:}
 Cohen's d / paired Cohen's d (t-tests), rank-biserial correlation
-(Wilcoxon/Mann-Whitney), eta-squared (ANOVA), epsilon-squared
-(Kruskal-Wallis), generalized or partial eta-squared (RM / Mixed ANOVA).
+(Wilcoxon/Mann-Whitney), eta-squared (ANOVA; Cohen's f is added to the
+interpretation), epsilon-squared (Kruskal-Wallis), generalized or partial
+eta-squared (RM / Mixed ANOVA).
+
+\strong{Effect Size Magnitude:} the absolute estimate is compared with
+the benchmarks of Cohen (1988), as used by the \pkg{sampsizer} package:
+d (also paired d) 0.2 small, 0.5 medium, 0.8 large, extended with 0.01
+very small, 1.2 very large and 2.0 huge (Sawilowsky, 2009); correlations
+(rank-biserial) 0.1, 0.3, 0.5; eta-squared, epsilon-squared and partial or
+generalized eta-squared 0.01, 0.06, 0.14, extended with 0.265 very large
+and 0.5 huge (Sawilowsky's d benchmarks converted). A value within 1\% of
+a benchmark takes its name, a value between two benchmarks is labelled
+with both (e.g. \code{"small-to-medium"}), and a value below the first is
+\code{"below small"} (or \code{"below very small"}).
 
 \strong{Non-Parametric Interpretation (Stochastic Dominance):}
 For non-parametric tests the \code{interpretation} column reads
@@ -336,6 +348,10 @@ Dunn OJ (1964). Multiple comparisons using rank sums. \emph{Technometrics},
 
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+
+Sawilowsky SS (2009). New effect size rules of thumb. \emph{Journal of
+Modern Applied Statistical Methods}, 8(2), 597-599.
+\doi{10.22237/jmasm/1257035100}
 
 Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 effect size indices and standardized parameters. \emph{Journal of Open

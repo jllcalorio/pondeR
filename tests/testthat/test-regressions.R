@@ -15,7 +15,8 @@ test_that("every text size follows base_size, and explicit sizes win", {
 })
 
 test_that("no plot function keeps the old size arguments", {
-  plots <- c("plot_apim", "plot_bar", "plot_dend", "plot_diff", "plot_fcmetric", "plot_heatmap",
+  plots <- c("plot_apim", "plot_bar", "plot_correldiff", "plot_dend", "plot_diff",
+             "plot_fcmetric", "plot_heatmap", "plot_linreg",
              "plot_meanmap", "plot_mixedmodel", "plot_multi_y", "plot_oddsratio",
              "plot_relabund", "plot_scree", "plot_volcano", "run_auc")
   for (fn in plots) {
@@ -111,6 +112,14 @@ test_that("default calls do not touch the random seed", {
   expect_null(formals(run_regreg)$seed)
   expect_null(formals(run_randomize)$seed)
   expect_null(formals(run_subset)$seed)
+  # drawing repelled labels and jittered points must not move the seed either
+  fit <- run_linreg(transform(mtcars, am = factor(am)), y = "mpg", indep = c("wt", "am"))
+  set.seed(1); before <- .Random.seed
+  grDevices::pdf(NULL)
+  print(plot_linreg(fit))
+  print(plot_linreg(fit, type = "effects"))
+  grDevices::dev.off()
+  expect_identical(.Random.seed, before)
 })
 
 test_that("save functions refuse to write without a destination", {

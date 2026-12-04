@@ -124,12 +124,12 @@ observations used and whether Firth's correction was applied to the base model.}
 \value{
 If \code{crude = TRUE}, returns a single tidy data frame with rows for all \code{indep}
 variables stacked sequentially (separated by blank spacer rows). Columns: Predictor, Log Odds,
-Std. error, p-value, Significance, OR, 95\% CI Low, 95\% CI High, VIF (all \code{NA}),
+Std. error, p-value, Significance, OR, 95\% CI Low, 95\% CI High, Magnitude, VIF (all \code{NA}),
 Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected.
 Inline model metrics are placed in the first (intercept) row of each variable's block.
 
 If \code{crude = FALSE} and \code{iterate = FALSE}, returns a data frame containing Predictor,
-Log Odds, Std. error, p-value, Significance, OR, 95\% CIs, VIF, and inline model metrics
+Log Odds, Std. error, p-value, Significance, OR, 95\% CIs, Magnitude, VIF, and inline model metrics
 (Deviance, AIC, BIC, McFadden R2, CoxSnell R2, Nagelkerke R2, Tjur R2, Firth Corrected) in
 the first row. Model metrics are also attached as \code{attr(result, "model_metrics")}. When
 \code{stepwise = TRUE}, the variables removed at each step (and their triggering VIF) are
@@ -217,6 +217,15 @@ predictors). Because \code{car::vif()} does not support \code{logistf} objects, 
 Firth-corrected models is computed from a parallel standard \code{glm()} fit on the same
 formula and data.
 
+\strong{Odds ratio magnitude:} The \code{Magnitude} column labels the odds ratio of each
+categorical predictor (a factor, character or logical column, or a numeric column with two
+values) with the benchmarks of Chen, Cohen and Chen (2010), as used by the \pkg{sampsizer}
+package: 1.68 small, 3.47 medium, 6.71 large, with odds ratios below 1 inverted (so 0.5 is
+read as 2). A value within 1\% of a benchmark takes its name, a value between two is
+labelled with both (e.g. \code{"small-to-medium"}), and a value below 1.68 is
+\code{"below small"}. Continuous predictors get \code{NA}: their odds ratio is per unit,
+so its size depends on the unit (per year or per decade of age).
+
 \strong{Significance codes:} The \code{Significance} column uses the conventional scheme:
 \code{***} if \eqn{p < .001}, \code{**} if \eqn{p < .01}, \code{*} if \eqn{p < .05},
 and blank otherwise.
@@ -242,6 +251,10 @@ run_logreg(d, y = "am", indep = c("wt", "hp", "vs"), ref = "auto",
 
 }
 \references{
+Chen H, Cohen P, Chen S (2010). How big is a big odds ratio? Interpreting the magnitudes of
+odds ratios in epidemiological studies. \emph{Communications in Statistics - Simulation and
+Computation}, 39(4), 860-864. \doi{10.1080/03610911003650383}
+
 Fox J, Weisberg S (2019). \emph{An R Companion to Applied Regression}, 3rd ed. Sage.
 
 Firth D (1993). "Bias reduction of maximum likelihood estimates." \emph{Biometrika}, 80(1),
