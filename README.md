@@ -35,6 +35,18 @@ plot_diff(res, outcome = "Sepal.Length")$plots[[1]]
 run_correl(mtcars[c("mpg", "wt", "hp")], summary_table_only = TRUE)
 ```
 
+## Point-and-click app
+
+```r
+pondeR::run_app()
+```
+
+The app runs the analyses without code: load a CSV or Excel file, a Google
+Sheets link or a template, choose an analysis, and download every result in
+one Excel workbook. Its log and R script reproduce the session, and a data
+fingerprint confirms that the same data are used. The app needs shiny, bslib
+and DT (`install.packages(c("shiny", "bslib", "DT"))`).
+
 ## Working with dimsprepr
 
 pondeR accepts a [dimsprepr](https://github.com/jllcalorio/dimsprepr)

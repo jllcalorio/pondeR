@@ -1,0 +1,205 @@
+# The session's workflow without Shiny: DIMS preprocessing runs, changes made
+# to the data, the blocks of the replication script, the script and the log.
+# Tested in tests/testthat/test-app.R.
+
+pkg_version <- function(p) {
+  if (requireNamespace(p, quietly = TRUE)) as.character(utils::packageVersion(p)) else "not installed"
+}
+
+# ---- Data -------------------------------------------------------------------------
+
+#' Code that reads the data, as written in the script. `src` describes where
+#' the data came from: kind "file", "url" or "tpl", the file name, the URL.
+data_code <- function(rd, src, md5) {
+  pre <- switch(src$kind,
+    url = c(paste("url <-", deparse(src$url)),
+            sprintf('data_file <- tempfile(fileext = ".%s")', src$ext),
+            'utils::download.file(url, data_file, mode = "wb")'),
+    tpl = sprintf('# Example data: in the app, Data > Templates > "%s" > CSV saves %s',
+                  TEMPLATES[[src$id]]$title, src$name),
+    sprintf("# Data file: %s, in the working directory%s", src$name,
+            if (!is.null(rd$sheet)) sprintf(' (sheet "%s")', rd$sheet) else ""))
+  c(pre, fmt_steps(rd$code), sprintf('check_data(data, "%s")', md5))
+}
+
+#' A change made on the Data page, as one R call: column types or trimming
+#' spaces. The call is run on the data and written to the script.
+prep_call <- function(action, cols = NULL) {
+  sub <- call("[", quote(data), as.call(c(list(as.name("c")), as.list(cols))))
+  switch(action,
+    factor = call("<-", sub, call("lapply", sub, quote(factor))),
+    numeric = call("<-", sub, call("lapply", sub, quote(function(x) as.numeric(as.character(x))))),
+    character = call("<-", sub, call("lapply", sub, quote(as.character))),
+    trim = quote(data[] <- lapply(data, function(x) if (is.character(x)) trimws(x) else x)),
+    stop("Unknown change: ", action))
+}
+
+apply_prep <- function(data, cl) {
+  env <- new.env(parent = globalenv())
+  env$data <- data
+  out <- run_steps(list(cl), env)
+  list(data = env$data, warnings = out$warnings)
+}
+
+# ---- DIMS preprocessing --------------------------------------------------------------
+
+#' Run dimsprepr::run_DIpreprocess() with the DIMS page settings. The result
+#' is called `di`, or `di_all` when several method combinations are compared.
+run_dims <- function(v, data) {
+  if (!requireNamespace("dimsprepr", quietly = TRUE))
+    stop("DIMS preprocessing needs the dimsprepr package: ",
+         'remotes::install_github("jllcalorio/dimsprepr")', call. = FALSE)
+  if (is.null(data)) stop("Load data first (Data page).", call. = FALSE)
+  v <- resolve_values(DI_SPEC, v)
+  for (i in DI_SPEC$inputs)
+    if (isTRUE(i$required) && is.null(v[[i$id]])) stop("Please choose: ", i$label, call. = FALSE)
+  steps <- DI_SPEC$build(v, list(data = data))
+  multi <- max(lengths(v[c("norm", "trans", "scale_np", "scale_p")])) > 1
+  target <- if (multi) "di_all" else "di"
+  names(steps)[names(steps) == "res"] <- target
+  env <- new.env(parent = globalenv())
+  env$data <- data
+  out <- run_steps(steps, env)
+  obj <- get(target, envir = env)
+  ok <- if (multi) di_ok(obj) else if (is.null(obj$error)) "di"
+  if (!length(ok)) stop("Preprocessing failed: ", obj[["error"]] %||% obj[[1]]$error %||% "unknown error", call. = FALSE)
+  list(obj = obj, multi = multi, code = fmt_steps(steps), messages = out$messages,
+       warnings = out$warnings, settings = settings_table(DI_SPEC, v), values = v)
+}
+
+is_di <- function(x) inherits(x, c("run_DIpreprocess", "run_DIpreprocess_multi"))
+
+# Combinations of a multi result that worked
+di_ok <- function(obj) names(obj)[vapply(obj, function(r) is.list(r) && is.null(r$error), TRUE)]
+
+di_select <- function(obj, sel = NULL) {
+  if (!inherits(obj, "run_DIpreprocess_multi")) return(obj)
+  obj[[sel %||% di_ok(obj)[1]]]
+}
+
+di_overview <- function(obj) {
+  do.call(rbind, lapply(names(obj), function(nm) {
+    r <- obj[[nm]]
+    ok <- is.null(r$error)
+    data.frame(Combination = nm, Samples = if (ok) nrow(r$data_nonpls) else NA_integer_,
+               Features = if (ok) length(r$features_final) else NA_integer_,
+               Status = if (ok) "OK" else paste("Failed:", r$error), stringsAsFactors = FALSE)
+  }))
+}
+
+di_tables <- function(di) {
+  val <- vapply(di$parameters, function(x) {
+    if (is.null(x) || !length(x)) "(none)"
+    else if (is.list(x)) paste(names(x), vapply(x, function(e) paste(format(e), collapse = ", "), ""),
+                               sep = " = ", collapse = "; ")
+    else paste(format(x), collapse = ", ")
+  }, "")
+  tables(`Samples and features after each step` = as_df(di$dimensions),
+         `Samples removed (failed injections)` = if (length(di$samples_removed))
+           data.frame(Sample = as.character(unlist(di$samples_removed))),
+         `Features drift correction could not correct` = if (length(di$uncorrected_features))
+           data.frame(Feature = as.character(di$uncorrected_features)),
+         Parameters = data.frame(Parameter = names(val), Value = unname(val), stringsAsFactors = FALSE))
+}
+
+#' Before/after plots of the preprocessing result `di`, with their code (only
+#' the plots that could be drawn are kept)
+di_plots <- function(di) {
+  calls <- list(
+    di_plot_drift = if (!identical(di$parameters$drift_method, "none")) mk("dimsprepr::plot_beforeafter", quote(di)),
+    di_plot_samples = call("$", mk("dimsprepr::plot_dist_beforeafter", quote(di)), quote(plot_combined)),
+    di_plot_features = call("$", mk("dimsprepr::plot_dist_beforeafter", quote(di), group_by = "feature"),
+                            quote(plot_combined)))
+  titles <- c(di_plot_drift = "Drift and batch correction: before and after",
+              di_plot_samples = "Distributions per sample: before and after",
+              di_plot_features = "Distributions per feature: before and after")
+  calls <- Filter(Negate(is.null), calls)
+  env <- new.env(parent = globalenv())
+  env$di <- di
+  out <- list(plots = list(), code = character(), warnings = character())
+  for (nm in names(calls)) {
+    r <- tryCatch(run_steps(calls[nm], env), error = function(e) e)
+    p <- if (!inherits(r, "error")) get(nm, envir = env)
+    if (inherits(r, "error") || !is_drawable(p)) {
+      out$warnings <- c(out$warnings, paste0(titles[[nm]], ": ",
+                                             if (inherits(r, "error")) conditionMessage(r) else "nothing to draw"))
+      next
+    }
+    attr(p, "size") <- c(9, 6)
+    out$plots[[titles[[nm]]]] <- p
+    out$code <- c(out$code, fmt_call(calls[[nm]], nm))
+  }
+  out
+}
+
+#' What the app shows (and exports) for a preprocessing run, for the
+#' combination `sel` of a multi result
+di_record <- function(run, sel = NULL) {
+  if (run$multi) sel <- sel %||% di_ok(run$obj)[1]
+  di <- di_select(run$obj, sel)
+  pl <- di_plots(di)
+  list(tables = c(if (run$multi) list(`Method combinations` = di_overview(run$obj)), di_tables(di)),
+       plots = pl$plots,
+       code = c(run$code, if (run$multi) sprintf('di <- di_all[["%s"]]', sel), pl$code),
+       notes = if (run$multi) sprintf("Combination analysed: %s (set under 'Combination to analyse' on the DIMS page).", sel),
+       messages = run$messages, warnings = c(run$warnings, pl$warnings), settings = run$settings,
+       selected = sel)
+}
+
+# ---- Replication script and log -----------------------------------------------------------
+
+#' One block of the script: data loaded ("data"), a change to the data
+#' ("prep"), DIMS preprocessing ("dims") or an analysis ("analysis", left out
+#' when its result is removed from Results)
+new_block <- function(type, id, title, code, result = NULL, info = NULL, time = Sys.time()) {
+  list(type = type, id = id, title = title, code = code, result = result, info = info,
+       time = format(time, "%Y-%m-%d %H:%M:%S"))
+}
+
+script_header <- function(time = Sys.time()) c(
+  "# R script written by the pondeR app. It repeats the steps and analyses done in the app.",
+  sprintf("# Created %s with %s, pondeR %s, dimsprepr %s.", format(time, "%Y-%m-%d %H:%M"),
+          R.version.string, pkg_version("pondeR"), pkg_version("dimsprepr")),
+  "#",
+  "# To replicate: put this script in the folder that holds the data file(s) named",
+  "# below, make that folder the working directory (RStudio or Positron: Session >",
+  "# Set Working Directory), and run the whole script. check_data() confirms that",
+  "# the data are identical to the data used in the app.",
+  "")
+
+build_script <- function(blocks, keep = character(), time = Sys.time()) {
+  body <- unlist(lapply(blocks, function(b) {
+    if (identical(b$type, "analysis") && !b$result %in% keep) return(NULL)
+    c(sprintf("# ---- %s: %s (%s) ----", b$id, b$title, b$time), b$code, "")
+  }))
+  c(script_header(time), "library(pondeR)", "",
+    "# Fingerprint (MD5) of a data frame, to confirm the data are unchanged", FINGERPRINT_SRC, "",
+    body %||% "# Nothing done yet.")
+}
+
+#' The log as plain text: how to replicate, the data used (with fingerprints),
+#' the results with their settings, and every action with its time
+log_text <- function(log, blocks, results, time = Sys.time()) {
+  line <- strrep("-", 72)
+  data_lines <- unlist(lapply(Filter(function(b) b$type %in% c("data", "prep", "dims"), blocks), function(b)
+    c(sprintf("%s  %s  %s", b$id, b$time, b$title), if (length(b$info)) paste0("    ", b$info))))
+  res_lines <- unlist(lapply(results, function(r) {
+    s <- r$settings
+    c(sprintf("%s  %s  %s", r$id, r$time, r$title), sprintf("    Data: %s", r$data_label),
+      sprintf("    Functions: %s", r$funs),
+      if (!is.null(s) && nrow(s)) sprintf("    %s: %s", s$Setting, s$Value),
+      if (length(r$warnings)) sprintf("    Warning: %s", r$warnings), "")
+  }))
+  act <- if (!is.null(log) && nrow(log)) sprintf("%s  %-20s %s", log$Time, log$Event, log$Details)
+  c("pondeR app log", line,
+    sprintf("Saved: %s", format(time, "%Y-%m-%d %H:%M:%S %Z")),
+    sprintf("%s; pondeR %s; dimsprepr %s", R.version.string, pkg_version("pondeR"), pkg_version("dimsprepr")),
+    "", "HOW TO REPLICATE", line,
+    "1. Use the same data file(s), listed under DATA below.",
+    "2. Run the R script saved from the Log page in the folder that holds the data.",
+    "   check_data() in the script confirms the data are identical (same fingerprint).",
+    "3. Or load the data in the app and compare the fingerprint (Log > Data check).",
+    "", "DATA AND PREPROCESSING", line, data_lines %||% "(none)",
+    "", "RESULTS", line, res_lines %||% "(none)",
+    "", "ACTIVITY", line, act %||% "(none)")
+}

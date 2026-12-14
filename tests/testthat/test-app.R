@@ -1,0 +1,312 @@
+# Tests for the point-and-click app in inst/app (pondeR::run_app()).
+#
+# The app's non-Shiny code (helpers.R, specs.R, workflow.R) is sourced into an
+# environment, so most tests run without starting Shiny. The last test drives
+# the app's server with shiny::testServer(). In Positron or RStudio:
+#   devtools::test(filter = "app")
+# The analysis tests are skipped on CRAN; each one is skipped when a package
+# it needs is not installed.
+
+app_dir <- function() {
+  d <- system.file("app", package = "pondeR")
+  if (!nzchar(d)) d <- test_path("..", "..", "inst", "app")
+  d
+}
+
+# The app's helpers, sourced once per test run (NULL when the app is missing)
+load_app <- local({
+  env <- NULL
+  function() {
+    if (is.null(env) && dir.exists(file.path(app_dir(), "R"))) {
+      e <- new.env(parent = globalenv())
+      for (f in c("helpers.R", "specs.R", "workflow.R"))
+        sys.source(file.path(app_dir(), "R", f), envir = e, keep.source = FALSE)
+      env <<- e
+    }
+    env
+  }
+})
+app <- function() {
+  skip_if_not_installed("readxl")
+  a <- load_app()
+  skip_if(is.null(a), "The app folder (inst/app) was not found.")
+  a
+}
+
+tpl_data <- function(a, id) a$read_data(a$template_csv(id), paste0(id, ".csv"))$data
+
+# Settings for a test run: the app's defaults, plus outcomes where the user
+# must choose them. PCA and PLS-DA get complete data (the raw omics template
+# has missing values: those analyses need DIMS preprocessing first).
+test_values <- function(a, sp, ctx, src = "data") {
+  v <- a$input_defaults(sp, ctx, src)
+  if (src == "data") {
+    if (sp$id %in% c("diff", "regreg", "mixed") && is.null(v$feat)) {
+      used <- unlist(v[vapply(sp$inputs, function(i) i$type == "col" && i$id != "feat", TRUE)])
+      v$feat <- utils::head(a$all_numeric(ctx$data, used), 4)
+    }
+    if (sp$id == "logreg") v$feat <- c("Age", "BMI", "Glucose", "Sex")
+    if (sp$id == "pls") v$method <- "plsda"
+  }
+  v
+}
+spec_template <- function(sp) if (sp$id %in% c("pca", "pls")) "clinical" else sp$template
+
+# An analysis as the app stores it in Results
+as_record <- function(a, sp, r, n) {
+  c(r, list(id = sprintf("A%02d", n), spec = sp$id, title = sp$title, funs = paste(sp$funs, collapse = ", "),
+            data_label = "test data", time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"), source = "Data table"))
+}
+
+# ---- Data ---------------------------------------------------------------------------
+
+test_that("templates read back with their column names, from CSV and Excel alike", {
+  a <- app()
+  for (id in names(a$TEMPLATES)) {
+    made <- a$TEMPLATES[[id]]$make()
+    csv <- tpl_data(a, id)
+    expect_identical(names(csv), names(made), info = id)
+    expect_identical(dim(csv), dim(made), info = id)
+    xl <- a$read_data(a$template_xlsx(id, withr::local_tempfile(fileext = ".xlsx")), "t.xlsx")$data
+    expect_identical(a$fingerprint(xl), a$fingerprint(csv), info = id)
+  }
+})
+
+test_that("read_data guesses separators, keeps names as written, and its code reads the same data", {
+  a <- app()
+  dir <- withr::local_tempdir()
+  writeLines(c("Sample ID;Body mass (kg);Group", "S1;70,5;A", "S2;80,25;B", "S3;;A"),
+             file.path(dir, "semi.csv"))
+  rd <- a$read_data(file.path(dir, "semi.csv"), "semi.csv")
+  expect_identical(names(rd$data), c("Sample ID", "Body mass (kg)", "Group"))
+  expect_equal(rd$data[["Body mass (kg)"]], c(70.5, 80.25, NA))
+  withr::local_dir(dir)
+  env <- new.env(parent = globalenv())
+  a$run_steps(rd$code, env)
+  expect_identical(a$fingerprint(env$data), a$fingerprint(rd$data))
+})
+
+test_that("the fingerprint sees values, column order, types and factor levels", {
+  a <- app()
+  d <- data.frame(id = c("a", "b", "c"), x = c(1L, 2L, 3L), g = c("u", "v", "u"))
+  f0 <- a$fingerprint(d)
+  expect_match(f0, "^[0-9a-f]{32}$")
+  d_dbl <- d; d_dbl$x <- as.numeric(d_dbl$x)
+  expect_identical(a$fingerprint(d_dbl), f0)          # CSV integers = Excel doubles
+  d_val <- d; d_val$x[2] <- 5L
+  expect_false(identical(a$fingerprint(d_val), f0))
+  expect_false(identical(a$fingerprint(d[, c(2, 1, 3)]), f0))
+  d_fac <- d; d_fac$g <- factor(d_fac$g)
+  expect_false(identical(a$fingerprint(d_fac), f0))
+  d_lev <- d_fac; d_lev$g <- factor(d_lev$g, levels = c("v", "u"))
+  expect_false(identical(a$fingerprint(d_lev), a$fingerprint(d_fac)))
+  expect_message(a$check_data(d, f0), "Data check passed")
+  expect_warning(a$check_data(d_val, f0), "differ")
+})
+
+test_that("data checks flag likely problems", {
+  a <- app()
+  d <- data.frame(id = sprintf("S%02d", 1:12), num_txt = as.character(1:12), sp = c(" a", rep("b", 11)),
+                  one = 1, stringsAsFactors = FALSE)
+  ck <- a$data_check(d)
+  notes <- stats::setNames(ck$Notes, ck$Column)
+  expect_match(notes[["num_txt"]], "numbers stored as text")
+  expect_match(notes[["sp"]], "spaces")
+  expect_match(notes[["one"]], "only one value")
+  expect_identical(ck$`Most frequent`[ck$Column == "id"], "(all values different)")
+})
+
+# ---- Generated code --------------------------------------------------------------------
+
+test_that("generated calls leave out defaults and stay valid R", {
+  a <- app()
+  skip_if_not_installed("dimsprepr")
+  # a vector default that is not a list of choices is kept when it differs
+  expect_identical(deparse(a$mk("dimsprepr::run_DIpreprocess", x = quote(d), qc_types = "QC")),
+                   'dimsprepr::run_DIpreprocess(x = d, qc_types = "QC")')
+  expect_identical(deparse(a$mk("dimsprepr::run_DIpreprocess", x = quote(d), qc_types = c("QC", "SQC", "EQC"))),
+                   "dimsprepr::run_DIpreprocess(x = d)")
+  # match.arg() choices: the first one is the default
+  expect_false(grepl("test_type_continuous", deparse1(a$mk("pondeR::run_summarytable", data = quote(d),
+                                                          test_type_continuous = "auto"))))
+  long <- list(
+    quote(dimsprepr::plot_dist_beforeafter(di, group_by = "feature")$plot_combined),
+    quote(data[c("Smoker", "Diabetes", "Sex", "Group", "A_long_column_name")] <-
+            lapply(data[c("Smoker", "Diabetes", "Sex", "Group", "A_long_column_name")], factor)),
+    a$mk("pondeR::run_summarytable", data = quote(data), summarize_what = c("Sex", "Age", "BMI", "SBP", "Glucose",
+         "Cholesterol", "Smoker", "Diabetes"), split_by = "Group"))
+  for (cl in long) {
+    txt <- a$fmt_call(cl, "a_fairly_long_object_name")
+    expect_silent(parse(text = txt))
+    lines <- strsplit(txt, "\n")[[1]]
+    # no bracket alone on a line, except the one that closes the call
+    expect_false(any(grepl("^\\s*[])]+,?\\s*$", lines[-length(lines)])))
+  }
+})
+
+# ---- Analyses ---------------------------------------------------------------------------
+
+# One test per analysis
+for (id in names(load_app()$SPECS)) local({
+  id <- id
+  test_that(paste("analysis", id, "runs on its template and its code is valid R"), {
+    skip_on_cran()
+    a <- app()
+    sp <- a$SPECS[[id]]
+    for (p in sp$needs) skip_if_not_installed(p)
+    ctx <- list(data = tpl_data(a, spec_template(sp)))
+    r <- a$run_analysis(sp, test_values(a, sp, ctx), ctx, 1)
+    expect_gt(length(r$tables) + length(r$plots) + length(r$gt), 0)
+    for (t in r$tables) expect_s3_class(t, "data.frame")
+    expect_true(all(vapply(r$plots, a$is_drawable, TRUE)))
+    expect_silent(parse(text = paste(r$code, collapse = "\n")))
+    expect_s3_class(r$settings, "data.frame")
+  })
+})
+
+test_that("an analysis that cannot run says why", {
+  a <- app()
+  sp <- a$SPECS$summary
+  expect_error(a$run_analysis(sp, list(), list(data = NULL)), "Load data first")
+  ctx <- list(data = tpl_data(a, "clinical"))
+  expect_error(a$run_analysis(sp, list(src = "di"), ctx), "no DIMS preprocessing result")
+})
+
+# ---- DIMS preprocessing -------------------------------------------------------------------
+
+test_that("DIMS preprocessing runs, its result feeds the analyses, and combinations can be chosen", {
+  skip_on_cran()
+  skip_if_not_installed("dimsprepr")
+  a <- app()
+  data <- tpl_data(a, "omics")
+  v <- a$input_defaults(a$DI_SPEC, list(data = data))
+  expect_identical(c(v$sample, v$group, v$qc, v$inj), c("Sample", "Group", "QC", "InjectionSequence"))
+  run <- a$run_dims(v, data)
+  expect_true(a$is_di(run$obj))
+  expect_false(run$multi)
+  expect_true(any(grepl('qc_types = "QC"', run$code)))
+  rec <- a$di_record(run)
+  expect_gt(length(rec$tables), 0)
+  ctx <- list(data = data, di = run$obj, qc = "QC")
+  for (id in c("pca", "foldchange", "diff")) {
+    sp <- a$SPECS[[id]]
+    r <- a$run_analysis(sp, test_values(a, sp, ctx, "di"), ctx, 1)
+    expect_gt(length(r$tables) + length(r$plots), 0)
+  }
+  # two normalizations to compare: one result per combination
+  v$norm <- c("median", "pqn_global")
+  run2 <- a$run_dims(v, data)
+  expect_true(run2$multi)
+  expect_setequal(a$di_ok(run2$obj), c("median_log10", "pqn_global_log10"))
+  rec2 <- a$di_record(run2, "pqn_global_log10")
+  expect_identical(rec2$selected, "pqn_global_log10")
+  expect_true('di <- di_all[["pqn_global_log10"]]' %in% rec2$code)
+})
+
+# ---- Replication: script, Excel workbook and log ------------------------------------------------
+
+test_that("the R script replicates the session, and the workbook and log hold it all", {
+  skip_on_cran()
+  a <- app()
+  dir <- withr::local_tempdir()
+  nm <- paste0(a$template_file("clinical"), ".csv")
+  file.copy(a$template_csv("clinical"), file.path(dir, nm))
+  rd <- a$read_data(file.path(dir, nm), nm)
+  md5 <- a$fingerprint(rd$data)
+  blocks <- list(a$new_block("data", "D1", paste("Data:", nm),
+                             a$data_code(rd, list(kind = "tpl", id = "clinical", name = nm), md5),
+                             info = paste("fingerprint", md5)))
+  cl <- a$prep_call("factor", "Smoker")
+  data <- a$apply_prep(rd$data, cl)$data
+  expect_s3_class(data$Smoker, "factor")
+  blocks <- c(blocks, list(a$new_block("prep", "C1", "Data change", c(a$fmt_call(cl),
+                                       sprintf('check_data(data, "%s")', a$fingerprint(data))))))
+  ctx <- list(data = data)
+  results <- list()
+  for (id in c("summary", "assoc", "logreg")) {
+    sp <- a$SPECS[[id]]
+    n <- length(results) + 1
+    rec <- as_record(a, sp, a$run_analysis(sp, test_values(a, sp, ctx), ctx, n), n)
+    results[[rec$id]] <- rec
+    blocks <- c(blocks, list(a$new_block("analysis", rec$id, sp$title, rec$code, result = rec$id)))
+  }
+  # A02 removed from Results: left out of the script
+  keep <- c("A01", "A03")
+  script <- a$build_script(blocks, keep = keep)
+  expect_false(any(grepl("A02", script)))
+  f <- file.path(dir, "script.R")
+  writeLines(script, f)
+  expect_silent(parse(f))
+
+  # Run the script where the data are: both data checks pass, results match
+  withr::local_dir(dir)
+  env <- new.env(parent = globalenv())
+  msgs <- character()
+  withCallingHandlers(sys.source(f, envir = env),
+                      message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") },
+                      warning = function(w) invokeRestart("muffleWarning"))
+  expect_identical(sum(grepl("Data check passed", msgs)), 2L)
+  for (id in keep) {
+    r <- results[[id]]
+    R <- mget(unname(r$objects), envir = env)
+    names(R) <- names(r$objects)
+    expect_equal(a$SPECS[[r$spec]]$show(R, r$values)$tables, r$tables, info = id)
+  }
+  expect_false(exists("assoc_2", envir = env))
+
+  # Excel workbook: one sheet per analysis, pictures, and no broken links
+  xl <- file.path(dir, "results.xlsx")
+  log <- data.frame(Time = format(Sys.time()), Event = "Analysis", Details = "test")
+  a$write_workbook(xl, results[keep], script, log, check = a$data_check(data),
+                   overview = a$data_overview(data), data = data)
+  sheets <- openxlsx::getSheetNames(xl)
+  expect_identical(sheets[1], "Contents")
+  expect_true(all(c("Data check", "Data", "R script", "Log") %in% sheets))
+  expect_length(grep("^A0[13] ", sheets), 2)
+  back <- readxl::read_excel(xl, sheet = "Data")
+  expect_identical(names(back), names(data))
+  expect_identical(nrow(back), nrow(data))
+  unz <- withr::local_tempdir()
+  utils::unzip(xl, exdir = unz)
+  files <- list.files(unz, recursive = TRUE, all.files = TRUE)
+  expect_length(grep("^xl/media/", files), sum(vapply(results[keep], function(r) length(r$plots), 0L)))
+  # stricter readers (Python's openpyxl, pandas) refuse links to missing parts
+  for (rf in grep("_rels/", files, value = TRUE)) {
+    x <- paste(readLines(file.path(unz, rf), warn = FALSE), collapse = "")
+    rels <- regmatches(x, gregexpr("<Relationship [^>]*/>", x))[[1]]
+    rels <- rels[!grepl('TargetMode="External"', rels, fixed = TRUE)]
+    targets <- sub('.*Target="([^"]*)".*', "\\1", rels)
+    expect_true(all(vapply(targets, function(t) a$part_path(dirname(dirname(rf)), t) %in% files, TRUE)), info = rf)
+  }
+
+  # Log: how to replicate, the data with their fingerprint, the results
+  txt <- a$log_text(log, blocks, results[keep])
+  expect_true(all(c("HOW TO REPLICATE", "DATA AND PREPROCESSING", "RESULTS", "ACTIVITY") %in% txt))
+  expect_true(any(grepl(md5, txt, fixed = TRUE)))
+  expect_true(any(grepl("A03", txt)) && !any(grepl("A02", txt)))
+})
+
+# ---- The app's server ---------------------------------------------------------------------
+
+test_that("the app's server loads data, changes it, runs analyses and keeps the script", {
+  skip_on_cran()
+  for (p in c("shiny", "bslib", "DT", "readxl")) skip_if_not_installed(p)
+  skip_if_not(dir.exists(app_dir()))
+  shiny::testServer(shiny::shinyAppDir(app_dir()), {
+    session$setInputs(src_type = "tpl", tpl = "clinical", sep = "auto", dec = "auto", na = "")
+    session$setInputs(load_tpl = 1)
+    expect_identical(dim(rv$data), c(150L, 10L))
+    md5 <- rv$md5
+    session$setInputs(conv_cols = "Smoker", conv_to = "factor")
+    session$setInputs(conv_apply = 1)
+    expect_s3_class(rv$data$Smoker, "factor")
+    expect_false(identical(rv$md5, md5))
+    session$setInputs(analysis = "summary", `summary-src` = "data")
+    session$setInputs(`summary-run` = 1)
+    expect_named(rv$results, "A01")
+    expect_gt(length(rv$results$A01$tables), 0)
+    expect_identical(vapply(rv$blocks, `[[`, "", "type"), c("data", "prep", "analysis"))
+    expect_true(any(grepl("run_summarytable", script())))
+    expect_true(all(c("Data loaded", "Data changed", "Analysis") %in% rv$log$Event))
+  })
+})

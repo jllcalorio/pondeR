@@ -138,6 +138,13 @@ reference:
       - starts_with("save_plots")
       - starts_with("render_metabolomics")
 
+  - title: "Point-and-click app"
+    desc: >
+      A Shiny app that runs the analyses without code, exports the results to
+      Excel and writes an R script that reproduces them.
+    contents:
+      - run_app
+
   - title: "Utilities & Helpers"
     desc: >
       Utility functions for data management, relabelling, and S3 methods.

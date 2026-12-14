@@ -1,0 +1,957 @@
+# Analyses offered by the app. Each spec says which inputs to show, how to
+# build the pondeR calls from them (`build`) and what to display from the
+# results (`show`). To add an analysis, add a spec() to SPECS at the bottom.
+#
+# build(v, ctx) gets the input values `v` (NULL when empty or hidden; v$src is
+# "data" or "di") and `ctx` (list(data, di, qc)). It returns a named list of
+# calls; each result is stored under its name ("role"), which the app renames
+# to unique object names (res -> diff_3, plt -> diff_3_plt). Unnamed calls
+# run for their side effect. The same calls are written to the R script.
+#
+# show(R, v) gets the results by role and returns list(tables = named list of
+# data frames, plots = named list of plots, gt = optional gt table).
+
+# ---- Inputs ----------------------------------------------------------------------
+# when: named list of conditions on other inputs, all of which must hold, e.g.
+#   list(src = "data") or list(design = c("paired", "rm"), plots = TRUE)
+inp <- function(type, id, label, tip = NULL, when = NULL, adv = FALSE, ...)
+  list(type = type, id = id, label = label, tip = tip, when = when, adv = adv, ...)
+
+# Column picker. kind: "num", "cat" or "any". from: "meta" lists the data
+# columns, or the sample information of a dimsprepr result; "feat" lists the
+# data columns, or the features of a dimsprepr result.
+pick <- function(id, label, kind = "any", multiple = FALSE, from = "meta", default = NULL,
+                 required = FALSE, placeholder = NULL, ...)
+  inp("col", id, label, kind = kind, multiple = multiple, from = from, default = default,
+      required = required, placeholder = placeholder, ...)
+# Values of the column chosen in input `of`; first = TRUE pre-selects the first value
+lvls <- function(id, label, of, multiple = TRUE, default = NULL, first = FALSE, ...)
+  inp("lvl", id, label, of = of, multiple = multiple, default = default, first = first, ...)
+num <- function(id, label, value, min = NA, max = NA, step = NA, ...)
+  inp("num", id, label, value = value, min = min, max = max, step = step, ...)
+sel <- function(id, label, choices, selected = NULL, multiple = FALSE, ...)
+  inp("sel", id, label, choices = choices, selected = selected %||% (if (!multiple) choices[[1]]),
+      multiple = multiple, ...)
+chk <- function(id, label, value = FALSE, ...) inp("chk", id, label, value = value, ...)
+txt <- function(id, label, value = "", placeholder = NULL, ...)
+  inp("txt", id, label, value = value, placeholder = placeholder, ...)
+
+spec <- function(id, group, title, desc, funs, template, inputs, build, show,
+                 di = FALSE, seed = FALSE, needs = NULL, data_note = NULL, icon = "chart-simple")
+  list(id = id, group = group, title = title, desc = desc, funs = funs, template = template,
+       inputs = inputs, build = build, show = show, di = di, seed = seed, needs = needs,
+       data_note = data_note, icon = icon)
+
+# ---- Shared choices ------------------------------------------------------------------
+P_ADJ <- c("Benjamini-Hochberg (FDR)" = "BH", "Bonferroni" = "bonferroni", "Holm" = "holm",
+           "Hochberg" = "hochberg", "Hommel" = "hommel", "Benjamini-Yekutieli" = "BY", "None" = "none")
+TEST_TYPE <- c("Automatic (checks normality and variances)" = "auto",
+               "Parametric (t test / ANOVA)" = "parametric",
+               "Non-parametric (Wilcoxon / Kruskal-Wallis)" = "nonparametric")
+THEMES <- c("Nature" = "nature", "Classic" = "classic", "PLOS" = "plos", "Minimal" = "minimal",
+            "Black & white" = "bw", "Light" = "light", "Dark" = "dark", "Gray" = "gray")
+SCALE <- c("Auto (unit variance)" = "auto", "Pareto" = "pareto", "Mean-centre only" = "mean",
+           "None (data already scaled)" = "none")
+TRANSFORM <- c("None" = "none", "log2" = "log2", "log10" = "log10", "Square root" = "sqrt",
+               "Cube root" = "cbrt")
+
+# ---- Small helpers for build() and show() ------------------------------------------------
+src_obj <- function(v) if (identical(v$src, "di")) quote(di) else quote(data)
+# x argument: the dimsprepr result, or the chosen (or all numeric) data columns
+feat_x <- function(v, ctx, cols = v$feat) {
+  if (identical(v$src, "di")) return(quote(di))
+  cols_of(quote(data), cols %||% all_numeric(ctx$data, v$.used))
+}
+# "All numeric columns": leaves out columns picked for other roles and usual
+# sample-information columns (batch, injection order, IDs)
+META_NAMES <- c("batch", "injectionsequence", "injection", "injectionorder", "runorder", "order",
+                "sample", "sampleid", "subjectid", "id")
+all_numeric <- function(df, used = NULL) {
+  nm <- names(df)[vapply(df, is.numeric, TRUE)]
+  nm[!nm %in% used & !tolower(nm) %in% META_NAMES]
+}
+meta_arg <- function(v) if (identical(v$src, "di")) NULL else quote(data)
+# With a dimsprepr result the QC labels must stay excluded when other groups are
+qc_plus <- function(v, ctx, x) if (identical(v$src, "di") && length(x)) union(ctx$qc, x) else x
+none_null <- function(x) if (is.null(x) || identical(x, "none") || identical(x, "")) NULL else x
+need <- function(ok, msg) if (!length(ok) || !isTRUE(as.logical(ok[[1]]))) stop(msg, call. = FALSE)
+num_list <- function(s) {
+  x <- suppressWarnings(as.numeric(strsplit(trimws(s %||% ""), "[,; ]+")[[1]]))
+  x[!is.na(x)]
+}
+bt <- function(x) ifelse(make.names(x) == x, x, paste0("`", x, "`"))
+
+# Moves p-value columns next to the test statistic, so they are seen first
+p_first <- function(df, after = c("Variable", "Outcome", "Feature", "Statistic", "df")) {
+  if (is.null(df)) return(NULL)
+  p <- intersect(c("p-value", "Adjusted p-value", "Significant"), names(df))
+  lead <- intersect(after, names(df))
+  out <- df[c(lead, p, setdiff(names(df), c(lead, p)))]
+  attr(out, "notes") <- attr(df, "notes")
+  out
+}
+
+tables <- function(...) {
+  x <- list(...)
+  x[!vapply(x, function(d) is.null(d) || (is.data.frame(d) && !ncol(d)), TRUE)]
+}
+rbind_fill <- function(lst) {
+  lst <- Filter(function(d) is.data.frame(d) && nrow(d), lst)
+  if (!length(lst)) return(NULL)
+  cols <- unique(unlist(lapply(lst, names)))
+  out <- do.call(rbind, lapply(lst, function(d) {
+    for (cc in setdiff(cols, names(d))) d[[cc]] <- NA
+    d[cols]
+  }))
+  rownames(out) <- NULL
+  out
+}
+plots_of <- function(x, n = 30) {
+  if (is.null(x)) return(list())
+  if (is_drawable(x)) return(list(x))
+  x <- Filter(is_drawable, x)
+  if (length(x) > n) x <- x[seq_len(n)]
+  x
+}
+
+# One row summarising a single-outcome run_diff result
+diff_row <- function(r) {
+  es <- r$effect_size
+  data.frame(Outcome = r$outcome, Test = r$test_used,
+             Statistic = unname(r$test_result$statistic[1] %||% NA),
+             df = paste(signif(unname(r$test_result$parameter), 4), collapse = ", "),
+             `p-value` = r$test_result$p.value %||% NA,
+             `Effect size` = if (is.list(es)) es$metric %||% NA else NA,
+             Estimate = if (is.list(es)) es$estimate %||% NA else NA,
+             `95% CI` = if (is.list(es) && !is.null(es$ci_low)) sprintf("%.3f to %.3f", es$ci_low, es$ci_high) else NA,
+             Magnitude = if (is.list(es)) es$magnitude %||% NA else NA,
+             check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+ANTHRO <- c(wfa = "Weight-for-age", hfa = "Length/height-for-age", wfh = "Weight-for-length/height",
+            bmifa = "BMI-for-age", hcfa = "Head circumference-for-age", acfa = "Arm circumference-for-age")
+
+# ============================================================================================
+SPECS <- list(
+
+  # ---- Describe & compare ------------------------------------------------------------------
+  spec("summary", "Describe & compare", "Summary table (Table 1)",
+    "Descriptive statistics of many variables at once, optionally split by group with p-values (tests chosen automatically, with post hoc letters).",
+    "run_summarytable", "clinical", di = TRUE, icon = "table-list",
+    data_note = "One row per participant. Any mix of numeric and categorical columns; a categorical column to split by.",
+    inputs = list(
+      pick("feat", "Variables to summarise", "any", multiple = TRUE, from = "feat",
+           placeholder = "All columns (all features)", tip = "Leave empty to summarise every column except the split column."),
+      pick("split_by", "Split by (table columns)", "cat", default = c("Group", "group", "Treatment", "Arm"),
+           tip = "A categorical column; one table column per level."),
+      lvls("filter", "Leave out these groups", of = "split_by"),
+      chk("pvals", "Add p-values", tip = "Tests are chosen per variable: t test/ANOVA or non-parametric tests for numeric variables, chi-square or Fisher's test for categorical ones."),
+      sel("cont", "Numeric variables as", c("Mean ± SD" = "meanSD", "Mean (SD)" = "meanSD2", "Median (IQR)" = "medianIQR",
+                                             "Mean" = "mean", "Median" = "median")),
+      sel("catstat", "Categorical variables as", c("n (%)" = "n_percent", "n" = "n", "%" = "percent")),
+      sel("ttc", "Test for numeric variables", TEST_TYPE, when = list(pvals = TRUE), adv = TRUE),
+      sel("ttk", "Test for categorical variables", c("Automatic" = "auto", "Chi-square" = "chisq", "Fisher's exact" = "fisher"),
+          when = list(pvals = TRUE), adv = TRUE),
+      chk("paired", "Paired data", when = list(pvals = TRUE), adv = TRUE),
+      chk("posthoc", "Mark post hoc differences with letters", TRUE, when = list(pvals = TRUE), adv = TRUE),
+      sel("padj", "Post hoc p-value adjustment", P_ADJ, "bonferroni", when = list(pvals = TRUE), adv = TRUE),
+      num("digits_p", "Decimals for p-values", 3, 1, 6, 1, when = list(pvals = TRUE), adv = TRUE),
+      pick("strata", "Stratify first by", "cat", adv = TRUE, tip = "A second categorical column (cannot be combined with p-values)."),
+      sel("missing", "Show missing values", c("If any" = "ifany", "No" = "no", "Always" = "always"), adv = TRUE),
+      pick("fcat", "Treat as categorical", "any", multiple = TRUE, adv = TRUE, tip = "Numeric codes (e.g. 0/1) to summarise as categories."),
+      pick("fcont", "Treat as numeric", "any", multiple = TRUE, adv = TRUE),
+      txt("title", "Table title", "auto", adv = TRUE, tip = "'auto' writes a title; leave empty for none.")),
+    build = function(v, ctx) {
+      need(is.null(v$strata) || !isTRUE(v$pvals), "Stratification cannot be combined with p-values.")
+      feat <- v$feat
+      if (is.null(feat) && !identical(v$src, "di") && length(ids <- id_cols(ctx$data)))
+        feat <- setdiff(names(ctx$data), c(ids, v$split_by, v$strata))  # identifiers left out
+      res <- mk("run_summarytable", src_obj(v), summarize_what = feat, split_by = v$split_by,
+                    filter = v$filter, strata_by = v$strata, continuous_statistics = v$cont,
+                    categorical_statistics = v$catstat, display_missing = v$missing,
+                    force_categorical = v$fcat, force_continuous = v$fcont,
+                    add_inferential_pvalues = v$pvals, test_type_continuous = v$ttc,
+                    test_type_categorical = v$ttk, paired = v$paired,
+                    mark_posthoc_significance = v$posthoc, p_adjust_method = v$padj,
+                    n_digits_pvalues = v$digits_p, table_name = v$title)
+      if (is.null(v$title)) res["table_name"] <- list(NULL)  # empty title: no title
+      list(res = res)
+    },
+    show = function(R, v) list(gt = R$res, tables = list("Summary table" = gt_df(R$res)))),
+
+  spec("diff", "Describe & compare", "Compare groups (numeric outcomes)",
+    "Group differences in one or more numeric outcomes: t test, ANOVA, Welch, Mann-Whitney, Kruskal-Wallis, paired and repeated-measures tests, chosen from normality and variance checks, with effect sizes and post hoc tests.",
+    c("run_diff", "plot_diff"), "clinical", di = TRUE, icon = "chart-column",
+    data_note = "One row per observation: numeric outcome columns and a group column. Paired or repeated data in long format with a subject ID (see the repeated-measures template).",
+    inputs = list(
+      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", placeholder = "Choose (all features if empty)"),
+      pick("group", "Group", "cat", default = c("Group", "group", "Treatment", "Time"),
+           tip = "The groups to compare. For paired data: the two time points or conditions."),
+      lvls("filter", "Leave out these groups", of = "group"),
+      sel("design", "Design", c("Independent groups" = "indep", "Paired (two related measurements)" = "paired",
+                                "Repeated measures (within-subject factor)" = "rm"), when = list(src = "data")),
+      pick("subject", "Subject ID", "any", default = c("SubjectID", "ID", "Subject"),
+           when = list(src = "data", design = c("paired", "rm"))),
+      pick("within", "Within-subject factor", "cat", default = c("Time"), when = list(src = "data", design = "rm"),
+           tip = "E.g. time point. 'Group' above then becomes the between-subject factor (optional)."),
+      sel("test", "Test", TEST_TYPE),
+      sel("padj", "P-value adjustment (post hoc and across outcomes)", P_ADJ),
+      sel("plots", "Plots", c("All outcomes" = "all", "Significant outcomes only" = "sig", "None" = "none")),
+      sel("ptype", "Plot type", c("Box plot" = "boxplot", "Violin plot" = "violin"), when = list(plots = c("all", "sig"))),
+      chk("hide_ns", "Hide non-significant comparisons", TRUE, when = list(plots = c("all", "sig")), adv = TRUE),
+      chk("p_num", "Show p-values instead of stars", when = list(plots = c("all", "sig")), adv = TRUE),
+      chk("global_p", "Show the overall p-value", when = list(plots = c("all", "sig")), adv = TRUE),
+      lvls("order", "Group order", of = "group", adv = TRUE, tip = "Order of the groups in tables and plots."),
+      num("alpha", "Significance level", 0.05, 0.001, 0.2, 0.01, adv = TRUE)),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      design <- if (di) "indep" else v$design %||% "indep"
+      need(di || length(v$feat), "Choose at least one outcome.")
+      need(design == "rm" || length(v$group), "Choose the group column.")
+      need(design != "rm" || (length(v$within) && length(v$subject)), "Repeated measures need the within-subject factor and the subject ID.")
+      multi <- di || length(v$feat) > 1
+      steps <- list(res = mk("run_diff", src_obj(v), outcome = v$feat, group = v$group,
+                             filter = qc_plus(v, ctx, v$filter),
+                             within = if (design == "rm") v$within, subject_id = if (design != "indep") v$subject,
+                             paired = design == "paired", test_type = v$test, p_adjust_method = v$padj,
+                             group_order = v$order, test_alpha = v$alpha, summary_table = if (multi) TRUE))
+      if (!identical(v$plots, "none") && design != "rm") {
+        popt <- list(plot_type = v$ptype, hide_ns = v$hide_ns, show_p_numeric = v$p_num,
+                     show_global_p = v$global_p, test_alpha = v$alpha)
+        steps$plt <- if (multi) do.call(mk, c(list("plot_diff", quote(res)), popt), quote = TRUE)
+          else do.call(mk, c(list("plot_diff", quote(data), outcome = v$feat, group = v$group,
+                                  test_type = v$test, p_adjust_method = v$padj, paired = design == "paired",
+                                  group_order = v$order), popt), quote = TRUE)
+      }
+      steps
+    },
+    show = function(R, v) {
+      r <- R$res
+      plt <- if (!is.null(R$plt)) plots_of(if (identical(v$plots, "sig")) R$plt$significant_plots else R$plt$plots)
+      if (!is.null(r$summary_table)) {
+        outs <- names(r)[vapply(r, function(o) inherits(o, "run_diff"), TRUE)]
+        each <- function(el) rbind_fill(lapply(outs, function(o)
+          if (is.data.frame(r[[o]][[el]]) && nrow(r[[o]][[el]])) cbind(Outcome = o, as_df(r[[o]][[el]]))))
+        list(tables = tables(Results = p_first(as_df(r$summary_table)), `Post hoc comparisons` = each("posthoc_result"),
+                             `Descriptive statistics` = each("data_summary"), `Assumption checks` = each("assumptions")),
+             plots = plt)
+      } else {
+        list(tables = tables(Result = diff_row(r), `Descriptive statistics` = as_df(r$data_summary),
+                             `Post hoc comparisons` = as_df(r$posthoc_result), `ANOVA table` = as_df(r$anova_table),
+                             `Assumption checks` = as_df(r$assumptions)),
+             plots = plt)
+      }
+    }),
+
+  spec("assoc", "Describe & compare", "Association of categorical variables",
+    "Chi-square, Fisher's exact or McNemar test between categorical variables, with Cramer's V / phi / odds ratio and post hoc comparisons.",
+    c("run_assoc", "plot_bar"), "clinical", icon = "table-cells",
+    data_note = "One row per participant with categorical columns (numeric codes such as 0/1 work too).",
+    inputs = list(
+      pick("var1", "Variable(s)", "cat", multiple = TRUE, required = TRUE, default = c("Sex", "Smoker")),
+      pick("var2", "Compared with", "cat", required = TRUE, default = c("Group", "group"),
+           tip = "Usually the group or outcome column; each variable above is tested against it."),
+      sel("test", "Test", c("Automatic (Fisher if expected counts < 5)" = "auto", "Chi-square" = "chisq", "Fisher's exact" = "fisher")),
+      chk("force", "Treat numeric codes as categories", TRUE),
+      chk("paired", "Paired data (McNemar test)", adv = TRUE),
+      sel("padj", "Post hoc p-value adjustment", P_ADJ, adv = TRUE),
+      chk("simulate", "Monte Carlo p-value for Fisher's test (large tables)", adv = TRUE),
+      chk("plots", "Bar charts", TRUE),
+      sel("ptype", "Bar type", c("Filled (100%)" = "filled", "Side by side" = "dodged", "Stacked" = "stacked"), when = list(plots = TRUE))),
+    build = function(v, ctx) {
+      few_levels(ctx$data, c(v$var1, v$var2))
+      steps <- list(res = mk("run_assoc", quote(data), var1 = v$var1, var2 = v$var2, force_categorical = v$force,
+                             test_type = v$test, paired = v$paired, p_adjust_method = v$padj, fisher_simulate = v$simulate))
+      if (isTRUE(v$plots)) for (i in seq_along(v$var1))
+        steps[[paste0("bar", i)]] <- mk("plot_bar", quote(data), x_axis = v$var2, by = v$var1[i], plot_type = v$ptype,
+                                        show_y_as = if (identical(v$ptype, "filled")) NULL else "p", show_values = TRUE)
+      steps
+    },
+    show = function(R, v) {
+      one <- if (inherits(R$res, "run_assoc")) list(R$res) else unclass(R$res)
+      one <- Filter(function(a) inherits(a, "run_assoc"), one)
+      summ <- rbind_fill(lapply(one, function(a) {
+        h <- htest_df(a$test_result)
+        as1 <- if (is.data.frame(a$association) && nrow(a$association)) as_df(a$association)[1, , drop = FALSE]
+        cbind(data.frame(Variable = a$var1, `Compared with` = a$var2, check.names = FALSE), Test = a$test_used,
+              h[, -1, drop = FALSE], if (!is.null(as1)) as1)
+      }))
+      tabs <- list(Tests = summ)
+      for (a in one) {
+        tabs[[paste0("Counts: ", a$var1, " by ", a$var2)]] <- as_df(a$contingency_table, rn = a$var1)
+        if (is.data.frame(a$posthoc_result) && nrow(a$posthoc_result))
+          tabs[[paste0("Post hoc: ", a$var1)]] <- as_df(a$posthoc_result)
+      }
+      list(tables = do.call(tables, tabs), plots = plots_of(R[grepl("^bar", names(R))]))
+    }),
+
+  spec("single_assoc", "Describe & compare", "One-sample proportions",
+    "Tests whether the categories of a variable are equally frequent (or a proportion differs from 0.5): exact binomial test for two categories, chi-square goodness of fit for more.",
+    c("run_single_assoc", "plot_bar"), "clinical", icon = "chart-pie",
+    data_note = "One row per participant with one or more categorical columns.",
+    inputs = list(
+      pick("y", "Variable(s)", "cat", multiple = TRUE, required = TRUE, default = c("Sex", "Smoker")),
+      pick("subgroup", "Separately within", "cat", tip = "Optional: run the tests within each level of this column."),
+      chk("force", "Treat numeric codes as categories", TRUE),
+      chk("plots", "Bar charts", TRUE)),
+    build = function(v, ctx) {
+      few_levels(ctx$data, c(v$y, v$subgroup))
+      steps <- list(res = mk("run_single_assoc", quote(data), y = v$y, subgroup = v$subgroup,
+                             force_categorical = if (isTRUE(v$force)) v$y))
+      if (isTRUE(v$plots)) for (i in seq_along(v$y))
+        steps[[paste0("bar", i)]] <- mk("plot_bar", quote(data), x_axis = v$y[i], show_y_as = "p", show_values = TRUE)
+      steps
+    },
+    show = function(R, v) list(tables = tables(Results = as_df(R$res$summary_table)),
+                               plots = plots_of(R[grepl("^bar", names(R))]))),
+
+  spec("bar", "Describe & compare", "Bar chart",
+    "Counts or percentages of a variable, optionally split by a second variable.",
+    "plot_bar", "clinical", icon = "chart-bar",
+    data_note = "One row per participant.",
+    inputs = list(
+      pick("x", "Variable on the x-axis", "any", required = TRUE),
+      pick("by", "Split bars by", "cat"),
+      sel("type", "Bars", c("Stacked" = "stacked", "Side by side" = "dodged", "Filled (100%)" = "filled"), when = NULL),
+      sel("showy", "Show", c("Counts" = "n", "Percentages" = "p")),
+      chk("values", "Show the values on the bars"),
+      chk("flip", "Horizontal bars"),
+      sel("theme", "Theme", THEMES, adv = TRUE),
+      txt("title", "Title", adv = TRUE)),
+    build = function(v, ctx) list(
+      plt = mk("plot_bar", quote(data), x_axis = v$x, by = v$by, plot_type = v$type, show_y_as = v$showy,
+               show_values = v$values, flip = v$flip, theme = v$theme, title = v$title),
+      counts = call("as.data.frame", call("table", cols_of(quote(data), c(v$x, v$by)), useNA = "ifany"))),
+    show = function(R, v) list(tables = tables(Counts = as_df(R$counts)), plots = list(`Bar chart` = R$plt))),
+
+  # ---- Correlation & clustering ------------------------------------------------------------
+  spec("correl", "Correlation & clustering", "Correlation matrix and heatmap",
+    "Pairwise correlations with the method chosen from normality checks (Pearson, Spearman or Kendall), confidence intervals and adjusted p-values, plus a heatmap.",
+    c("run_correl", "plot_heatmap"), "clinical", icon = "border-all",
+    data_note = "One row per observation; numeric columns.",
+    inputs = list(
+      pick("feat", "Variables", "num", multiple = TRUE, from = "feat", placeholder = "All numeric columns"),
+      pick("y", "Only correlations with", "num", multiple = TRUE,
+           tip = "Optional: correlate these variables with all the others instead of every pair."),
+      sel("method", "Method", c("Automatic" = "auto", "Pearson" = "pearson", "Spearman" = "spearman", "Kendall" = "kendall")),
+      sel("padj", "P-value adjustment", P_ADJ),
+      num("alpha", "Significance level", 0.05, 0.001, 0.2, 0.01),
+      chk("heat", "Heatmap", TRUE),
+      chk("coef", "Show coefficients in the cells", TRUE, when = list(heat = TRUE)),
+      sel("tri", "Cells", c("All" = "all", "Lower triangle" = "lower", "Upper triangle" = "upper"), when = list(heat = TRUE)),
+      chk("masked", "Blank out non-significant cells", when = list(heat = TRUE), adv = TRUE),
+      chk("dend", "Cluster with dendrograms", when = list(heat = TRUE), adv = TRUE)),
+    build = function(v, ctx) {
+      x <- feat_x(v, ctx)
+      need(length(x[[4]]) >= 2, "Choose at least two numeric variables.")
+      steps <- list(res = mk("run_correl", x, y = v$y, method = v$method, p_adjust_method = v$padj,
+                             sig_threshold = v$alpha, summary_table_only = TRUE))
+      if (isTRUE(v$heat))
+        steps$plt <- mk("plot_heatmap", x, method = v$method, out = if (isTRUE(v$masked)) "masked",
+                        sig_threshold = v$alpha, show_coef = v$coef, show_triangle = v$tri, show_dend = v$dend)
+      steps
+    },
+    show = function(R, v) {
+      p <- R$plt
+      if (!is.null(p)) attr(p, "size") <- c(7.5, 6.5)
+      list(tables = tables(Correlations = as_df(R$res)), plots = if (!is.null(p)) list(Heatmap = p))
+    }),
+
+  spec("dend", "Correlation & clustering", "Hierarchical clustering (dendrogram)",
+    "Clusters observations (rows) or variables (columns) by their distances and draws the dendrogram.",
+    "plot_dend", "clinical", icon = "sitemap",
+    data_note = "One row per observation; numeric columns.",
+    inputs = list(
+      pick("feat", "Variables", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      sel("orient", "Cluster", c("Observations (rows)" = "rows", "Variables (columns)" = "cols", "Both" = "both")),
+      pick("labels", "Label observations with", "any", when = list(orient = "rows")),
+      chk("scale", "Standardise variables first (z-scores)", TRUE),
+      sel("dist", "Distance", c("Euclidean" = "euclidean", "Manhattan" = "manhattan", "Maximum" = "maximum",
+                                "Canberra" = "canberra", "Minkowski" = "minkowski")),
+      sel("method", "Linkage", c("Ward (ward.D)" = "ward.D", "Ward (ward.D2)" = "ward.D2", "Complete" = "complete",
+                                 "Average" = "average", "Single" = "single", "McQuitty" = "mcquitty")),
+      txt("title", "Title", adv = TRUE)),
+    build = function(v, ctx) {
+      x <- feat_x(v, ctx)
+      if (isTRUE(v$scale)) x <- call("scale", x)
+      list(plt = mk("plot_dend", x, orientation = v$orient, clustering_distance_rows = v$dist,
+                    clustering_distance_cols = v$dist, agglomeration_method = v$method,
+                    leaf_labels = if (!is.null(v$labels)) call("as.character", col_of(quote(data), v$labels)),
+                    title = v$title))
+    },
+    show = function(R, v) {
+      p <- R$plt
+      list(plots = if (is_drawable(p)) list(Dendrogram = p) else stats::setNames(p, c("Rows", "Columns")))
+    }),
+
+  spec("meanmap", "Correlation & clustering", "Group-mean heatmap",
+    "Heatmap of the mean of each variable per group, with variables clustered (optionally cut into clusters).",
+    "plot_meanmap", "omics", di = TRUE, icon = "fire",
+    data_note = "One row per sample: a group column and numeric variables (features).",
+    inputs = list(
+      pick("feat", "Variables", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
+      pick("group", "Group", "cat", default = c("Group", "group"), required = TRUE),
+      lvls("exclude", "Leave out these groups", of = "group", default = c("QC", "SQC", "EQC", "Blank")),
+      sel("scale", "Scale each variable", c("Z-score" = "zscore", "Min-max (0 to 1)" = "minmax", "None" = "none")),
+      num("k", "Cut into clusters (optional)", NA, 2, 20, 1),
+      chk("values", "Show the means in the cells")),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      if (di) {
+        keep <- call("!", call("%in%", call("[[", quote(di$metadata), v$group), v$exclude %||% character()))
+        return(list(keep = keep,
+                    plt = mk("plot_meanmap", quote(di$data_nonpls[keep, , drop = FALSE]),
+                             metadata = quote(di$metadata[keep, , drop = FALSE]), group = v$group,
+                             scale_vars = v$scale, n_clusters = v$k, show_values = v$values)))
+      }
+      cols <- v$feat %||% all_numeric(ctx$data, v$.used)
+      sub <- if (length(v$exclude)) call("[", quote(data), call("!", call("%in%", col_of(quote(data), v$group), v$exclude)),
+                                          quote(expr = ), drop = FALSE) else quote(data)
+      list(sub = sub, plt = mk("plot_meanmap", cols_of(quote(sub), cols), metadata = quote(sub), group = v$group,
+                               scale_vars = v$scale, n_clusters = v$k, show_values = v$values))
+    },
+    show = function(R, v) {
+      p <- R$plt
+      m <- attr(p, "mean_matrix")
+      attr(p, "size") <- c(7, min(14, max(5, 0.16 * NROW(m) + 2)))
+      cl <- attr(p, "cluster_membership")
+      list(tables = tables(`Group means` = as_df(m, rn = "Variable"),
+                           Clusters = if (length(cl)) data.frame(Variable = names(cl), Cluster = unname(cl))),
+           plots = list(`Group-mean heatmap` = p))
+    }),
+
+  # ---- Regression & prediction --------------------------------------------------------------
+  spec("logreg", "Regression & prediction", "Logistic regression",
+    "Binary logistic regression with odds ratios, 95% CIs, VIF and model fit; Firth's correction when there is separation; crude or adjusted models.",
+    c("run_logreg", "plot_oddsratio"), "clinical", di = TRUE, icon = "chart-line",
+    data_note = "One row per participant: a categorical outcome (e.g. Yes/No) and predictor columns.",
+    inputs = list(
+      pick("y", "Outcome", "cat", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
+      lvls("ref", "Reference (no event) category", of = "y", multiple = FALSE, required = TRUE, first = TRUE),
+      pick("feat", "Predictors", "any", multiple = TRUE, from = "feat", placeholder = "Choose (all features if empty)"),
+      pick("conf", "Adjust for", "any", multiple = TRUE, when = list(src = "data"),
+           tip = "Confounders kept in every model."),
+      sel("mode", "Models", c("One model with all predictors" = "joint",
+                              "Crude: one unadjusted model per predictor" = "crude",
+                              "One adjusted model per predictor" = "iterate")),
+      lvls("exclude", "Leave out these outcome categories", of = "y", adv = TRUE),
+      chk("firth", "Firth's correction when needed (separation)", TRUE, adv = TRUE),
+      chk("vif", "Variance inflation factors", TRUE, adv = TRUE),
+      chk("stepwise", "Remove high-VIF predictors stepwise", adv = TRUE, when = list(mode = "joint")),
+      chk("plot", "Odds ratio (forest) plot", TRUE, when = list(mode = c("joint", "crude")))),
+    build = function(v, ctx) {
+      need(identical(v$src, "di") || length(v$feat), "Choose at least one predictor.")
+      need(length(v$ref), "Choose the reference category of the outcome.")
+      need(!identical(v$mode, "crude") || is.null(v$conf), "Crude models cannot be adjusted: clear 'Adjust for' or choose another model type.")
+      feat <- v$feat %||% if (identical(v$src, "di")) colnames(ctx$di$data_nonpls)
+      steps <- list(res = mk("run_logreg", src_obj(v), y = v$y, ref = v$ref, indep = feat, confounders = v$conf,
+                             exclude = v$exclude, crude = identical(v$mode, "crude"),
+                             iterate = identical(v$mode, "iterate"), apply_firth = v$firth, add_vif = v$vif,
+                             stepwise = v$stepwise))
+      if (isTRUE(v$plot) && !identical(v$mode, "iterate"))
+        steps$plt <- mk("plot_oddsratio", quote(subset(res, Predictor != "(Intercept)" & !is.na(OR))),
+                        or = "OR", low = "95% CI lower", high = "95% CI upper", feature_col = "Predictor")
+      steps
+    },
+    show = function(R, v) {
+      r <- R$res
+      if (is.data.frame(r))
+        list(tables = tables(Model = as_df(r), `Model fit` = as_df(attr(r, "model_metrics"))),
+             plots = if (!is.null(R$plt)) list(`Odds ratios` = R$plt))
+      else list(tables = c(tables(`Model comparison` = as_df(r$Metrics)), lapply(r$Tables, as_df)))
+    }),
+
+  spec("regreg", "Regression & prediction", "Penalized regression (elastic net)",
+    "Ridge, LASSO or elastic-net regression with cross-validation and a train/test split: selected predictors, coefficients and test-set performance.",
+    "run_regreg", "clinical", di = TRUE, seed = FALSE, needs = c("glmnet", "caret"), icon = "filter",
+    data_note = "One row per participant: an outcome (categorical or numeric) and many numeric predictors.",
+    inputs = list(
+      pick("pred", "Outcome", "any", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
+      lvls("ref", "Reference category (categorical outcome)", of = "pred", multiple = FALSE, first = TRUE,
+           tip = "The category the others are compared with; ignored for a numeric outcome."),
+      pick("feat", "Predictors (numeric)", "num", multiple = TRUE, from = "feat", when = list(src = "data")),
+      txt("alpha", "Alpha (0 = ridge, 1 = LASSO; several allowed)", "0, 0.5, 1",
+          tip = "Separate values with commas; the best alpha is kept."),
+      sel("lambda", "Lambda", c("1-SE rule (simpler model)" = "1se", "Minimum CV error" = "min")),
+      num("train", "Training proportion", 0.8, 0.5, 0.95, 0.05),
+      num("folds", "Cross-validation folds", 10, 3, 20, 1),
+      chk("std", "Standardise predictors", TRUE, tip = "Turn off when the data are already scaled (e.g. dimsprepr results)."),
+      pick("notpen", "Always keep (not penalised)", "any", multiple = TRUE, adv = TRUE),
+      num("seed", "Random seed", 123, 1, NA, 1)),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      need(di || length(v$feat) >= 2, "Choose at least two predictors.")
+      alpha <- num_list(v$alpha)
+      need(length(alpha) && all(alpha >= 0 & alpha <= 1), "Alpha must be between 0 and 1.")
+      meta <- if (di) ctx$di$metadata else ctx$data
+      cat_y <- !is.numeric(meta[[v$pred]])
+      need(!cat_y || length(v$ref), "Choose the reference category of the outcome.")
+      list(res = mk("run_regreg", if (di) quote(di) else cols_of(quote(data), v$feat), metadata = meta_arg(v),
+                    pred = v$pred, ref = if (cat_y) v$ref, not_penalized = v$notpen, alpha = alpha, lambda = v$lambda,
+                    train_percent = v$train, cv_folds = as.integer(v$folds), standardize = v$std, seed = v$seed))
+    },
+    show = function(R, v) {
+      b <- R$res$BestModel
+      cm <- b$ConfusionMatrix
+      list(tables = tables(`Models compared` = as_df(R$res$modelsummary),
+                           `Training and test samples` = as_df(R$res$sampledistribution),
+                           `Best model: performance` = as_df(b$Performance),
+                           `Best model: coefficients` = as_df(b$Coefficients),
+                           `Confusion matrix (test set)` = if (!is.null(cm$table)) as_df(cm$table, rn = "Prediction"),
+                           `Classification metrics` = if (!is.null(cm$overall)) as_df(c(cm$overall, if (is.null(dim(cm$byClass))) cm$byClass)),
+                           `Test-set predictions` = as_df(b$Predictions)))
+    }),
+
+  spec("mixed", "Regression & prediction", "Linear mixed-effects models",
+    "One linear mixed model per outcome (e.g. per biomarker) with a random intercept per subject; fixed effects with adjusted p-values and a volcano plot.",
+    c("run_mixedmodel", "plot_mixedmodel"), "longitudinal", di = TRUE, needs = c("lme4", "lmerTest"), icon = "layer-group",
+    data_note = "Long format: one row per subject and time point, a subject ID, time and group columns, numeric outcomes.",
+    inputs = list(
+      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), required = FALSE),
+      pick("fixed", "Fixed effects", "any", multiple = TRUE, default = c("Time", "Group")),
+      chk("inter", "Interaction between the first two fixed effects"),
+      pick("subject", "Subject (random intercept)", "any", default = c("SubjectID", "Subject", "ID")),
+      sel("padj", "P-value adjustment across outcomes", P_ADJ),
+      txt("formula", "Custom formula (overrides the above)", placeholder = ".feature ~ Time * Group + (1 | SubjectID)", adv = TRUE,
+          tip = "Write the outcome as .feature; it is replaced by each outcome in turn."),
+      chk("plot", "Volcano plot of the fixed effects", TRUE)),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      need(di || length(v$feat), "Choose at least one outcome.")
+      f <- v$formula %||% {
+        need(length(v$fixed) && length(v$subject), "Choose the fixed effects and the subject column (or write a formula).")
+        fx <- bt(v$fixed)
+        rhs <- if (isTRUE(v$inter) && length(fx) >= 2) c(paste(fx[1:2], collapse = " * "), fx[-(1:2)]) else fx
+        paste0(".feature ~ ", paste(rhs, collapse = " + "), " + (1 | ", bt(v$subject), ")")
+      }
+      subj <- if (!is.null(v$subject)) (if (di) ctx$di$metadata else ctx$data)[[v$subject]]
+      need(is.null(subj) || anyDuplicated(stats::na.omit(subj)) > 0,
+           paste0("Each subject must appear on more than one row (repeated measures); '", v$subject, "' has no repeated values."))
+      steps <- list(res = mk("run_mixedmodel", if (di) quote(di) else cols_of(quote(data), v$feat),
+                             metadata = meta_arg(v), formula = f, subject_col = v$subject, p_adjust_method = v$padj))
+      if (isTRUE(v$plot)) steps$plt <- mk("plot_mixedmodel", quote(res))
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(`Fixed effects` = as_df(R$res$combined_fixed_effects),
+                      `Models fitted` = as_df(R$res$processing_summary)),
+      plots = if (!is.null(R$plt)) list(`Fixed effects (volcano)` = R$plt))),
+
+  spec("apim", "Regression & prediction", "Dyadic data (APIM)",
+    "Actor-partner interdependence model for dyads (couples, patient-caregiver pairs) fitted with generalized estimating equations: actor and partner effects for binary, count or continuous outcomes.",
+    c("run_apim", "plot_apim"), "dyadic", icon = "people-arrows",
+    data_note = "One row per person; both members of a dyad share the dyad ID. Optional role column (e.g. Woman / Man).",
+    inputs = list(
+      pick("y", "Outcome(s)", "num", multiple = TRUE, required = TRUE, default = c("Argued")),
+      pick("indep", "Predictor(s) (numeric)", "num", multiple = TRUE, required = TRUE, default = c("Satisfaction")),
+      pick("dyad", "Dyad ID", "any", required = TRUE, default = c("Couple", "Dyad", "DyadID", "Pair")),
+      pick("role", "Role (makes the dyads distinguishable)", "cat", default = c("Partner", "Role", "Gender")),
+      sel("family", "Outcome type", c("Binary (logistic)" = "binomial", "Count (Poisson)" = "poisson",
+                                      "Count, overdispersed (negative binomial)" = "negbin", "Continuous (Gaussian)" = "gaussian")),
+      chk("center", "Centre predictors at the grand mean", TRUE),
+      sel("test", "Test", c("Automatic" = "auto", "Score test" = "score", "Wald test" = "wald"), adv = TRUE),
+      sel("padj", "P-value adjustment across outcomes", P_ADJ, adv = TRUE),
+      chk("plot", "Effects plot (first outcome)", TRUE)),
+    build = function(v, ctx) {
+      steps <- list(res = mk("run_apim", quote(data), y = v$y, indep = v$indep, dyad = v$dyad, role = v$role,
+                             family = v$family, center = v$center, test = v$test, p_adjust_method = v$padj))
+      if (isTRUE(v$plot)) steps$plt <- mk("plot_apim", quote(res))
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(Effects = as_df(R$res$effects), Interaction = as_df(R$res$interaction),
+                      Distinguishability = as_df(R$res$distinguishability)),
+      plots = if (!is.null(R$plt)) list(`Actor and partner effects` = R$plt))),
+
+  spec("auc", "Regression & prediction", "ROC curves (AUC)",
+    "Area under the ROC curve for each numeric predictor of a two-group outcome, with confidence intervals, the optimal cut-off (Youden), sensitivity, specificity, PPV and NPV.",
+    "run_auc", "clinical", di = TRUE, seed = TRUE, icon = "chart-area",
+    data_note = "One row per participant: a two-group outcome and numeric predictors.",
+    inputs = list(
+      pick("y", "Outcome (two groups)", "cat", required = TRUE, default = c("Diabetes", "Group", "Outcome")),
+      lvls("control", "Control (negative) group", of = "y", multiple = FALSE),
+      lvls("remove", "Leave out these groups", of = "y", tip = "To keep exactly two groups."),
+      pick("feat", "Predictors (numeric)", "num", multiple = TRUE, from = "feat", placeholder = "All numeric columns"),
+      sel("direction", "Direction", c("Automatic" = "auto", "Higher values in cases" = "<", "Lower values in cases" = ">")),
+      chk("ci", "Confidence intervals", TRUE),
+      num("level", "Confidence level", 0.95, 0.8, 0.99, 0.01, when = list(ci = TRUE)),
+      sel("plot", "Plot", c("All curves together" = "all", "One plot per predictor" = "separate", "None" = "none")),
+      chk("ensemble", "Pre-select features (PLS-DA VIP, fold change, p-value)", when = list(src = "di"),
+          tip = "Runs PLS-DA, fold change and tests first and keeps the features that pass all thresholds."),
+      num("min_vip", "Minimum VIP", 1, 0, 5, 0.1, when = list(src = "di", ensemble = TRUE)),
+      num("up", "Fold change at least", 1.5, 1, 10, 0.1, when = list(src = "di", ensemble = TRUE)),
+      num("down", "or at most", 0.667, 0.01, 1, 0.01, when = list(src = "di", ensemble = TRUE)),
+      num("pval", "p-value below", 0.05, 0.001, 0.5, 0.01, when = list(src = "di", ensemble = TRUE))),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      rm <- qc_plus(v, ctx, v$remove)
+      if (di && isTRUE(v$ensemble)) {
+        return(list(pls = mk("run_pls", quote(di), method = "plsda", group = v$y, exclude = union(ctx$qc, v$remove)),
+                    fc = mk("run_foldchange", quote(di), group = v$y, filter = rm),
+                    dd = mk("run_diff", quote(di), group = v$y, filter = rm, summary_table = TRUE),
+                    res = mk("run_auc", quote(list(di, pls, fc, dd)), remove = rm, set_control = v$control,
+                             direction = v$direction, compute_ci = v$ci, ci_level = v$level, plot = v$plot,
+                             min_vip = v$min_vip, up = v$up, down = v$down, p_value = v$pval)))
+      }
+      list(res = mk("run_auc", src_obj(v), y = v$y, remove = rm,
+                    set_control = v$control, include_cols = v$feat, direction = v$direction, compute_ci = v$ci,
+                    ci_level = v$level, plot = v$plot))
+    },
+    show = function(R, v) list(tables = tables(AUC = as_df(R$res$auc_table)), plots = plots_of(R$res$plots))),
+
+  # ---- Omics & multivariate ------------------------------------------------------------------
+  spec("pca", "Omics & multivariate", "Principal component analysis (PCA)",
+    "Scores plot with group ellipses (and outliers), scree plot, variance explained and loadings.",
+    c("run_pca", "plot_score", "plot_scree"), "omics", di = TRUE, icon = "braille",
+    data_note = "One row per sample: a group column and numeric variables (features).",
+    inputs = list(
+      pick("feat", "Variables", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
+      pick("group", "Group (colours)", "cat", required = TRUE, default = c("Group", "group")),
+      lvls("exclude", "Leave out these groups", of = "group"),
+      sel("scale", "Scaling", SCALE, when = list(src = "data")),
+      sel("trans", "Transformation", TRANSFORM, when = list(src = "data")),
+      num("pcx", "Component on the x-axis", 1, 1, 20, 1, adv = TRUE),
+      num("pcy", "Component on the y-axis", 2, 1, 20, 1, adv = TRUE),
+      chk("ellipse", "Confidence ellipses", TRUE),
+      chk("outliers", "Label samples outside the ellipses"),
+      pick("labels", "Sample labels from", "any", adv = TRUE, default = c("Sample", "SampleID", "ID"))),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      need(di || (is.null(none_null(v$scale)) && is.null(none_null(v$trans))) || requireNamespace("dimsprepr", quietly = TRUE),
+           "Scaling and transformation need the dimsprepr package; choose 'None' or install dimsprepr.")
+      list(res = mk("run_pca", feat_x(v, ctx), metadata = meta_arg(v), scale_method = none_null(v$scale),
+                    transform_method = none_null(v$trans), group = v$group, exclude = v$exclude),
+           plt = mk("plot_score", quote(res), pc = c(v$pcx %||% 1, v$pcy %||% 2), color_by = v$group,
+                    ellipse = v$ellipse, show_outliers = v$outliers, points_from = v$labels),
+           scree = mk("plot_scree", quote(res)))
+    },
+    show = function(R, v) {
+      r <- R$res
+      k <- seq_len(min(5, ncol(r$loadings)))
+      list(tables = tables(`Variance explained` = as_df(summary(r)$variance_table),
+                           Loadings = as_df(r$loadings[, k, drop = FALSE], rn = "Variable"),
+                           Scores = as_df(r$scores[, k, drop = FALSE], rn = "Sample")),
+           plots = list(`Scores plot` = R$plt, `Scree plot` = R$scree))
+    }),
+
+  spec("pls", "Omics & multivariate", "PLS-DA / OPLS-DA",
+    "Supervised discrimination of groups: scores plot, model quality (R2, Q2, permutation p-values) and variable importance (VIP).",
+    c("run_pls", "plot_score"), "omics", di = TRUE, seed = TRUE, needs = c("ropls", "mixOmics"), icon = "object-group",
+    data_note = "One row per sample: a group column and numeric variables (features).",
+    inputs = list(
+      sel("method", "Method", c("OPLS-DA (two groups)" = "oplsda", "PLS-DA" = "plsda", "sPLS-DA (sparse)" = "splsda")),
+      pick("feat", "Variables", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
+      pick("group", "Group", "cat", required = TRUE, default = c("Group", "group")),
+      lvls("exclude", "Leave out these groups", of = "group"),
+      sel("scale", "Scaling", SCALE[c(2, 1, 3, 4)], when = list(src = "data")),
+      sel("trans", "Transformation", TRANSFORM, when = list(src = "data")),
+      num("ncomp", "Components", 2, 1, 10, 1, when = list(method = c("plsda", "splsda"))),
+      num("ortho", "Orthogonal components (empty = automatic)", NA, 1, 10, 1, when = list(method = "oplsda"), adv = TRUE,
+          tip = "Automatic builds no model when the first orthogonal component is not significant; set 1 to force one."),
+      num("cv", "Cross-validation folds", 10, 2, 20, 1, adv = TRUE),
+      num("perm", "Permutations", 20, 0, 1000, 10, adv = TRUE),
+      pick("labels", "Sample labels from", "any", adv = TRUE, default = c("Sample", "SampleID", "ID"))),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      list(res = mk("run_pls", feat_x(v, ctx), metadata = meta_arg(v), method = v$method, group = v$group,
+                    exclude = qc_plus(v, ctx, v$exclude), scale_method = none_null(v$scale),
+                    transform_method = none_null(v$trans), ncomp = if (!identical(v$method, "oplsda")) v$ncomp,
+                    orthoI = if (identical(v$method, "oplsda") && !is.null(v$ortho)) as.integer(v$ortho),
+                    crossvalI = v$cv, permI = v$perm),
+           plt = mk("plot_score", quote(res), color_by = v$group, points_from = v$labels))
+    },
+    show = function(R, v) {
+      r <- R$res
+      q <- tryCatch(as_df(methods::slot(r$pls_object, "summaryDF")), error = function(e) NULL)
+      vip <- sort(r$vip_scores, decreasing = TRUE)
+      empty <- !length(vip)
+      list(tables = tables(`Model quality` = q, `Variance explained` = as_df(summary(r)$variance_table),
+                           `VIP scores` = if (!empty) data.frame(Feature = names(vip), VIP = unname(vip), check.names = FALSE)),
+           plots = list(`Scores plot` = R$plt),
+           notes = if (empty && identical(v$method, "oplsda") && is.null(v$ortho))
+             "No OPLS-DA model was built because the first orthogonal component was not significant. Set 'Orthogonal components' to 1 under More options, or choose PLS-DA.")
+    }),
+
+  spec("pcoa", "Omics & multivariate", "PCoA and PERMANOVA",
+    "Principal coordinate analysis on a distance matrix (e.g. Bray-Curtis) with a PERMANOVA test of group differences.",
+    c("run_pcoa", "plot_score"), "microbiome", di = TRUE, seed = TRUE, needs = c("vegan", "ape"), icon = "circle-nodes",
+    data_note = "One row per sample: abundance columns (counts or relative abundances) and a group column.",
+    inputs = list(
+      pick("feat", "Variables (abundances)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
+      sel("method", "Distance", c("Bray-Curtis" = "bray", "Jaccard" = "jaccard", "Euclidean" = "euclidean",
+                                  "Manhattan" = "manhattan", "Canberra" = "canberra", "Gower" = "gower", "Kulczynski" = "kulczynski")),
+      pick("rhs", "Test differences between (PERMANOVA)", "cat", default = c("Group", "group")),
+      num("perms", "Permutations", 999, 99, 9999, 100),
+      chk("disp", "Test homogeneity of dispersions", adv = TRUE),
+      chk("pairwise", "Pairwise PERMANOVA (needs the OmicFlow package)", adv = TRUE),
+      sel("corr", "Negative eigenvalue correction", c("None" = "none", "Lingoes" = "lingoes", "Cailliez" = "cailliez"), adv = TRUE)),
+    build = function(v, ctx) {
+      need(!isTRUE(v$pairwise) || requireNamespace("OmicFlow", quietly = TRUE), "Pairwise PERMANOVA needs the OmicFlow package.")
+      list(res = mk("run_pcoa", feat_x(v, ctx), method = v$method, correction = v$corr, metadata = meta_arg(v),
+                    rhs = v$rhs, perms = as.integer(v$perms), groups = if (isTRUE(v$pairwise)) v$rhs, dispersion = v$disp),
+           plt = mk("plot_score", quote(res), color_by = v$rhs))
+    },
+    show = function(R, v) {
+      r <- R$res
+      ve <- r$variance_explained
+      list(tables = tables(PERMANOVA = as_df(r$permanova$table, rn = "Term"),
+                           `Pairwise PERMANOVA` = as_df(r$posthoc %||% r$pairwise),
+                           Dispersion = as_df(r$dispersion$table %||% r$dispersion),
+                           `Variance explained` = if (length(ve)) data.frame(Axis = names(ve)[seq_len(min(10, length(ve)))],
+                                                                              `Variance explained (%)` = unname(ve)[seq_len(min(10, length(ve)))], check.names = FALSE)),
+           plots = list(`PCoA scores` = R$plt))
+    }),
+
+  spec("foldchange", "Omics & multivariate", "Fold change and volcano plot",
+    "Fold change between groups and a test per feature, combined in a volcano plot, with the list of up- and down-regulated features.",
+    c("run_foldchange", "run_diff", "plot_volcano", "get_volcanodata", "plot_fcmetric"), "omics", di = TRUE, icon = "volcano",
+    data_note = "One row per sample: a group column and positive numeric features (intensities or concentrations).",
+    inputs = list(
+      pick("feat", "Features", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
+      pick("group", "Group", "cat", required = TRUE, default = c("Group", "group")),
+      lvls("filter", "Leave out these groups", of = "group"),
+      lvls("order", "Comparison order (reference group first)", of = "group", adv = TRUE),
+      sel("from", "Data used for fold changes", c("Normalized" = "normalized", "Drift-corrected" = "corrected",
+                                                  "Transformed" = "transformed", "Scaled" = "scaled"), when = list(src = "di")),
+      num("up", "Up if fold change ≥", 1.5, 1, 20, 0.1),
+      num("down", "Down if fold change ≤", 0.667, 0.01, 1, 0.01),
+      chk("test", "Test each feature (p-values for the volcano plot)", TRUE),
+      sel("ttype", "Test", TEST_TYPE, when = list(test = TRUE)),
+      sel("padj", "P-value adjustment", P_ADJ, when = list(test = TRUE)),
+      num("pval", "Significant if p <", 0.05, 0.001, 0.5, 0.01, when = list(test = TRUE)),
+      sel("metric", "Second plot: fold change against", c("None" = "none", "Mean abundance" = "abundance",
+                                                          "Effect size" = "effect_size", "Variance" = "variance", "SD" = "sd"), adv = TRUE)),
+    build = function(v, ctx) {
+      di <- identical(v$src, "di")
+      x <- feat_x(v, ctx)
+      flt <- qc_plus(v, ctx, v$filter)
+      steps <- list(fc = mk("run_foldchange", x, from = if (di) v$from, metadata = meta_arg(v), group = v$group,
+                            filter = flt, arrange = v$order, up = v$up, down = v$down))
+      if (isTRUE(v$test)) {
+        steps$dd <- mk("run_diff", if (di) quote(di) else quote(data), outcome = if (!di) x[[4]], group = v$group,
+                       filter = flt, test_type = v$ttype, p_adjust_method = v$padj, summary_table = TRUE)
+        steps$vol <- mk("plot_volcano", quote(list(fc = fc, diff = dd)), up = v$up, down = v$down, pval = v$pval)
+        steps$sig <- mk("get_volcanodata", quote(fc), quote(dd), up = v$up, down = v$down, pval = v$pval)
+      } else {
+        steps$vol <- mk("plot_volcano", quote(list(fc = fc)), up = v$up, down = v$down)
+      }
+      m <- none_null(v$metric)
+      if (!is.null(m)) {
+        need(m != "effect_size" || isTRUE(v$test), "The effect-size plot needs the tests.")
+        steps$met <- mk("plot_fcmetric", if (isTRUE(v$test)) quote(list(fc = fc, diff = dd)) else quote(fc),
+                        metric = m, up = v$up, down = v$down)
+      }
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(`Significant features` = as_df(R$sig), `Fold changes` = as_df(R$fc$summary_table),
+                      Tests = p_first(as_df(R$dd$summary_table))),
+      plots = c(plots_of(R$vol$plots), plots_of(R$met$plots)))),
+
+  spec("lefse", "Omics & multivariate", "LEfSe biomarker discovery",
+    "Linear discriminant analysis effect size: features that differ between classes (Kruskal-Wallis, then pairwise Wilcoxon), ranked by LDA score.",
+    "run_lefse", "microbiome", icon = "ranking-star",
+    data_note = "One row per sample: abundance columns and a class (group) column.",
+    inputs = list(
+      pick("feat", "Features (abundances)", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      pick("class", "Class", "cat", required = TRUE, default = c("Group", "group")),
+      pick("subclass", "Subclass (optional)", "cat"),
+      chk("rel", "Convert to relative abundance first (per million)", TRUE),
+      num("alpha", "Kruskal-Wallis significance level", 0.05, 0.001, 0.2, 0.01),
+      num("walpha", "Wilcoxon significance level", 0.05, 0.001, 0.2, 0.01),
+      num("lda", "LDA score threshold (log10)", 2, 0, 6, 0.1)),
+    build = function(v, ctx) {
+      x <- feat_x(v, ctx)
+      steps <- if (isTRUE(v$rel)) list(rel = bquote(.(x) / rowSums(.(x)) * 1e6)) else list()
+      c(steps, list(res = mk("run_lefse", if (isTRUE(v$rel)) quote(rel) else x, metadata = quote(data),
+                             class = v$class, subclass = v$subclass, alpha = v$alpha, wilcox_alpha = v$walpha,
+                             lda_threshold = v$lda)))
+    },
+    show = function(R, v) list(tables = tables(`Discriminative features` = as_df(R$res$summary_table),
+                                               `LDA scores (all features)` = as_df(R$res$lda)))),
+
+  spec("relabund", "Omics & multivariate", "Relative abundance plot",
+    "Stacked bars of the most abundant features per sample or per group, the rest pooled as 'Others'.",
+    "plot_relabund", "microbiome", icon = "chart-simple",
+    data_note = "One row per sample: abundance columns, a sample ID column and a group column.",
+    inputs = list(
+      pick("feat", "Features (abundances)", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      pick("xvar", "One bar per", "any", required = TRUE, default = c("SampleID", "Sample", "Group"),
+           tip = "A sample ID column (one bar per sample) or a group column with 'Average by group'."),
+      chk("agg", "Average by group (one bar per group)"),
+      num("limit", "Show the top features", 10, 1, 50, 1),
+      sel("sort", "Order features", c("Default" = "none", "Most abundant first" = "high", "Least abundant first" = "low")),
+      pick("bracket", "Group brackets under the bars", "cat", when = list(agg = FALSE), default = c("Group")),
+      chk("panel", "Add a group-average panel", when = list(agg = FALSE), adv = TRUE),
+      sel("theme", "Theme", THEMES, adv = TRUE)),
+    build = function(v, ctx) {
+      br <- if (!is.null(v$bracket)) {
+        lv <- unique(as.character(stats::na.omit(ctx$data[[v$bracket]])))
+        call("~", as.name(v$bracket), as.call(c(as.name("c"), as.list(lv))))
+      }
+      list(plt = mk("plot_relabund", feat_x(v, ctx), metadata = quote(data), limit = as.integer(v$limit),
+                    sort = none_null(v$sort), show_x_as = v$xvar, group_aggregate = v$agg,
+                    group_brackets = br, group_panel = if (!is.null(br)) v$panel, theme = v$theme))
+    },
+    show = function(R, v) {
+      p <- R$plt
+      attr(p, "size") <- c(9, 5.5)
+      list(plots = list(`Relative abundance` = p))
+    }),
+
+  # ---- Measurement & validity --------------------------------------------------------------
+  spec("cvi", "Measurement & validity", "Content validity index (CVI)",
+    "Item-level CVI, modified kappa and Aiken's V with confidence intervals, scale-level S-CVI/Ave and S-CVI/UA, and Gwet's AC1/AC2 agreement.",
+    "run_contentvalidity", "cvi", needs = c("contentValidity", "irrCAC"), icon = "clipboard-check",
+    data_note = "Rows are experts, columns are items; each cell is a relevance rating (typically 1 to 4).",
+    inputs = list(
+      pick("feat", "Items", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      num("threshold", "Relevant if rating ≥", 3, 1, 10, 1),
+      num("low", "Lowest possible rating", 1, 0, 10, 1),
+      num("high", "Highest possible rating", 4, 1, 10, 1),
+      chk("narm", "Ignore missing ratings"),
+      num("conf", "Confidence level (Aiken's V)", 0.95, 0.8, 0.99, 0.01, adv = TRUE),
+      chk("agree", "Agreement (Gwet's AC1/AC2)", TRUE, adv = TRUE)),
+    build = function(v, ctx) list(res = mk("run_contentvalidity", feat_x(v, ctx), threshold = as.integer(v$threshold),
+                                           low = as.integer(v$low), high = as.integer(v$high), na.rm = v$narm,
+                                           conf_level = v$conf, agreement = v$agree)),
+    show = function(R, v) list(tables = tables(Items = as_df(R$res$items), Scale = as_df(R$res$scale),
+                                               Agreement = as_df(R$res$agreement)))),
+
+  spec("cvr", "Measurement & validity", "Content validity ratio (CVR)",
+    "Lawshe's content validity ratio per item with the critical value for the panel size.",
+    "run_contentvaliditycvr", "cvr", needs = "contentValidity", icon = "list-check",
+    data_note = "Rows are experts, columns are items; each cell is the judgement (e.g. 1 = essential).",
+    inputs = list(
+      pick("feat", "Items", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      txt("essential", "Value(s) meaning 'essential'", "1", tip = "Separate several values with commas."),
+      num("alpha", "Significance level", 0.05, 0.01, 0.1, 0.01),
+      chk("narm", "Ignore missing ratings")),
+    build = function(v, ctx) {
+      ess <- num_list(v$essential)
+      need(length(ess), "Enter the value that means 'essential'.")
+      list(res = mk("run_contentvaliditycvr", feat_x(v, ctx), essential = ess, alpha = v$alpha, na.rm = v$narm))
+    },
+    show = function(R, v) list(tables = tables(CVR = as_df(R$res, rn = "Item")))),
+
+  spec("anthro", "Measurement & validity", "Child growth z-scores (WHO)",
+    "WHO z-scores (weight-for-age, length/height-for-age, weight-for-length/height, BMI-for-age, head and arm circumference-for-age) with nutritional status.",
+    c("run_anthroindex", "plot_bar"), "anthro", needs = c("anthro", "anthroplus"), icon = "child",
+    data_note = "One row per child: sex, age, weight and length/height (optionally head and arm circumference, oedema).",
+    inputs = list(
+      pick("sex", "Sex", "cat", required = TRUE, default = c("Sex", "sex", "Gender")),
+      txt("male", "Code for male (if not detected)", adv = TRUE),
+      txt("female", "Code for female (if not detected)", adv = TRUE),
+      pick("age", "Age", "num", required = TRUE, default = c("AgeMonths", "Age", "age")),
+      sel("age_unit", "Age unit", c("Months" = "month", "Days" = "day", "Weeks" = "week", "Years" = "year")),
+      pick("weight", "Weight", "num", default = c("Weight", "weight")),
+      sel("wu", "Weight unit", c("kg" = "kg", "g" = "g", "lb" = "lb", "oz" = "oz")),
+      pick("height", "Length / height", "num", default = c("Height", "height", "Length")),
+      sel("hu", "Length / height unit", c("cm" = "cm", "m" = "m", "in" = "in", "ft" = "ft")),
+      sel("measured", "Measured as", c("Automatic (by age)" = "none", "Recumbent length" = "L", "Standing height" = "H"), adv = TRUE),
+      pick("hc", "Head circumference (cm)", "num", default = c("HeadCirc")),
+      pick("muac", "Mid-upper arm circumference (cm)", "num", default = c("MUAC")),
+      pick("oedema", "Oedema (y / n)", "cat", default = c("Oedema")),
+      sel("ret", "Indices", c("Weight-for-age" = "wfa", "Length/height-for-age" = "hfa", "Weight-for-length/height" = "wfh",
+                              "BMI-for-age" = "bmifa", "Head circumference-for-age" = "hcfa", "Arm circumference-for-age" = "acfa"),
+          selected = c("wfa", "hfa", "wfh", "bmifa"), multiple = TRUE),
+      chk("merge", "Merge severity categories (e.g. severely + moderately stunted)", adv = TRUE),
+      chk("plots", "Bar chart of nutritional status per index", TRUE)),
+    build = function(v, ctx) {
+      ret <- v$ret %||% "wfa"
+      ret <- ret[!(ret == "hcfa" & is.null(v$hc)) & !(ret == "acfa" & is.null(v$muac))]
+      need(length(ret), "Choose at least one index (head and arm circumference need their columns).")
+      steps <- list(res = mk("run_anthroindex", quote(data), sex_col = v$sex, male_code = v$male, female_code = v$female,
+                             age_col = v$age, age_unit = v$age_unit, weight_col = v$weight, weight_unit = v$wu,
+                             height_col = v$height, height_unit = v$hu, height_measured = none_null(v$measured),
+                             headcircumference_col = v$hc, armcircumference_col = v$muac, oedema_col = v$oedema,
+                             merge_categories = v$merge, return = ret))
+      if (isTRUE(v$plots)) for (r in ret)
+        steps[[paste0("bar_", r)]] <- mk("plot_bar", if (length(ret) > 1) call("[[", quote(res), r) else quote(res),
+                                         x_axis = "Nutritional Status", show_y_as = "p", show_values = TRUE,
+                                         title = ANTHRO[[r]])
+      steps
+    },
+    show = function(R, v) {
+      res <- if (is.data.frame(R$res)) stats::setNames(list(R$res), v$ret[1]) else R$res
+      st <- rbind_fill(lapply(names(res), function(nm) {
+        s <- res[[nm]][["Nutritional Status"]]
+        if (is.null(s)) return(NULL)
+        tb <- table(s, useNA = "ifany")
+        data.frame(Index = nm, Status = names(tb), n = as.integer(tb), `%` = round(100 * as.integer(tb) / sum(tb), 1), check.names = FALSE)
+      }))
+      list(tables = c(tables(`Nutritional status` = st), lapply(res, as_df)),
+           plots = plots_of(R[grepl("^bar_", names(R))]))
+    })
+)
+names(SPECS) <- vapply(SPECS, `[[`, "", "id")
+
+SPEC_GROUPS <- unique(vapply(SPECS, `[[`, "", "group"))
+
+# ---- DIMS preprocessing (the DIMS page uses the same input machinery) ---------------------
+DI_SPEC <- spec("dims", "DIMS preprocessing", "DIMS preprocessing",
+  "Missing-value filtering, drift and batch correction, imputation, normalization, transformation, QC-RSD and variance filtering, and scaling, in one call to dimsprepr::run_DIpreprocess().",
+  "dimsprepr::run_DIpreprocess", "omics", needs = "dimsprepr", icon = "flask",
+  data_note = "One row per injection: sample information (sample ID, group with QC labels, batch, injection order, subject ID) and one numeric column per feature with raw intensities.",
+  inputs = list(
+    pick("sample", "Sample ID", "any", required = TRUE, default = c("Sample", "SampleID", "sample", "Sample_ID")),
+    pick("group", "Group", "cat", required = TRUE, default = c("Group", "group", "Class", "SampleType")),
+    lvls("qc", "QC labels", of = "group", default = c("QC", "SQC", "EQC"),
+         tip = "Labels of the pooled quality-control injections in the group column."),
+    pick("batch", "Batch", "any", default = c("Batch", "batch")),
+    pick("inj", "Injection order", "num", default = c("InjectionSequence", "InjectionOrder", "Injection", "RunOrder", "Order")),
+    pick("subject", "Subject ID", "any", default = c("SubjectID", "Subject", "subject"),
+         tip = "Technical replicates of the same subject share it; QC rows can be empty."),
+    pick("other", "Other sample information", "any", multiple = TRUE, placeholder = "None",
+         tip = "Columns that are neither features nor one of the above (e.g. age, sex). They are left out of the feature table and are not kept in the result."),
+    lvls("blank", "Blank labels (optional)", of = "group", default = c("Blank", "blank", "BLANK"), adv = TRUE,
+         tip = "Procedural blanks: contaminant features are removed, then the blanks are dropped."),
+    num("miss", "Maximum proportion of missing values per feature", 0.2, 0, 1, 0.05),
+    chk("miss_grp", "Judge missingness within each group (80% rule)", TRUE, adv = TRUE),
+    num("miss_iqr", "Remove failed injections: IQR multiplier (empty = off)", 3, 0, 10, 0.5, adv = TRUE,
+        tip = "Samples with far more missing values than the rest of their group are removed."),
+    sel("drift", "Drift and batch correction", c("QC-RSC (QC-based smoothing spline)" = "QCRSC", "tGAM" = "tGAM", "rGAM" = "rGAM",
+                                                 "rLOESS" = "rLOESS", "ComBat (batch only)" = "ComBat", "None" = "none")),
+    sel("impute", "Imputation of missing values", c("1/5 of the feature minimum" = "0.2", "Half of the feature minimum" = "0.5",
+                                                     "Quantile regression (QRILC)" = "quantileregression", "None" = "none")),
+    sel("norm", "Normalization (choose several to compare)", c("Median" = "median", "Sum (total signal)" = "sum",
+                                                               "PQN, all samples" = "pqn_global", "PQN, pooled QC" = "pqn_group", "None" = "none"),
+        selected = "median", multiple = TRUE),
+    sel("trans", "Transformation (choose several to compare)", c("log10" = "log10", "log2" = "log2", "Natural log" = "ln",
+                                                                 "Square root" = "sqrt", "Cube root" = "cbrt", "None" = "none"),
+        selected = "log10", multiple = TRUE),
+    num("rsd", "Remove features with QC RSD at or above", 0.3, 0, 1, 0.05),
+    num("varp", "Remove the lowest-variance features (percentile)", 10, 0, 100, 5),
+    sel("scale_np", "Scaling for PCA, tests and clustering", c("Auto (unit variance)" = "auto", "Pareto" = "pareto",
+                                                               "Mean-centre" = "mean", "VAST" = "vast", "None" = "none"),
+        selected = "auto", multiple = TRUE, adv = TRUE),
+    sel("scale_p", "Scaling for PLS-DA / OPLS-DA", c("Pareto" = "pareto", "Auto (unit variance)" = "auto",
+                                                     "Mean-centre" = "mean", "None" = "none"),
+        selected = "pareto", multiple = TRUE, adv = TRUE),
+    chk("merge", "Average technical replicates (same subject ID)", adv = TRUE)),
+  build = function(v, ctx) {
+    d <- ctx$data
+    meta <- unique(c(v$sample, v$group, v$batch, v$inj, v$subject, v$other))
+    feats <- setdiff(names(d), meta)
+    bad <- feats[!vapply(d[feats], is.numeric, TRUE)]
+    need(!length(bad), paste0("These columns are not numeric: ", paste(utils::head(bad, 5), collapse = ", "),
+                              if (length(bad) > 5) ", ...", ". Add sample information to 'Other sample information', ",
+                              "or check the numbers on the Data page (decimal mark)."))
+    need(length(feats) >= 2, "No feature columns are left: every column is sample information.")
+    need(identical(v$drift, "none") || length(v$batch), "Drift and batch correction need the batch column (or choose None).")
+    need(!v$drift %in% c("QCRSC", "tGAM", "rGAM", "rLOESS") || (length(v$inj) && length(v$qc)),
+         "QC-based drift correction needs the injection order column and the QC labels.")
+    need(length(v$norm) && length(v$trans), "Choose a normalization and a transformation (or None).")
+    imp <- if (v$impute %in% c("0.2", "0.5")) as.numeric(v$impute) else v$impute
+    res <- mk("dimsprepr::run_DIpreprocess", x = quote(data[, setdiff(names(data), meta_cols), drop = FALSE]),
+              metadata = quote(data[, meta_cols, drop = FALSE]), sample_id_col = v$sample, group_col = v$group,
+              qc_types = v$qc, batch_col = v$batch, injection_col = v$inj, subject_id_col = v$subject,
+              blank_types = v$blank, missing_threshold = v$miss, missing_by_group = v$miss_grp,
+              missing_sample_iqr = v$miss_iqr, drift_method = v$drift, impute_method = imp,
+              normalize_method = v$norm, transform_method = v$trans, rsd_threshold = v$rsd,
+              variance_percentile = v$varp, scale_nonpls = v$scale_np, scale_pls = v$scale_p,
+              merge_replicates = v$merge)
+    if (is.null(v$miss_iqr)) res["missing_sample_iqr"] <- list(NULL)  # empty: check off
+    list(meta_cols = as.call(c(list(as.name("c")), as.list(meta))), res = res)
+  },
+  show = function(R, v) list())
