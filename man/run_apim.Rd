@@ -227,7 +227,7 @@ model is parameterized. It is not computed for the intercepts (\code{NA}),
 whose tests are rarely of interest and which cannot be dropped from a
 model with an offset. With fewer than 50 dyads the Wald test can be too
 liberal, so \code{test = "auto"} then uses the score test (Loeys and
-Molenberghs, 2013). Confidence intervals are 95\\% Wald intervals with robust
+Molenberghs, 2013). Confidence intervals are 95\% Wald intervals with robust
 standard errors. \code{Significance} uses the adjusted p-value when there
 are several outcomes, and otherwise the p-value of the chosen test:
 \code{***} \eqn{p < .001}, \code{**} \eqn{p < .01}, \code{*}

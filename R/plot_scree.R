@@ -281,7 +281,10 @@ plot_scree <- function(
       ggplot2::geom_point(color = line_color, size = 2)
   }
 
-  # Primary value labels
+  # Primary value labels. With the cumulative labels too, they go below their
+  # points and the cumulative ones above: at PC1 both values are equal, and
+  # two separate repel layers do not push each other apart.
+  both_labels <- show_values && has_cum
   if (show_values) {
     fmt      <- if (what == "variance") "%.1f" else "%.2f"
     lbl_data <- data.frame(
@@ -289,7 +292,8 @@ plot_scree <- function(
       Value  = scree_data$Value,
       Label  = sprintf(fmt, scree_data$Value)
     )
-    nudge_y_val <- max(scree_data$Value, na.rm = TRUE) * 0.05
+    y_span <- max(c(scree_data$Value, if (has_cum) scree_data$CumValue), na.rm = TRUE)
+    nudge_y_val <- if (both_labels) -y_span * 0.05 else max(scree_data$Value, na.rm = TRUE) * 0.05
 
     if (use_ggrepel) {
       p <- p + ggrepel::geom_text_repel(
@@ -311,7 +315,7 @@ plot_scree <- function(
       p <- p + ggplot2::geom_text(
         data               = lbl_data,
         ggplot2::aes(label = Label),
-        vjust              = -0.5,
+        vjust              = if (both_labels) 1.5 else -0.5,
         size               = .pt_to_mm(sizes$label),
         color              = "black",
         family             = font_family
@@ -325,7 +329,7 @@ plot_scree <- function(
       PC_num   = scree_data$PC_num,
       CumValue = scree_data$CumValue
     )
-    nudge_cum <- max(cum_data$CumValue, na.rm = TRUE) * 0.02
+    nudge_cum <- max(cum_data$CumValue, na.rm = TRUE) * if (both_labels) 0.05 else 0.02
 
     p <- p +
       ggplot2::geom_line(

@@ -22,18 +22,34 @@
 #'     Columns are \code{Variable}, \code{Test}, \code{Proportion} (estimated
 #'     proportion for binomial tests), \code{95\% CI lower}, \code{95\% CI upper}
 #'     (binomial tests), \code{Statistic} (e.g. chi-squared value),
-#'     \code{p-value}, \code{Note} and \code{Interpretation}, preceded by
+#'     \code{p-value}, \code{ES measure}, \code{ES}, \code{Magnitude},
+#'     \code{Note} and \code{Interpretation}, preceded by
 #'     \code{Subgroup} and \code{Level} when \code{subgroup} is used.
 #'     For tests where a specific metric is not applicable, its column will contain \code{NA}.
-#'   \item \code{raw_results}: A named list containing the full test objects 
+#'   \item \code{raw_results}: A named list containing the full test objects
 #'     returned by the underlying R functions.
 #' }
-#' 
-#' 
+#'
+#' @details
+#' \strong{Effect sizes.} The binomial test reports Cohen's h, the distance
+#' between the observed proportion \eqn{p} and the null proportion
+#' \eqn{p_0} (\code{p} in \code{...}, default 0.5) on the arcsine scale,
+#' \eqn{h = 2\arcsin\sqrt{p} - 2\arcsin\sqrt{p_0}}. The goodness-of-fit test
+#' reports Cohen's w, \eqn{w = \sqrt{\chi^2 / n}}. \code{Magnitude} uses the
+#' benchmarks of Cohen (1988), as in the \pkg{sampsizer} package: h 0.2
+#' small, 0.5 medium, 0.8 large; w 0.1, 0.3, 0.5. A value within 1% of a
+#' benchmark takes its name, a value between two is labelled with both (e.g.
+#' \code{"small-to-medium"}), and a value below the first is
+#' \code{"below small"}.
+#'
+#'
 #' @author John Lennon L. Calorio
 #' 
 #' @export
 #' @references
+#' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
+#'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+#'
 #' Pearson K (1900). On the criterion that a given system of deviations from
 #'   the probable in the case of a correlated system of variables is such that
 #'   it can be reasonably supposed to have arisen from random sampling.
@@ -143,6 +159,9 @@ run_single_assoc <- function(x,
           upper_95_ci = NA_real_,
           test_statistic = NA_real_,
           p_value = NA_real_,
+          es_metric = NA_character_,
+          es = NA_real_,
+          magnitude = NA_character_,
           note = "Insufficient levels (<2)",
           interpretation = "Not applicable (insufficient levels)",
           stringsAsFactors = FALSE
@@ -157,9 +176,11 @@ run_single_assoc <- function(x,
         lower_95_ci <- test_res$conf.int[1]
         upper_95_ci <- test_res$conf.int[2]
 
-        interpretation_text <- ifelse(test_res$p.value < 0.05, 
-                                      "Significantly different", 
+        interpretation_text <- ifelse(test_res$p.value < 0.05,
+                                      "Significantly different",
                                       "Not significantly different")
+        # Cohen's h: arcsine distance between the observed and null proportions
+        h <- 2 * asin(sqrt(test_res$estimate[[1]])) - 2 * asin(sqrt(test_res$null.value[[1]]))
 
         table_rows[[res_key]] <- data.frame(
           subgroup = strat_name,
@@ -171,6 +192,9 @@ run_single_assoc <- function(x,
           upper_95_ci = upper_95_ci,
           test_statistic = NA_real_,
           p_value = test_res$p.value,
+          es_metric = "Cohen's h",
+          es = h,
+          magnitude = .es_label(h, "h"),
           note = paste0("Prop: ", names(test_res$estimate)[1]),
           interpretation = interpretation_text,
           stringsAsFactors = FALSE
@@ -179,9 +203,10 @@ run_single_assoc <- function(x,
         test_res <- chisq.test(counts, ...)
         res_list[[res_key]] <- test_res
 
-        interpretation_text <- ifelse(test_res$p.value < 0.05, 
-                                      "Significantly different distribution", 
+        interpretation_text <- ifelse(test_res$p.value < 0.05,
+                                      "Significantly different distribution",
                                       "Not significantly different distribution")
+        w <- sqrt(unname(test_res$statistic) / sum(counts))   # Cohen's w
 
         table_rows[[res_key]] <- data.frame(
           subgroup = strat_name,
@@ -193,6 +218,9 @@ run_single_assoc <- function(x,
           upper_95_ci = NA_real_,
           test_statistic = unname(test_res$statistic),
           p_value = test_res$p.value,
+          es_metric = "Cohen's w",
+          es = w,
+          magnitude = .es_label(w, "w"),
           note = "Goodness of fit",
           interpretation = interpretation_text,
           stringsAsFactors = FALSE
@@ -205,7 +233,7 @@ run_single_assoc <- function(x,
   rownames(summary_table) <- NULL
   names(summary_table) <- c("Subgroup", "Level", "Variable", "Test", "Proportion",
                             "95% CI lower", "95% CI upper", "Statistic", "p-value",
-                            "Note", "Interpretation")
+                            "ES measure", "ES", "Magnitude", "Note", "Interpretation")
   if (is.null(subgroup)) summary_table[c("Subgroup", "Level")] <- NULL
 
   return(list(summary_table = summary_table, raw_results = res_list))

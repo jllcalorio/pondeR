@@ -138,7 +138,7 @@
 #'   equally), with the same features, colours and group order as the
 #'   per-sample panel and a single shared legend. Default \code{FALSE}.
 #' @param group_panel_width Numeric. Width of the group panel relative to the
-#'   per-sample panel (e.g. \code{0.3} = 30\%). Default \code{0.3}.
+#'   per-sample panel (e.g. \code{0.3} = 30%). Default \code{0.3}.
 #' @param group_panel_title Character or \code{NULL}. Title of the group
 #'   panel. Default \code{NULL} uses \code{"Average by <group column>"}.
 #' @param ... Additional arguments passed to \code{ggplot2::geom_bar()}.
@@ -158,7 +158,7 @@
 #'
 #' \strong{Normalisation flow.} When \code{ignore_normalization = FALSE} and
 #' \code{normalize_to_relabund = TRUE}, each sample is divided by its total
-#' (row-relative abundance) before any aggregation or ranking. Row-wise proportions are then computed so each bar sums to 100\%.
+#' (row-relative abundance) before any aggregation or ranking. Row-wise proportions are then computed so each bar sums to 100%.
 #' When \code{ignore_normalization = TRUE}, the data are plotted as supplied
 #' and the y-axis label should be interpreted accordingly.
 #'

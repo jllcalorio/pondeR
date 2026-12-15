@@ -25,14 +25,15 @@ to include only "Up" or "Down" regulated features.}
 \item{sort_es}{Row order by effect size: \code{"desc"} (default) puts the
 largest effects first, \code{"asc"} the smallest first, and \code{"none"}
 keeps the original order. Features are ordered by effect size magnitude
-(very large, large, medium, small, very small) and then by the absolute
+(huge, very large, large, medium, small, very small, with in-between
+labels such as "small-to-medium" in between) and then by the absolute
 effect size estimate. Ignored when no \code{\link{run_diff}} effect sizes are
 available. Note that estimates from different effect size metrics (e.g.
 Cohen's d vs. rank-biserial correlation) are not strictly comparable.}
 }
 \value{
 A \code{data.frame} containing merged data from both objects:
-fold change columns, effect size (95\\% CI) and magnitude, and a single
+fold change columns, effect size (95\% CI) and magnitude, and a single
 p-value column (\code{Adjusted p-value} when present, otherwise
 \code{p-value}). Column names are ready for reports.
 When the \code{\link{run_diff}} summary table is simplified, the p-value column

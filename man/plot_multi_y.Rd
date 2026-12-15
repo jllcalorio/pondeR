@@ -184,7 +184,7 @@ typography controls.
 ggplot2 implements secondary axes as linear rescalings of the primary axis
 (\code{\link[ggplot2]{sec_axis}}). \code{\link{plot_multi_y}} computes the linear
 transform mapping the secondary variables' observed range into the primary
-range with a 5\\% margin on each side, then back-transforms the tick labels.
+range with a 5\% margin on each side, then back-transforms the tick labels.
 
 \strong{NA handling.}
 Rows where \code{x_axis} is \code{NA} are always dropped before plotting.

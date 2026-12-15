@@ -35,10 +35,22 @@
 #'
 #' \strong{Measures of Association (Effect Sizes):}
 #' \itemize{
-#'   \item \strong{Phi} and \strong{Odds Ratio} for 2x2 independent tables.
+#'   \item \strong{Phi}, \strong{Cohen's h} and the \strong{odds ratio} for
+#'     2x2 independent tables. Cohen's h compares the proportion of the first
+#'     level of \code{var1} between the two levels of \code{var2}, so
+#'     \code{var2} is treated as the grouping variable.
 #'   \item \strong{Cramer's V} for RxC independent tables (larger than 2x2).
-#'   \item \strong{Odds Ratio (paired)} for 2x2 paired (McNemar's) tables.
+#'   \item \strong{Odds ratio (paired)} for 2x2 paired (McNemar's) tables.
 #' }
+#'
+#' \strong{Magnitude} uses the benchmarks of the \pkg{sampsizer} package:
+#' phi and Cramer's V through Cohen's w (\eqn{w = \phi}, and
+#' \eqn{w = V\sqrt{k - 1}} with \eqn{k} the smaller table dimension): 0.1
+#' small, 0.3 medium, 0.5 large; Cohen's h: 0.2, 0.5, 0.8 (Cohen, 1988); odds
+#' ratios: 1.68, 3.47, 6.71, with values below 1 inverted (Chen, Cohen and
+#' Chen, 2010). A value within 1% of a benchmark takes its name, a value
+#' between two is labelled with both (e.g. \code{"small-to-medium"}), and a
+#' value below the first is \code{"below small"}.
 #'
 #' @param x A data frame containing the variables for analysis.
 #' @param var1 A character vector of one or more column names in \code{x}
@@ -73,7 +85,7 @@
 #' @param test_alpha Significance level for the final statistical test. Default
 #'   is 0.05.
 #' @param calculate_association Logical. Whether to calculate measures of
-#'   association (Cramer's V, Phi, Odds Ratio). Requires \code{effectsize}.
+#'   association (Cramer's V, Phi, Cohen's h, odds ratio). Requires \code{effectsize}.
 #'   Default is \code{TRUE}.
 #' @param perform_posthoc Logical. Whether to perform post-hoc pairwise Fisher's
 #'   tests for significant tables with one binary dimension. Requires
@@ -94,8 +106,10 @@
 #'   \item{stdres}{Standardized residuals as a data frame (\code{NULL} for
 #'     Fisher's/McNemar's). Values beyond \\u00b1 1.96 or \\u00b1 2.58 indicate cells
 #'     contributing to significance.}
-#'   \item{association}{Data frame of association metrics (metric, estimate,
-#'     CI, magnitude, interpretation), or \code{NULL}.}
+#'   \item{association}{Data frame with one row per measure of association:
+#'     \code{Metric}, \code{Estimate}, \code{95\% CI lower},
+#'     \code{95\% CI upper}, \code{Magnitude} and \code{Interpretation}; or
+#'     \code{NULL}.}
 #'   \item{posthoc_result}{Data frame of post-hoc pairwise comparisons, or
 #'     \code{NULL}.}
 #'   \item{assumptions}{Data frame summarising assumption check results.}
@@ -131,6 +145,14 @@
 #'
 #' Cramer H (1946). \emph{Mathematical Methods of Statistics}. Princeton
 #'   University Press.
+#'
+#' Chen H, Cohen P, Chen S (2010). How big is a big odds ratio? Interpreting
+#'   the magnitudes of odds ratios in epidemiological studies.
+#'   \emph{Communications in Statistics - Simulation and Computation}, 39(4),
+#'   860-864. \doi{10.1080/03610911003650383}
+#'
+#' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
+#'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
 #'
 #' Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 #'   effect size indices and standardized parameters. \emph{Journal of Open
@@ -444,6 +466,17 @@ run_assoc <- function(x,
       if (verbose) message(msg)
     } else {
       association_result <- tryCatch({
+        # One row per measure; `type` picks the benchmarks (see .es_bench),
+        # applied to `bench` (the estimate unless given)
+        es_row <- function(metric, est, lo, hi, type, note = "", bench = est) {
+          mag <- .es_label(bench, type)
+          data.frame(
+            metric = metric, estimate = est, ci_low = lo, ci_high = hi, magnitude = mag,
+            interpretation = sprintf("%s = %.3f (95%% CI: %.3f, %.3f), magnitude %s (%s%s)",
+                                     metric, est, lo, hi, mag, note, .es_source(mag, type)),
+            stringsAsFactors = FALSE
+          )
+        }
         if (paired) {
           # Odds ratio from discordant cells (McNemar)
           b      <- tbl[1L, 2L]
@@ -451,51 +484,31 @@ run_assoc <- function(x,
           or_est <- b / cc
           log_or <- log(or_est)
           se_log <- sqrt(1 / b + 1 / cc)
-          ci_lo  <- exp(log_or - 1.96 * se_log)
-          ci_hi  <- exp(log_or + 1.96 * se_log)
-          mag    <- if (or_est > 1) "positive change" else
+          dirn   <- if (or_est > 1) "positive change" else
                     if (or_est < 1) "negative change" else "no change"
-          list(
-            metric         = "Odds Ratio (paired)",
-            estimate       = or_est,
-            ci_low         = ci_lo,
-            ci_high        = ci_hi,
-            magnitude      = mag,
-            interpretation = sprintf(
-              "Odds Ratio: %.3f (%s) (95%% CI: %.3f, %.3f)", or_est, mag, ci_lo, ci_hi
-            )
-          )
+          es_row("Odds ratio (paired)", or_est, exp(log_or - 1.96 * se_log),
+                 exp(log_or + 1.96 * se_log), "or", paste0(dirn, "; "))
         } else if (n_rows == 2L && n_cols == 2L) {
+          # effectsize tables hold the estimate in their first column, whose
+          # name depends on options such as `adjust` (e.g. "phi_adjusted")
           phi_val <- effectsize::phi(tbl, ci = 0.95)
+          h_val   <- effectsize::cohens_h(tbl, ci = 0.95)
           or_val  <- effectsize::oddsratio(tbl, ci = 0.95)
-          mag     <- as.character(effectsize::interpret_phi(abs(phi_val$phi)))
-          list(
-            metric         = "Phi / Odds Ratio",
-            estimate       = phi_val$phi,
-            ci_low         = phi_val$CI_low,
-            ci_high        = phi_val$CI_high,
-            magnitude      = mag,
-            interpretation = sprintf(
-              "Phi: %.3f (%s), OR: %.3f (95%% CI: %.3f, %.3f)",
-              phi_val$phi, mag,
-              or_val$Odds_Ratio, or_val$CI_low, or_val$CI_high
-            )
+          rbind(
+            es_row("Phi", phi_val[[1L]], phi_val$CI_low, phi_val$CI_high, "w",
+                   "as Cohen's w; "),
+            # proportions of the first row level, compared between the columns
+            es_row("Cohen's h", h_val[[1L]], h_val$CI_low, h_val$CI_high, "h",
+                   sprintf("proportion of %s = %s in %s = %s vs %s; ", var1, rownames(tbl)[1L],
+                           var2, colnames(tbl)[1L], colnames(tbl)[2L])),
+            es_row("Odds ratio", or_val[[1L]], or_val$CI_low, or_val$CI_high, "or")
           )
         } else {
+          # Cohen's w = V * sqrt(min(rows, columns) - 1)
           v_val <- effectsize::cramers_v(tbl, ci = 0.95)
-          v_est <- v_val$Cramers_V
-          mag   <- tryCatch(
-            as.character(effectsize::interpret_cramers_v(v_est, nrow = n_rows, ncol = n_cols)),
-            error = function(e) "unknown"
-          )
-          list(
-            metric         = "Cramer's V",
-            estimate       = v_est,
-            ci_low         = v_val$CI_low,
-            ci_high        = v_val$CI_high,
-            magnitude      = mag,
-            interpretation = sprintf("Cramer's V: %.3f (%s)", v_est, mag)
-          )
+          w_est <- v_val[[1L]] * sqrt(min(n_rows, n_cols) - 1)
+          es_row("Cramer's V", v_val[[1L]], v_val$CI_low, v_val$CI_high, "w",
+                 sprintf("Cohen's w = %.3f; ", w_est), bench = w_est)
         }
       }, error = function(e) {
         msg           <- paste("Could not calculate association:", e$message)
@@ -558,7 +571,7 @@ run_assoc <- function(x,
     if (test_result$p.value < test_alpha) {
       message(sprintf("Interpretation: Significant association detected (p < %.2f) ***", test_alpha))
       if (!is.null(association_result))
-        message(association_result$interpretation)
+        message(paste(association_result$interpretation, collapse = "\n"))
     } else {
       message(sprintf("Interpretation: No significant association detected (p >= %.2f)", test_alpha))
     }
@@ -732,13 +745,10 @@ summary.run_assoc <- function(object, ...) {
 
   if (!is.null(object$association)) {
     cat("\n--- Measures of Association ---\n")
-    cat(sprintf("Metric:    %s\n", object$association$Metric))
-    cat(sprintf("Estimate:  %.3f", object$association$Estimate))
-    if (!is.na(object$association[["95% CI lower"]]))
-      cat(sprintf(" [95%% CI: %.3f, %.3f]",
-                  object$association[["95% CI lower"]], object$association[["95% CI upper"]]))
-    cat("\n")
-    cat(sprintf("Magnitude: %s\n", object$association$Magnitude))
+    a <- object$association
+    num <- vapply(a, is.numeric, logical(1))
+    a[num] <- lapply(a[num], round, digits = 3)
+    print(a[names(a) != "Interpretation"], row.names = FALSE)
   }
 
   if (!is.null(object$posthoc_result)) {
@@ -751,10 +761,7 @@ summary.run_assoc <- function(object, ...) {
   if (object$test_result$p.value < object$test_alpha) {
     cat(sprintf("Result: SIGNIFICANT association detected (p < %.2f).\n", object$test_alpha))
     if (!is.null(object$association))
-      cat(sprintf("Strength: %s (%s = %.3f).\n",
-                  tolower(object$association$Magnitude),
-                  object$association$Metric,
-                  object$association$Estimate))
+      cat(sprintf("Strength: %s.\n", object$association$Interpretation))
   } else {
     cat(sprintf("Result: NO significant association detected (p >= %.2f).\n", object$test_alpha))
   }

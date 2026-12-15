@@ -70,9 +70,11 @@ object, this is automatically set from \code{x$parameters$qc_types} (the
 argument value is ignored). Pass \code{NULL} to skip filtering.
 Default: \code{c("QC", "EQC", "SQC")}.}
 
-\item{train_percent}{A numeric scalar in \code{(0, 1)} specifying the
+\item{train_percent}{A numeric scalar in \code{(0, 1]} specifying the
 proportion of samples used for model training. The remaining
-\code{1 - train_percent} is held out for evaluation. Default: \code{0.8}.}
+\code{1 - train_percent} is held out for evaluation. \code{1} holds out
+nothing and evaluates the model by cross-validation (see Details).
+Default: \code{0.8}.}
 
 \item{alpha}{A numeric scalar or vector with values in \code{[0, 1]}:
 \describe{
@@ -125,16 +127,26 @@ assignment. Default \code{NULL} leaves the random number generator alone.}
 A named list of class \code{"run_regreg"} with the following elements:
 \describe{
 \item{\code{modelsummary}}{A \code{data.frame} summarising performance
-metrics (and a rank column) for every alpha tested.}
+metrics, the cross-validated error and its rank (\code{CV rank}, which
+decides the best alpha) for every alpha tested.}
 \item{\code{sampledistribution}}{A \code{data.frame} showing the number of
 training and testing samples per group (classification) or overall
 (regression), with a \code{Total} row appended.}
 \item{\code{BestModel}}{A named list for the best-performing alpha:
 \describe{
-\item{\code{Model}}{The fitted \code{cv.glmnet} object.}
-\item{\code{Performance}}{A one-row \code{data.frame} of metrics
-(Accuracy + Kappa for classification; MSE, RMSE, MAE, R2 for
-regression).}
+\item{\code{Model}}{The fitted \code{cv.glmnet} object (fitted with
+\code{keep = TRUE}, so \code{fit.preval} holds the out-of-fold
+predictions).}
+\item{\code{Performance}}{A one-row \code{data.frame} of metrics on
+the test set, or on the out-of-fold predictions when
+\code{train_percent = 1} (Accuracy + Kappa, and AUC for two classes,
+for classification; MSE, RMSE, MAE, R2 for regression).}
+\item{\code{CVPerformance}}{The same metrics computed from the
+out-of-fold predictions of the training samples.}
+\item{\code{CVError}}{Cross-validated error (in units of
+\code{type_measure}) at the selected lambda; used to choose alpha.}
+\item{\code{Validation}}{\code{"hold-out"} or \code{"cross-validation"}:
+where \code{Performance} comes from.}
 \item{\code{Coefficients}}{A \code{data.frame} of non-zero coefficients
 (intercept included if non-zero). Columns: \code{Feature},
 \code{Coefficient}, and \code{Odds ratio} (classification) or just
@@ -143,9 +155,16 @@ models include a leading \code{Comparison} column.}
 \item{\code{N_Coefficients}}{Integer; total non-zero coefficients
 including intercept(s).}
 \item{\code{ConfusionMatrix}}{A \code{confusionMatrix} object
-(\pkg{caret}); \code{NULL} for regression.}
+(\pkg{caret}) for the data behind \code{Performance}; \code{NULL}
+for regression.}
 \item{\code{Predictions}}{A \code{data.frame} with columns
-\code{Actual} and \code{Predicted}.}
+\code{Sample}, \code{Actual}, \code{Predicted} and, for
+classification, the predicted probabilities (\code{Probability} of
+the non-reference class for two classes, one \code{P(<class>)}
+column per class otherwise), for the samples behind
+\code{Performance}.}
+\item{\code{CVPredictions}}{The same for the out-of-fold
+predictions of the training samples.}
 \item{\code{Lambda}}{Numeric; the selected lambda value.}
 \item{\code{Alpha}}{Numeric; the alpha value of this model.}
 }
@@ -183,6 +202,18 @@ passed to \code{glmnet::cv.glmnet}.
 \strong{Cross-validation consistency:}
 Fold IDs are generated once (using \code{seed}) and reused across all tested alpha
 values, ensuring a fair, apple-to-apple comparison of regularization paths.
+The best alpha is the one with the lowest cross-validated error at its
+selected lambda (highest, for \code{type_measure = "auc"}); the hold-out
+test set is never used to choose a model, so its performance stays an
+honest estimate.
+
+\strong{Small data sets:}
+With \code{train_percent = 1} no test set is held out. The model is
+trained on all samples and its performance is estimated from out-of-fold
+(pre-validated) cross-validation predictions, i.e. each sample is predicted
+by the model fitted without its fold. Use this when a hold-out set would be
+too small to be informative (for example fewer than five samples per
+group).
 
 \strong{Multinomial coefficients:}
 For multinomial models the raw coefficient matrix is normalized relative to

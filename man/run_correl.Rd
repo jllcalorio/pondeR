@@ -99,10 +99,11 @@ tests when \code{method = "auto"}. Default \code{0.05}.}
 or \code{"kendall"}, controls whether an exact p-value should be computed.
 Passed to \code{\link[stats]{cor.test}}. Default \code{NULL} (let \code{cor.test} decide).}
 
-\item{interpretation}{Character string or \code{NULL}. If not \code{NULL} and
-\code{summary_table_only = TRUE}, adds a qualitative interpretation column
-based on \code{"psychology"}, \code{"politics"}, or \code{"medicine"}
-thresholds. Default \code{NULL}.}
+\item{interpretation}{Character string or \code{NULL}. If not \code{NULL},
+adds a qualitative interpretation column based on \code{"psychology"},
+\code{"politics"} or \code{"medicine"} thresholds (Akoglu, 2018), or on
+the effect size benchmarks of \code{"cohen1988"} (Cohen, 1988) or
+\code{"funder2019"} (Funder and Ozer, 2019). Default \code{NULL}.}
 
 \item{summary_table_only}{Logical. If \code{TRUE}, returns only a single
 data frame with all result columns. Default is \code{FALSE}.}
@@ -232,7 +233,7 @@ for the meaning of \code{NULL}.
 \eqn{<} 0.1 \tab None \cr
 }
 
-\emph{Categorical (Phi and Cramer's V)}:
+\emph{Categorical (Phi and Cramer's V)}, for the three scales above:
 \tabular{ll}{
 \strong{Value} \tab \strong{Interpretation} \cr
 \eqn{>} 0.25 \tab Very strong \cr
@@ -241,6 +242,20 @@ for the meaning of \code{NULL}.
 \eqn{>} 0.05 \tab Weak \cr
 0 to 0.05 \tab No or very weak \cr
 }
+
+\emph{Effect size benchmarks} (\code{"cohen1988"} and \code{"funder2019"},
+as in the \pkg{sampsizer} package). Cohen (1988): 0.1 small, 0.3 medium,
+0.5 large. Funder and Ozer (2019): 0.05 very small, 0.1 small, 0.2
+medium, 0.3 large, 0.4 very large. A value within 1\% of a benchmark takes
+its name, a value between two is labelled with both (e.g.
+\code{"small-to-medium"}), and a value below the first is labelled
+\code{"below small"} (or \code{"below very small"}). Spearman's rho and
+Kendall's tau are first converted to the equivalent Pearson r,
+\eqn{r = 2\sin(\pi\rho/6)} and \eqn{r = \sin(\pi\tau/2)} (Kruskal, 1958),
+because the benchmarks are for r. Phi and Cramer's V are read as Cohen's
+w (\eqn{w = V\sqrt{k - 1}}, with \eqn{k} the smaller number of
+categories) against Cohen's benchmarks for w (0.1, 0.3, 0.5) under both
+options.
 }
 \examples{
 ## Basic pairwise correlations (all numeric columns)
@@ -275,6 +290,17 @@ PMCID: PMC6107969.
 Fieller EC, Hartley HO, Pearson ES (1957). Tests for rank correlation
 coefficients. I. \emph{Biometrika}, 44(3/4), 470-481.
 \doi{10.1093/biomet/44.3-4.470}
+
+Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
+Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+
+Funder DC, Ozer DJ (2019). Evaluating effect size in psychological
+research: sense and nonsense. \emph{Advances in Methods and Practices in
+Psychological Science}, 2(2), 156-168. \doi{10.1177/2515245919847202}
+
+Kruskal WH (1958). Ordinal measures of association. \emph{Journal of the
+American Statistical Association}, 53(284), 814-861.
+\doi{10.1080/01621459.1958.10501481}
 }
 \author{
 John Lennon L. Calorio
