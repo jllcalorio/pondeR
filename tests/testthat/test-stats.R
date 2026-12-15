@@ -356,3 +356,86 @@ test_that("run_summarytable test_letters fixes the letter key and lists it in fu
   test_used <- run_diff(iris, outcome = "Sepal.Width", group = "Species", verbose = FALSE)$test_used
   expect_true(grepl(paste0("(", key[[sub(" (forced)", "", test_used, fixed = TRUE)]], ")"), used, fixed = TRUE))
 })
+
+test_that("run_gee reproduces glmtoolbox's Mancl-DeRouen GEE and guards small designs", {
+  set.seed(42)
+  d <- expand.grid(time = c(5, 30, 120), cond = c("B", "T", "U", "P"), colony = paste0("C", 1:4),
+                   stringsAsFactors = FALSE)
+  d$arena <- paste(d$colony, d$cond)
+  d$inside <- rbinom(nrow(d), 20, plogis(-1 + c(B = 0, T = -1, U = 0.2, P = -1.5)[d$cond] +
+                                         0.3 * log(d$time) - 1 + rnorm(16, 0, 0.4)[as.integer(factor(d$arena))]))
+  r <- run_gee(d, "inside", "cond", "time", "arena", trials = 20, covariates = "colony",
+               time_effect = "log", ref = "B")
+  k <- c(".groupT", ".t", ".groupT:.t")
+  # glmtoolbox 0.1.12 glmgee(corstr = "Exchangeable"), vcov(type = "bias-corrected"),
+  # on the same design with centred log time
+  expect_equal(unname(r$fit$coefficients[k]), c(-0.9178027, 0.1945536, 0.1878676), tolerance = 1e-6)
+  expect_equal(unname(sqrt(diag(r$fit$vcov))[k]), c(0.4108451, 0.1588030, 0.2849902), tolerance = 1e-6)
+  expect_equal(r$model$Correlation, -0.05223495, tolerance = 1e-6)
+  ar <- run_gee(d, "inside", "cond", "time", "arena", trials = 20, covariates = "colony",
+                corstr = "ar1", time_effect = "log", ref = "B")
+  expect_equal(unname(sqrt(diag(ar$fit$vcov))[".groupT"]), 0.4204630, tolerance = 1e-6)
+  # contrast at a time = design-row difference; p-values adjusted within each time
+  c120 <- r$contrasts[r$contrasts$Time == 120, ]
+  expect_equal(c120[["Adjusted p-value"]], p.adjust(c120[["p-value"]], "bonferroni"))
+  # time as a factor: 4 groups x 3 times + 3 colonies = 15 parameters fit 16 arenas;
+  # one more covariate leaves the robust covariance singular
+  expect_s3_class(run_gee(d, "inside", "cond", "time", "arena", trials = 20, covariates = "colony"),
+                  "run_gee")
+  expect_error(run_gee(transform(d, z = seq_along(time) %% 7), "inside", "cond", "time", "arena",
+                       trials = 20, covariates = c("colony", "z")), "16 parameters but only 16 units")
+  d$inside[d$cond == "P"] <- 0
+  expect_error(run_gee(d, "inside", "cond", "time", "arena", trials = 20, time_effect = "log"),
+               "Complete separation")
+})
+
+test_that("run_glmm matches glmer, prefers the LRT under separation, and reports reductions", {
+  skip_if_not_installed("lme4")
+  set.seed(3)
+  d <- expand.grid(cond = c("U", "B", "T", "P"), colony = paste0("C", 1:5), stringsAsFactors = FALSE)
+  d$inside <- rbinom(20, 20, plogis(-0.5 + c(U = 0, B = -0.2, T = -1, P = -2)[d$cond]))
+  d$dead <- ifelse(d$cond == "P", rbinom(20, 20, 0.3), 0)
+  r <- suppressWarnings(run_glmm(d, y = c("inside", "dead"), group = "cond", trials = 20,
+                                 random = "colony", ref = "B", reduction = "U"))
+  d$unit <- factor(seq_len(nrow(d)))
+  d$cond <- factor(d$cond, levels = c("B", "P", "T", "U"))
+  m1 <- suppressMessages(lme4::glmer(cbind(inside, 20 - inside) ~ cond + (1 | colony) + (1 | unit),
+                                     data = d, family = binomial,
+                                     control = lme4::glmerControl(optimizer = "bobyqa")))
+  m0 <- suppressMessages(update(m1, . ~ . - cond))
+  cmp <- r$comparisons[r$comparisons$Outcome == "inside", ]
+  expect_equal(cmp[["Odds ratio"]][cmp$Comparison == "T vs B"], unname(exp(lme4::fixef(m1)["condT"])),
+               tolerance = 1e-4)
+  expect_equal(r$tests[["LRT p-value"]][1], anova(m0, m1)[2, "Pr(>Chisq)"], tolerance = 1e-4)
+  expect_equal(cmp[["Adjusted p-value"]], pmin(1, cmp[["LRT p-value"]] * nrow(cmp)))
+  # deaths only in P: the Wald test collapses (Hauck-Donner) but the LRT does not
+  dt <- r$tests[r$tests$Outcome == "dead", ]
+  expect_gt(dt[["Wald p-value"]], 0.5)
+  expect_lt(dt[["LRT p-value"]], 0.001)
+  expect_match(r$models$Warning[2], "no events in every unit of B, T, U")
+  ds <- r$descriptives[r$descriptives$Outcome == "inside", ]
+  mu <- ds[["Mean (%)"]][ds$Group == "U"]
+  expect_equal(ds[["Reduction vs U (%)"]], 100 * (mu - ds[["Mean (%)"]]) / mu)
+})
+
+test_that("run_survival reproduces survival's log-rank and Cox fits", {
+  skip_if_not_installed("survival")
+  set.seed(3)
+  d <- expand.grid(cond = c("B", "T", "U"), colony = paste0("C", 1:6), stringsAsFactors = FALSE)
+  t <- round(rexp(18, c(B = 0.3, T = 0.05, U = 0.4)[d$cond]), 1)
+  d$latency <- pmin(t, 60)
+  d$crossed <- as.integer(t <= 60)
+  r <- run_survival(d, "latency", "crossed", "cond", strata = "colony", comparisons = "all")
+  Surv <- survival::Surv
+  strata <- survival::strata
+  lr <- survival::survdiff(Surv(latency, crossed) ~ cond + strata(colony), data = d)
+  expect_equal(r$logrank[["Chi-square"]], lr$chisq)
+  cx <- survival::coxph(Surv(latency, crossed) ~ factor(cond, c("B", "T", "U")) + strata(colony), data = d)
+  hr <- r$hazard_ratios
+  expect_equal(hr[["Hazard ratio"]][hr$Comparison == "U vs T"], unname(exp(coef(cx)[2] - coef(cx)[1])))
+  two <- survival::survdiff(Surv(latency, crossed) ~ cond + strata(colony), data = d[d$cond != "U", ])
+  expect_equal(hr[["Log-rank p-value"]][hr$Comparison == "T vs B"],
+               pchisq(two$chisq, 1, lower.tail = FALSE))
+  km <- summary(survival::survfit(Surv(latency, crossed) ~ cond, data = d), rmean = r$model$tau)$table
+  expect_equal(r$km$RMST, unname(km[, "rmean"]))
+})

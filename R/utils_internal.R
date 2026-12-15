@@ -179,6 +179,118 @@
   d
 }
 
+# ---- Designed experiments: run_glmm(), run_gee(), run_survival() -------------
+
+.sig_stars <- function(p)
+  ifelse(is.na(p), "", ifelse(p < .001, "***", ifelse(p < .01, "**", ifelse(p < .05, "*", ""))))
+
+# "p = 0.012" or "p < 0.001", for running text.
+.p_eq <- function(p, lab = "p") vapply(p, function(v) {
+  f <- .fmt_pval(v)
+  paste(lab, if (startsWith(f, "<")) sub("<", "< ", f, fixed = TRUE) else paste("=", f))
+}, character(1))
+
+# Rounds a results table for printing: p-values as text, ratio columns (and
+# their CIs, when `ratio_ci`) through .fmt_ratio(), other numbers to `digits`.
+.fmt_table <- function(d, digits = 3L, ratio_ci = FALSE) {
+  pc <- grepl("p-value", names(d), fixed = TRUE)
+  rc <- grepl(" ratio$", names(d)) | (ratio_ci & grepl("^95% CI", names(d)))
+  num <- vapply(d, is.numeric, logical(1)) & !pc & !rc
+  d[num] <- lapply(d[num], round, digits = digits)
+  d[pc]  <- lapply(d[pc], function(p) vapply(p, .fmt_pval, character(1)))
+  d[rc]  <- lapply(d[rc], .fmt_ratio)
+  d
+}
+
+# Odds, rate or hazard ratio as text: 2 decimals, extremes (separation) capped.
+.fmt_ratio <- function(r) vapply(r, function(v) {
+  if (is.na(v)) "NA" else if (v < 0.001) "<0.001" else if (v > 1000) ">1000"
+  else if (v < 0.01 || v >= 100) format(signif(v, 2)) else sprintf("%.2f", v)
+}, character(1))
+
+# Group pairs to compare, each c(a, b) read as "a vs b". `lv` starts with the
+# reference level, so "all" puts the later level first (e.g. "T1 vs Control").
+.group_pairs <- function(lv, comparisons, ref) {
+  if (identical(comparisons, "all")) return(lapply(utils::combn(lv, 2L, simplify = FALSE), rev))
+  if (identical(comparisons, "reference")) return(lapply(setdiff(lv, ref), function(l) c(l, ref)))
+  ok <- is.list(comparisons) && length(comparisons) && all(vapply(comparisons, function(p)
+    is.character(p) && length(p) == 2L && all(p %in% lv) && p[1L] != p[2L], logical(1)))
+  if (!ok)
+    stop("'comparisons' must be \"all\", \"reference\", or a list of pairs of groups, e.g. ",
+         sprintf("list(c(\"%s\", \"%s\")). Groups: %s.", lv[2L], lv[1L], paste(lv, collapse = ", ")),
+         call. = FALSE)
+  comparisons
+}
+
+# Fixed-effects design rows for `cells` (a data frame of focal factors), with
+# factor covariates averaged over their levels and numeric ones at their mean:
+# equal weights on the link scale, as in emmeans (Searle et al., 1980).
+# `data` supplies the covariate levels and means; `rhs` is a one-sided formula.
+.design_rows <- function(rhs, data, cells, contrasts = NULL) {
+  grid <- cbind(cells, .cell = seq_len(nrow(cells)))
+  for (v in setdiff(all.vars(rhs), names(cells))) {
+    val <- if (is.numeric(data[[v]])) mean(data[[v]]) else factor(levels(data[[v]]), levels(data[[v]]))
+    grid <- merge(grid, stats::setNames(data.frame(val), v), by = NULL)
+  }
+  X <- stats::model.matrix(rhs, grid, contrasts.arg = contrasts)
+  rowsum(X, grid$.cell) / tabulate(grid$.cell)
+}
+
+# One row per cell of `cells` (Group, and Time when present): n units, mean,
+# SD, SE and t-based 95% CI on n - 1 df, the experimental unit being the
+# replicate. With `reduction`, also the percentage reduction of each mean
+# relative to that group at the same time, (ref - mean) / ref x 100 (Abbott,
+# 1925); NA when the reference mean is 0.
+.unit_summary <- function(v, cells, reduction = NULL, pct = FALSE) {
+  ok <- !is.na(v)
+  v <- v[ok]
+  cells <- cells[ok, , drop = FALSE]
+  key <- do.call(paste, c(cells, sep = "\r"))
+  out <- unique(cells)
+  out <- out[do.call(order, unname(as.list(out))), , drop = FALSE]
+  s <- split(v, factor(key, levels = do.call(paste, c(out, sep = "\r"))))
+  n <- lengths(s)
+  m <- vapply(s, mean, numeric(1))
+  sdv <- vapply(s, function(z) if (length(z) > 1L) stats::sd(z) else NA_real_, numeric(1))
+  se <- sdv / sqrt(n)
+  h <- suppressWarnings(stats::qt(0.975, n - 1)) * se
+  res <- data.frame(out, Units = n, Mean = m, SD = sdv, SE = se, `95% CI lower` = m - h,
+                    `95% CI upper` = m + h, check.names = FALSE, row.names = NULL)
+  if (pct) names(res)[names(res) == "Mean"] <- "Mean (%)"
+  if (!is.null(reduction)) {
+    rk <- if (ncol(out) > 1L) do.call(paste, c(list(reduction), out[-1L], sep = "\r"))
+          else rep(reduction, nrow(out))
+    ref_m <- m[match(rk, names(s))]
+    res[[sprintf("Reduction vs %s (%%)", reduction)]] <- ifelse(!is.na(ref_m) & ref_m != 0,
+                                                              100 * (ref_m - m) / ref_m, NA_real_)
+  }
+  res
+}
+
+# Named group colours: Okabe-Ito in a fixed order (as render_metabolomics), never
+# recycled. The pink-green pair is close for deuteranopes, so plots using these
+# add a second encoding (shape or line type).
+.group_colors <- function(lv, colors = NULL) {
+  colors <- colors %||% c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
+                          "#000000", "#F0E442")
+  if (!is.character(colors) || length(colors) < length(lv))
+    stop(sprintf("'colors' must be a character vector of at least %d colours, one per group.", length(lv)),
+         call. = FALSE)
+  stats::setNames(colors[seq_along(lv)], lv)
+}
+
+# One-line reading of a pairwise comparison a vs b (ratio = exp(estimate), or
+# the difference for the gaussian family).
+.pair_interpret <- function(a, b, est, p, sig, family, y) {
+  what <- switch(family, binomial = paste("odds of", y), poisson = paste("expected", y), y)
+  lab  <- switch(family, binomial = "OR", poisson = "RR", gaussian = "difference")
+  val  <- if (family == "gaussian") sprintf("%.3g", est) else .fmt_ratio(exp(est))
+  ifelse(is.na(p), "Not tested",
+         ifelse(p < sig, sprintf("Significantly %s %s in %s than in %s (%s = %s)",
+                                 ifelse(est < 0, "lower", "higher"), what, a, b, lab, val),
+                sprintf("No significant difference in %s between %s and %s", what, a, b)))
+}
+
 # ---- dimsprepr input --------------------------------------------------------
 
 .is_di <- function(x) inherits(x, c("run_DIpreprocess", "run_DIpreprocess_multi"))

@@ -37,6 +37,10 @@ if (!is.null(pkg) && !file.exists(file.path(pkg, "Meta", "package.rds"))) pkgloa
 ns  <- asNamespace("pondeR")
 res <- readRDS(params$spec_file)
 ns$.wf_reset(params$asset_dir %||% file.path(getwd(), "wf_assets"))
+wfs <- ns$.wf_state   # an environment: assigning into it changes the report state
+wfs$samples <- res$input$design$Sample   # labels with these names start hidden
+folder <- function(path) wfs$folder <- path   # folder of the next figures in the ZIP
+folder("01 Study design and input data")
 wrap <- function(s, w = 80) paste(strwrap(s, w), collapse = "\n")   # long plot titles
 
 fig     <- ns$.wf_fig
@@ -64,10 +68,31 @@ thr  <- res$thr
 over <- res$over
 inp  <- res$input
 p    <- di$parameters
+cond_qc <- p$conditioning_qc   # conditioning QC injections, set aside before preprocessing
+qc_used <- inp$design[inp$design$Type == "QC" & inp$design$Sample %in% rownames(meta), ]   # QCs the pipeline used
+align <- identical(p$batch_method, "ComBat")   # study-sample batches aligned after drift correction
+# Sample missingness check turned off by the user: the samples the default rule would have removed were kept
+sc_off  <- is.null(p$missing_sample_iqr)
+sc_kept <- res$prep$sample_check_kept
+sc_note <- if (sc_off) paste("The sample missingness check was turned off by the user (run_DIpreprocess(missing_sample_iqr = NULL)), so no sample was removed for abnormal missingness.",
+  if (length(sc_kept)) sprintf("**With the default rule (more than %g interquartile ranges above the group's upper quartile) it would have removed %d sample(s), which were kept and analysed: %s.** They are likely failed or low-signal injections; check them in the PCA before relying on group differences.",
+    res$prep$sample_check_iqr, length(sc_kept), and(sc_kept)) else "The default rule would not have removed any sample either.")
 tr_lab <- switch(p$transform_method, none = "normalized intensity",   # axis label of the analysed scale
                  log10 = , log2 = , ln = paste(p$transform_method, "normalized intensity"),
                  paste(p$transform_method, "of normalized intensity"))
 feats <- res$feats
+# Features of the QC control charts (stand-ins for QComics' chemical descriptors):
+# the four final features measured in every QC injection with the highest QC
+# intensity; plot_qc_trend(plot_what = ) / plot_qc_metrics(plot_what = ) choose others
+qc_inj <- meta$Group %in% p$qc_types
+desc <- local({
+  m <- as.matrix(di$data_corrected[qc_inj, intersect(feats, colnames(di$data_corrected)), drop = FALSE])
+  m <- m[, colSums(is.na(m) | m <= 0) == 0, drop = FALSE]
+  if (nrow(m) >= 3L && ncol(m)) names(utils::head(sort(apply(m, 2L, stats::median), decreasing = TRUE), 4L)) else character()
+})
+# A dimsprepr diagnostic plot, or a wf_fail when the data cannot support it
+dplot <- function(fn, ...) tryCatch(suppressWarnings(wf(fn, ...)), error = function(e) ns$.wf_fail(conditionMessage(e)))
+qc_fit <- !identical(p$drift_method, "none") && !identical(p$drift_method, "ComBat")   # drift curve fitted through the QCs
 multi <- length(gp$order) >= 3L
 pal  <- ns$.wf_palette(c(gp$order, setdiff(res$types$groups, gp$order)),   # study, QC, blanks
                        union(res$qc, res$types$qc), res$types$blank)
@@ -97,7 +122,10 @@ q2_word <- function(q2, pq2) {
 }
 drift_lab <- function(m) switch(m, QCRSC = "QC-RSC (QC robust spline correction)",
   tGAM = "tGAM (robust t-distribution GAM)", rGAM = "rGAM (robust GAM)", rLOESS = "robust LOESS", m)
-eta_word <- function(r2) if (r2 >= 0.14) "large" else if (r2 >= 0.06) "medium" else if (r2 >= 0.01) "small" else "negligible"
+eta_word <- function(e2) ns$.es_label(e2, "eta2")   # sampsizer benchmarks of eta-squared
+# Why a one-way ANOVA of the PC scores, what eta-squared and p < 0.05 mean
+eta_note <- function(f) sprintf(
+  "**Why a one-way ANOVA?** Every sample has a score on each principal component. A one-way ANOVA of these scores on %1$s asks whether the %1$ss differ in their average score on that component, that is, whether the component carries %1$s differences. **Eta-squared (η²)** is the between-%1$s sum of squares divided by the total sum of squares: the share of the component's variance explained by %1$s (0 = none, 1 = all). With a single factor, η², partial η² and the R² of the ANOVA are the same number. Magnitudes follow the benchmarks of the sampsizer package: 0.01 small, 0.06 medium, 0.14 large (Cohen, 1988), 0.265 very large and 0.5 huge (Sawilowsky, 2009); a value between two benchmarks is labelled, for example, *small-to-medium*. **p < 0.05** means that if %1$s had no effect on the component (all %1$s means equal), differences between the %1$s means at least as large as those observed would arise by chance in fewer than 5%% of datasets. It is not the probability that %1$s has no effect, and it does not tell how large the effect is: with many samples a negligible η² can be significant, so judge η² and its magnitude, not the p-value alone.", f)
 auc_word <- function(a) if (is.na(a)) "NA" else if (a >= 0.9) "outstanding" else if (a >= 0.8) "excellent" else
   if (a >= 0.7) "acceptable" else if (a > 0.5) "poor" else "no"
 ```
@@ -119,6 +147,9 @@ table.dataTable td .wf-long { white-space: normal; min-width: 22em; max-width: 3
 .wf-downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; padding: 0.8rem 1rem;
   margin: 0.5rem 0 1.5rem 0; background: #f1f5f9; border: 1px solid #d8dee6; border-radius: 6px; }
 .wf-downloads span { color: #495057; font-size: 0.92rem; }
+.wf-toggles { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.2rem; font-size: 0.88rem; margin-bottom: 0.3rem; }
+.wf-toggles input { margin-right: 0.3rem; }
+.wf-reset { text-align: right; margin-bottom: 0.3rem; }
 .callout { margin-top: 0.9rem; margin-bottom: 1.1rem; }
 </style>
 <script>
@@ -132,6 +163,80 @@ function wfDownload(id, filename, mime) {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+}
+function wfSave(blob, filename) {
+  var url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+}
+// Every figure's 600-dpi PNG in one ZIP (stored, not compressed: PNGs already
+// are), each in the folder of its section
+function wfZip(filename) {
+  var nodes = document.querySelectorAll('script[data-zip]');
+  if (!nodes.length) { alert('The figures are not ready yet; please wait until the page has loaded.'); return; }
+  var T = new Uint32Array(256);
+  for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  var crc = function (b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  var u16 = function (v) { return [v & 255, (v >>> 8) & 255]; };
+  var u32 = function (v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; };
+  var enc = new TextEncoder(), parts = [], central = [], off = 0, size = 0;
+  nodes.forEach(function (el) {
+    var bin = atob(el.textContent.trim()), data = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+    var name = enc.encode(el.getAttribute('data-zip')), c = crc(data);
+    // version, flags (UTF-8 names), method (stored), time, date (1980-01-01), crc, sizes, name length, extra length
+    var head = [].concat(u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(c), u32(data.length), u32(data.length), u16(name.length), u16(0));
+    var local = new Uint8Array([0x50, 0x4b, 0x03, 0x04].concat(head));
+    parts.push(local, name, data);
+    var cen = new Uint8Array([0x50, 0x4b, 0x01, 0x02].concat(u16(20), head, u16(0), u16(0), u16(0), u32(0), u32(off)));
+    central.push(cen, name);
+    off += local.length + name.length + data.length;
+    size += cen.length + name.length;
+  });
+  var end = new Uint8Array([0x50, 0x4b, 0x05, 0x06].concat(u16(0), u16(0), u16(nodes.length), u16(nodes.length), u32(size), u32(off), u16(0)));
+  wfSave(new Blob(parts.concat(central, [end]), {type: 'application/zip'}), filename);
+}
+// Interactive figures: show/hide sample names and black rings; download as shown
+function wfGd(id) { return document.querySelector('#' + id + ' .js-plotly-plot'); }
+function wfToggle(id, idx, on, what) {
+  var gd = wfGd(id);
+  if (!gd || !window.Plotly) return;
+  if (what === 'names') Plotly.restyle(gd, {visible: on}, idx);
+  else Plotly.restyle(gd, {'marker.opacity': on ? 1 : 0}, idx);   // hidden rings keep their hover text
+}
+function wfPlotlyPng(id, filename, w, h) {
+  var gd = wfGd(id);
+  if (!gd || !window.Plotly) { wfDownload(id + '-png', filename, 'image/png'); return; }
+  Plotly.toImage(gd, {format: 'png', width: w, height: h, scale: 600 / 96}).then(function (uri) {
+    var bin = atob(uri.split(',')[1]), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    wfSave(new Blob([bytes], {type: 'image/png'}), filename);
+  });
+}
+// Tables: clear the search, every column filter and the sorting
+function wfReset(id) {
+  if (!window.jQuery) return;
+  // the data table itself, not the header copy a scrolling table draws
+  var $w = jQuery('#' + id), t = $w.find('.dataTables_scrollBody table.dataTable');
+  if (!t.length) t = $w.find('table.dataTable');
+  if (!t.length) return;
+  $w.find('thead td').each(function () {
+    var $td = jQuery(this), s = $td.find('select.selectized');
+    if (s.length && s[0].selectize) s[0].selectize.clear(true);
+    if (['number', 'integer', 'date', 'time'].indexOf($td.attr('data-type')) >= 0) {
+      var sl = $td.children('div').last().children('div').first();   // the slider, as DT builds it
+      try { var r = sl.noUiSlider('options').range; sl.val([r.min, r.max]); } catch (e) {}
+    }
+    $td.find('input').val('').attr('title', '');
+    $td.data('filter', false);
+  });
+  var api = new jQuery.fn.dataTable.Api(t[0]);
+  api.search(''); api.columns().search(''); api.order([]);   // separate calls: each acts on the whole table
+  // back to the original row order (as DataTables' order.neutral() plug-in does)
+  var s = api.settings()[0], up = function (a, b) { return a - b; };
+  s.aiDisplayMaster.sort(up); s.aiDisplay.sort(up);
+  api.draw();
 }
 // Tables drawn inside hidden tabs need their columns re-measured when shown
 document.addEventListener('shown.bs.tab', function () {
@@ -148,7 +253,9 @@ ns$.wf_html(
   '<div class="wf-downloads"><button type="button" class="btn btn-primary" ',
   sprintf("onclick=\"wfDownload('wf-xlsx', '%s', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')\">", xlsx_name),
   '&#x2B73; Download all tables (Excel, one sheet per table)</button>',
-  '<span>Every figure has its own download button (PNG, 600 dpi). The Excel file always contains every row of every table, whatever is filtered in this page.</span></div>')
+  sprintf("<button type=\"button\" class=\"btn btn-primary\" onclick=\"wfZip('%s')\">", paste0(res$meta$name, "_figures.zip")),
+  '&#x2B73; Download all figures (ZIP, PNG at 600 dpi, one folder per section)</button>',
+  '<span>Every figure also has its own download button. The Excel file always contains every row of every table, whatever is filtered in this page. Figures in the ZIP show no sample names.</span></div>')
 ```
 
 # Summary of key findings {.unnumbered}
@@ -176,7 +283,7 @@ if (!failed(pca)) {
   e <- res$pca$eta
   b <- c(b, sprintf("**Overall structure (PCA).** The first two principal components explain %s and %s of the variance. Group membership explains %s of the variance along PC1 (%s effect) and %s along PC2.",
     pct(pca$variance_explained[1]), pct(pca$variance_explained[2]),
-    pct(100 * e[["R-squared"]][1]), eta_word(e[["R-squared"]][1]), pct(100 * e[["R-squared"]][2])))
+    pct(100 * e[["Eta-squared"]][1]), eta_word(e[["Eta-squared"]][1]), pct(100 * e[["Eta-squared"]][2])))
 }
 if (multi && !is.null(res$overall$table)) {
   ot <- res$overall$table
@@ -196,7 +303,7 @@ for (r in res$pairs) {
 if (!is.null(inp$balance) && isTRUE(inp$balance$p < 0.05))
   b <- c(b, sprintf("**Caution: design imbalance.** Study groups are not evenly spread over the batches (Fisher's exact test p = %s, Cramér's V = %.2f), so batch and group effects are partly confounded (@sec-design).",
     fp(inp$balance$p), inp$balance$cramer))
-if (!is.null(res$pca$eta_batch) && any(res$pca$eta_batch[["R-squared"]][1:min(3, nrow(res$pca$eta_batch))] >= 0.06))
+if (!is.null(res$pca$eta_batch) && any(res$pca$eta_batch[["Eta-squared"]][1:min(3, nrow(res$pca$eta_batch))] >= 0.06))
   b <- c(b, "**Caution: residual batch effects.** Batch still explains a noticeable share of variance in the leading principal components after preprocessing (@sec-qc).")
 if (length(res$small))
   b <- c(b, sprintf("**Left out of comparisons:** %s (fewer than 3 samples).", and(res$small)))
@@ -296,14 +403,19 @@ if (!is.null(inp$qc_batches)) {
   qb <- do.call(rbind, inp$qc_batches)
   st <- des[des$Type == "Study sample", ]
   rng <- tapply(st$Injection, st$Batch, range)
-  brk <- vapply(rownames(qb), function(b) {
-    s <- rng[[b]]; !is.null(s) && qb[b, "first"] <= s[1] && qb[b, "last"] >= s[2] }, TRUE)
+  qrng <- tapply(qc_used$Injection, qc_used$Batch, range)   # bracketing by the QCs the pipeline used
+  edge <- vapply(rownames(qb), function(b) {   # a QC before the first / after the last study sample
+    s <- rng[[b]]; q <- qrng[[b]]
+    if (is.null(s) || is.null(q)) c(FALSE, FALSE) else c(q[1] <= s[1], q[2] >= s[2]) }, logical(2))
+  brk <- edge[1, ] & edge[2, ]
   txt <- c(txt, sprintf("QC samples were injected %s times in total%s. %s%s%s",
     fn(sum(qb[, "n"])), if (nrow(qb) > 1) sprintf(" (%s)", and(sprintf("batch %s: %d", rownames(qb), qb[, "n"]))) else "",
     seq_txt("qc", "QC"),
-    if (any(rp$qc.before > 1)) " QC injections before the first study sample usually condition (equilibrate) the system; the pipeline uses them for drift correction and the QC RSD like every other QC." else "",
-    if (all(brk)) " In every batch the QCs bracket the study samples (a QC before the first and after the last sample), so drift can be modelled over the whole batch." else
-      sprintf(" In batch(es) %s the QCs do not bracket the study samples, so the drift before the first or after the last QC cannot be estimated from QCs.", and(rownames(qb)[!brk]))))
+    if (length(cond_qc)) sprintf(" %s of them were set aside as conditioning QCs (run_DIpreprocess(conditioning_qc)): QC injections at the start of a batch equilibrate the instrument and their signal is not yet reproducible, so they take no part in drift correction or the QC filters (Dunn et al., 2011; Broadhurst et al., 2018). They are listed in the [sample audit trail](#tab-sample-audit).", fn(length(cond_qc))) else
+    if (any(rp$qc.before > 1)) " QC injections before the first study sample usually condition (equilibrate) the system, and guidelines remove them before data processing (Dunn et al., 2011; Broadhurst et al., 2018). Here none were set aside, so the pipeline uses them for drift correction and the QC RSD like every other QC; give them in run_DIpreprocess(conditioning_qc) to set them aside." else "",
+    if (all(brk)) " In every batch the QCs used bracket the study samples (a QC before the first and after the last sample), so drift can be modelled over the whole batch." else
+      sprintf(" In batch(es) %s the QCs used do not bracket the study samples, so the drift before the first or after the last QC cannot be estimated from QCs.%s", and(rownames(qb)[!brk]),
+        if (length(cond_qc) && !all(edge[1, ])) " Leave the last QC before the first study sample out of conditioning_qc so that it brackets the samples, as Dunn et al. (2011) do (ten QCs at the start of a batch, of which the first eight are removed)." else "")))
 } else txt <- c(txt, "There are no QC samples, so the analytical precision of the features and instrument drift cannot be assessed from the data.")
 if (any(des$Type == "Blank"))
   txt <- c(txt, sprintf("Blanks were injected %s times. %s", fn(sum(des$Type == "Blank")), seq_txt("blank", "blank")))
@@ -325,8 +437,8 @@ if (!is.null(bal) && bal$p < 0.05)
 
 ```{r}
 #| results: asis
-tab(inp$by_group, "Missing values (zeros and empty cells) in the raw data, by group.", "Missing values by group")
-read_tab("For each group: the number of samples, how many values are zero or empty, the share of all values that are missing, the median share per sample, and how many features are measured in every sample of the group. QC samples usually have fewer missing values than study samples because they are a pool of all samples.")
+tab(rbind(inp$by_group, inp$by_group_total), "Missing values (zeros and empty cells) in the raw data, by group.", "Missing values by group")
+read_tab("For each group: the number of samples, how many values are zero or empty, the share of all values that are missing, the median share per sample, and how many features are measured in every sample of the group. QC samples usually have fewer missing values than study samples because they are a pool of all samples. The *Total* row covers all samples together: its percentages are over all samples (not the sum of the group rows), and its last column counts the features measured in every sample of the dataset.")
 bg <- inp$by_group
 st <- bg[bg$Type == "Study sample", ]
 shows(sprintf("Missingness among study samples ranges from %s (%s) to %s (%s). %s %s",
@@ -349,7 +461,7 @@ fl <- dg[nzchar(dg$Flag), ]
 fig(ns$.wf_plot_signal(dg, pal),
     "Signal of every sample along the run (raw data): share of missing values (top) and total intensity (bottom). Black rings mark flagged samples.",
     width = 10, height = 7, name = "Signal per sample", hover = hv(ns$.wf_plot_signal(dg, pal), "Sample"))
-read_fig("Each point is one injection in run order (hover to see the sample). **Top:** the share of features not detected (zero or empty). **Bottom:** the sum of all feature intensities on a log10 scale. A sample whose missing share jumps up while its total intensity drops far below its neighbours recorded little or no signal, typically a failed or empty injection. A step between batches that affects every sample, QC samples included, is a batch effect (the instrument was more or less sensitive in that batch), not a problem of individual samples; that is why each sample is judged against the samples of its own batch.")
+read_fig("Each point is one injection in run order (hover to see the sample). **Top:** the share of features not detected (zero or empty). **Bottom:** the sum of all feature intensities on a log10 scale. A sample whose missing share jumps up while its total intensity drops far below its neighbours recorded little or no signal, typically a failed or empty injection. A step between batches that affects every sample, QC samples included, is a batch effect (the instrument was more or less sensitive in that batch), not a problem of individual samples; that is why each sample is judged against the samples of its own batch. Use the toggles above the plot to show the names of the flagged samples or to hide their black rings; the download button saves the plot as shown.")
 nb <- dg$Type != "Blank"
 bm <- tapply(dg$Missing[nb], dg$Batch[nb], stats::median)
 txt <- character()
@@ -373,8 +485,9 @@ if (nrow(odd)) {
 if (nrow(fl)) {
   rm_ <- fl$Sample %in% di$samples_removed
   kept <- fl$Sample[!rm_ & fl$Sample %in% rownames(meta)]
-  txt <- c(txt, sprintf("The flagged samples are listed in [Table %d](#tab-unusual-samples). The pipeline's own sample check (missing-value handling, @sec-prep) removed %d of them; %s",
-    ns$.wf_state$n_tab + 1L, sum(rm_),
+  txt <- c(txt, sprintf("The flagged samples are listed in [Table %d](#tab-unusual-samples). The pipeline's own sample check (missing-value handling, @sec-prep) %s; %s",
+    ns$.wf_state$n_tab + 1L,
+    if (sc_off) "was turned off by the user (missing_sample_iqr = NULL), so it removed none of them" else sprintf("removed %d of them", sum(rm_)),
     if (length(kept)) sprintf("%d were kept and analysed (%s%s); check them in the PCA before relying on group differences.", length(kept), and(utils::head(kept, 10)), if (length(kept) > 10) ", ..." else "") else "none of them was analysed."))
 } else txt <- c(txt, "No sample stands out: every sample detected at least half of the features typical for its batch, and none differs by more than 20 percentage points in missing values from its group in the same batch.")
 shows(txt)
@@ -384,8 +497,9 @@ if (nrow(fl)) {
                  Flag = fl$Flag, `Features detected` = fl$Detected,
                  `Detected vs batch median (%)` = fl$DetectedRel, `Total intensity vs batch median (%)` = fl$TotalRel,
                  `Missing values (%)` = fl$Missing, `Missing vs group median in batch (percentage points)` = fl$MissingDev,
-                 Status = ifelse(fl$Sample %in% di$samples_removed, "Removed by the sample check",
-                          ifelse(fl$Sample %in% rownames(meta), "Analysed", "Removed")), check.names = FALSE),
+                 Status = ifelse(fl$Sample %in% cond_qc, "Conditioning QC, set aside",
+                          ifelse(fl$Sample %in% di$samples_removed, "Removed by the sample check",
+                          ifelse(fl$Sample %in% rownames(meta), "Analysed", "Removed"))), check.names = FALSE),
       "Samples with little or no signal, or with unusual missing values for their group and batch (raw data).",
       "Samples with unusual signal", id = "tab-unusual-samples")
   read_tab("One row per flagged sample. *Features detected* counts the features with a non-zero value; the two *vs batch median* columns compare the sample with the median of all non-blank samples of its batch (100% = typical). *Missing vs group median in batch* is the difference, in percentage points, from the median share of missing values of the same group in the same batch. *Status* is what the preprocessing did with the sample; every sample, flagged or not, is in the [sample audit trail](#tab-sample-audit).")
@@ -394,28 +508,32 @@ if (nrow(fl)) {
 
 # Data preprocessing {#sec-prep}
 
-Raw untargeted metabolomics data contain technical variation that can be larger than the biological differences of interest: features that are rarely detected, signal drift during the run, differences between batches, differences in overall sample concentration, skewed intensity distributions and features measured with poor precision. The preprocessing below removes or reduces each of these, step by step, with the **dimsprepr** pipeline. The order is fixed for good reasons: drift correction is fitted on measured QC values before any missing value is imputed (imputed values would distort the fitted drift), quality filters are applied before scaling (after auto-scaling every feature has the same variance, so variance and precision could no longer be judged), and all analyses use the same final set of features.
+Raw untargeted metabolomics data contain technical variation that can be larger than the biological differences of interest: features that are rarely detected, signal drift during the run, differences between batches, differences in overall sample concentration, skewed intensity distributions and features measured with poor precision. The preprocessing below removes or reduces each of these, step by step, with the **dimsprepr** pipeline. The order is fixed for good reasons: drift correction, the QC precision filter and normalization all work on measured values, before any missing value is imputed (imputed values would distort the fitted drift, make features look more precise and shift the normalization factors), the precision filter comes before normalization so that imprecise features cannot sway the normalization factors, quality filters are applied before scaling (after auto-scaling every feature has the same variance, so variance and precision could no longer be judged), and all analyses use the same final set of features.
 
 ## Overview of the steps
 
 ```{r}
 #| results: asis
+folder("02 Preprocessing/1 Overview")
 dm <- di$dimensions
-key <- function(s) if (grepl("Original", s)) "Input data" else if (grepl("outlier", s)) "Outlier removal" else
+key <- function(s) if (grepl("Original", s)) "Input data" else if (grepl("conditioning", s)) "Conditioning QCs set aside" else
+  if (grepl("outlier", s)) "Samples excluded by the user" else
   if (grepl("blank", s)) "Blank filter" else if (grepl("zero", s)) "Zeros to missing" else
   if (grepl("missing filter", s)) "Missing-value filter" else if (grepl("drift", s)) "Drift/batch correction" else
   if (grepl("RSD", s)) "QC RSD filter" else if (grepl("variance", s)) "Variance filter" else
   if (grepl("NONPLS", s)) "Auto-scaling (PCA, tests, elastic net)" else if (grepl("PLS", s)) "Pareto scaling (PLS-DA/OPLS-DA)" else s
 what <- function(s) switch(key(s),
   "Input data" = "Data as read.",
-  "Outlier removal" = sprintf("Samples listed by the user as outliers removed: %s.", paste(p$outliers, collapse = ", ")),
+  "Conditioning QCs set aside" = sprintf("%d conditioning QC injection(s) given in run_DIpreprocess(conditioning_qc) removed before preprocessing: they equilibrate the instrument and their signal is not yet reproducible (Dunn et al., 2011; Broadhurst et al., 2018).", length(cond_qc)),
+  "Samples excluded by the user" = sprintf("%d sample(s) given in run_DIpreprocess(outliers) removed before preprocessing (listed in the sample audit trail).", length(p$outliers)),
   "Blank filter" = "Features unstable or high in blanks (contaminants) removed; blank samples removed.",
   "Zeros to missing" = "Zeros set to missing; features never detected removed.",
   "Missing-value filter" = sprintf("Features missing in more than %s of the samples of %s study group removed%s.",
      pct(100 * p$missing_threshold, 0), if (isTRUE(p$missing_any_group)) "every" else "any",
      if (length(di$samples_removed)) sprintf("; %d sample(s) with abnormal missingness removed", length(di$samples_removed)) else ""),
-  "Drift/batch correction" = if (identical(p$drift_method, "none")) "Not applied (see below)." else
-     sprintf("%s; %d feature(s) that could not be corrected in every batch removed.", drift_lab(p$drift_method), length(di$uncorrected_features)),
+  "Drift/batch correction" = if (identical(p$drift_method, "none") && !align) "Not applied (see below)." else
+     sprintf("%s%s; %d feature(s) that could not be corrected in every batch removed.", drift_lab(p$drift_method),
+             if (align) ", then ComBat alignment of the study-sample batches" else "", length(di$uncorrected_features)),
   "QC RSD filter" = sprintf("Features with QC relative standard deviation ≥ %s removed.", pct(100 * p$rsd_threshold, 0)),
   "Variance filter" = sprintf("Features in the lowest %g%% of variance removed.", p$variance_percentile),
   "Auto-scaling (PCA, tests, elastic net)" = "Each feature mean-centred and divided by its standard deviation.",
@@ -428,34 +546,36 @@ steps$`Features removed`[grepl("scaling", steps$Step)] <- 0L
 steps <- steps[!duplicated(steps$Step) | !grepl("scaling", steps$Step), ]
 tab(steps, "Samples and features after each preprocessing step.", "Preprocessing steps")
 read_tab("Each row is one preprocessing step in the order it was applied; *Samples* and *Features* are the dimensions after the step, and the *removed* columns show what the step took away. The two scaling rows produce the two final datasets: one for PCA, the univariate tests and the elastic net, and one for the PLS-DA/OPLS-DA models. Both contain the same samples and features.")
-fig_steps <- fig(ns$.wf_plot_steps(steps[!grepl("scaling", steps$Step), c("Step", "Features")]),
-    "Number of features remaining after each preprocessing step.", width = 8,
-    height = 1.3 + 0.45 * sum(!grepl("scaling", steps$Step)), name = "Features per step")
-read_fig("Bars show how many features remain after each step, from the raw data (top) to the final data (bottom). Long drops show where most features were lost.")
+fsteps <- steps[!grepl("scaling", steps$Step) & !steps$Step %in% c("Conditioning QCs set aside", "Samples excluded by the user"),
+                c("Step", "Features")]
+fig_steps <- fig(ns$.wf_plot_steps(fsteps), "Number of features remaining after each preprocessing step.", width = 8,
+    height = 1.3 + 0.45 * nrow(fsteps), name = "Features per step")
+read_fig("Bars show how many features remain after each step, from the raw data (top) to the final data (bottom). Long drops show where most features were lost. Steps that only remove samples are in the table above.")
 lost <- steps[-1, ]
 lost <- lost[order(-lost[["Features removed"]]), ][1, ]
 shows(sprintf("Of %s input features, **%s (%s) remain** after preprocessing. The largest reduction came from the %s step (%s features, %s of the input). %s The step and the reason for every removed feature and sample are listed in the [feature audit trail](#tab-feature-audit) and the [sample audit trail](#tab-sample-audit).",
   fn(dm$Features[1]), fn(length(feats)), pct(100 * length(feats) / dm$Features[1]), tolower(lost$Step),
   fn(lost[["Features removed"]]), pct(100 * lost[["Features removed"]] / dm$Features[1]),
-  if (length(di$samples_removed)) sprintf("%d sample(s) were removed: %s.", length(di$samples_removed), and(di$samples_removed)) else "No sample was removed."))
+  paste0(if (length(di$samples_removed)) sprintf("%d sample(s) were removed: %s.", length(di$samples_removed), and(di$samples_removed)) else "No sample was removed.",
+         if (length(sc_kept)) sprintf(" The sample missingness check was turned off, so %d sample(s) it would have removed were kept (see *Missing-value handling*).", length(sc_kept)) else "")))
 if (nrow(res$prep$log))
   why_not("What could not be done as planned, and why",
     paste0("- **", res$prep$log$Step, ".** ", res$prep$log$Problem, " ", res$prep$log$Action, collapse = "\n"))
 pars <- data.frame(
   Setting = c("Missing-value threshold", "Missing values assessed", "QC samples used for the missing-value rule",
-              "Sample missingness check", "Drift/batch correction", "Imputation", "Normalization", "Transformation",
-              "QC RSD threshold", "QC samples used for RSD", "Variance filter", "Scaling (PCA, tests, elastic net)",
+              "Sample missingness check", "Drift/batch correction", "QC RSD threshold", "QC samples used for RSD",
+              "Normalization", "Imputation", "Transformation", "Variance filter", "Scaling (PCA, tests, elastic net)",
               "Scaling (PLS-DA/OPLS-DA)", "QC labels", "Blank labels"),
   Value = c(pct(100 * p$missing_threshold, 0),
             if (isTRUE(p$missing_by_group)) sprintf("per study group; a feature is kept if it passes in %s group", if (isTRUE(p$missing_any_group)) "at least one" else "every") else "over all samples",
             if (isTRUE(p$missing_include_qc)) "yes" else "no",
-            if (is.null(p$missing_sample_iqr)) "off" else sprintf("remove samples > %g IQR above the group's upper quartile", p$missing_sample_iqr),
-            drift_lab(p$drift_method),
-            if (is.numeric(p$impute_method)) sprintf("%g × smallest positive value of the feature", p$impute_method) else as.character(p$impute_method),
-            if (is.null(p$norm_factor_col)) p$normalize_method else sprintf("by metadata column %s", p$norm_factor_col),
-            p$transform_method, pct(100 * p$rsd_threshold, 0),
+            if (sc_off) "off (turned off by the user: missing_sample_iqr = NULL)" else sprintf("remove samples > %g IQR above the group's upper quartile", p$missing_sample_iqr),
+            paste0(drift_lab(p$drift_method), if (align) " + ComBat alignment of the study-sample batches"),
+            pct(100 * p$rsd_threshold, 0),
             if (identical(p$rsd_qc_type, "QC")) paste(p$qc_types, collapse = ", ") else paste(p$rsd_qc_type, collapse = ", "),
-            sprintf("lowest %g%% removed", p$variance_percentile), p$scale_nonpls, p$scale_pls,
+            if (is.null(p$norm_factor_col)) p$normalize_method else sprintf("by metadata column %s", p$norm_factor_col),
+            if (is.numeric(p$impute_method)) sprintf("%g × smallest positive value of the feature", p$impute_method) else as.character(p$impute_method),
+            p$transform_method, sprintf("lowest %g%% removed (study samples)", p$variance_percentile), p$scale_nonpls, p$scale_pls,
             if (length(res$types$qc)) paste(res$types$qc, collapse = ", ") else "none",
             if (length(res$types$blank)) paste(res$types$blank, collapse = ", ") else "none"))
 tab(pars, "Preprocessing settings used.", "Preprocessing settings")
@@ -466,11 +586,11 @@ read_tab("All settings of the preprocessing pipeline, so the results can be repr
 
 ```{r}
 #| results: asis
+folder("02 Preprocessing/2 Missing values")
 callout("note", "Why this step",
-  sprintf("A feature that is detected in only a few samples cannot be compared reliably: most of its values would have to be invented by imputation. The **modified 80%% rule** (Bijlsma et al., 2006) keeps a feature when it is measured in at least %s of the samples of %s study group. Applying the rule within groups, rather than over all samples, keeps features that are present in one group and absent in another, which can be among the most interesting differences. QC samples %s used for this decision.%s",
+  sprintf("A feature that is detected in only a few samples cannot be compared reliably: most of its values would have to be invented by imputation. The **modified 80%% rule** (Bijlsma et al., 2006) keeps a feature when it is measured in at least %s of the samples of %s study group. Applying the rule within groups, rather than over all samples, keeps features that are present in one group and absent in another, which can be among the most interesting differences. QC samples %s used for this decision. Samples with abnormally many missing values are checked separately (next section).",
     pct(100 * (1 - p$missing_threshold), 0), if (isTRUE(p$missing_any_group)) "at least one" else "every",
-    if (isTRUE(p$missing_include_qc)) "are" else "are not",
-    if (is.null(p$missing_sample_iqr)) "" else sprintf(" Following the QComics guidelines (González-Domínguez et al., 2024), a sample is removed when its share of missing values among the commonly detected features is abnormally high for its group (more than %g interquartile ranges above the group's upper quartile), which usually indicates a failed injection.", p$missing_sample_iqr)))
+    if (isTRUE(p$missing_include_qc)) "are" else "are not"))
 ms <- res$prep$missing$missingness_summary
 gcols <- setdiff(names(ms), c("Feature", "Absent", "Kept"))
 stat <- if (isTRUE(p$missing_any_group)) apply(ms[, gcols, drop = FALSE], 1, min) else apply(ms[, gcols, drop = FALSE], 1, max)
@@ -480,31 +600,81 @@ fig(mf, sprintf("The statistic the missing-value filter uses for each feature, i
     width = 8, height = 4.8, name = "Missing value filter", hover = ns$.wf_hover(mf, "tip"))
 read_fig(sprintf("A histogram over features of the quantity the filter uses: for each feature, the share of missing values in its %s group. Each bar covers 10 percentage points and is labelled with its number of features (hover for details). Blue features were kept, orange ones removed. The missing values of each sample are shown in the section *Signal in each sample* above.", if (isTRUE(p$missing_any_group)) "best-measured" else "worst-measured"))
 n_rm <- sum(!ms$Kept)
-shows(sprintf("%s of %s features (%s) were removed because they were missing in more than %s of the samples of %s study group; %s were kept.%s%s",
+shows(sprintf("%s of %s features (%s) were removed because they were missing in more than %s of the samples of %s study group; %s were kept.%s",
   fn(n_rm), fn(nrow(ms)), pct(100 * n_rm / nrow(ms)), pct(100 * p$missing_threshold, 0),
   if (isTRUE(p$missing_any_group)) "every" else "at least one", fn(sum(ms$Kept)),
-  if (any(ms$Absent)) sprintf(" %d features were kept as truly absent in some group (zeros there).", sum(ms$Absent)) else "",
-  if (length(di$samples_removed)) sprintf(" Removed sample(s): %s.", and(di$samples_removed)) else
-    " No sample had abnormally high missingness."))
+  if (any(ms$Absent)) sprintf(" %d features were kept as truly absent in some group (zeros there).", sum(ms$Absent)) else ""))
+mp <- res$prep$missing_plot
+if (!failed(mp)) {
+  fig(mp, "Missing-value diagnostics (dimsprepr::plot_missing()): the share of missing values of every sample along the run, the cumulative distribution of the features' missing values in each group, and the share of missing values of every feature in every batch.",
+      width = 11, height = 8.5, name = "Missing value diagnostics")
+  read_fig("This figure follows the missing-value step of the QComics guidelines (González-Domínguez et al., 2024) and Do et al. (2018). **Top:** each point is a sample along the injection order (colour: group, shape: batch), at its share of missing values among the commonly detected features; ringed and labelled samples are those the sample missingness check flags (next section). A failed or partial injection stands out as a high point; a slow rise along the run points to a loss of sensitivity. **Bottom left:** for each group, the share of features (y) whose missing values in that group are at or below a given share (x); the dashed line is the filter threshold, so the height of a curve at the line is the share of features that pass in that group. **Bottom right:** one row per feature (sorted by its overall missing share) and one column per batch, darker for more missing values. Horizontal bands of different shade between columns mean that detection depended on the batch.",
+    if (sc_off) "The sample check was turned off in this analysis: the ringed samples were flagged by the default rule but kept." else "")
+  bm <- as.matrix(mp$batch_missing[mp$batch_missing$Feature %in% ms$Feature[ms$Kept], -1, drop = FALSE])
+  n_bd <- if (ncol(bm) > 1L) sum(apply(bm, 1L, function(v) diff(range(v))) > 0.2) else 0L
+  shows(sprintf("The median sample misses %s of the commonly detected features (range %s to %s).%s",
+    pct(100 * stats::median(mp$sample_missing$Missing)), pct(100 * min(mp$sample_missing$Missing)), pct(100 * max(mp$sample_missing$Missing)),
+    if (ncol(bm) > 1L) sprintf(" Of the %s features the filter kept, %s (%s) differ by more than 20 percentage points in their share of missing values between batches%s",
+      fn(nrow(bm)), fn(n_bd), pct(100 * n_bd / nrow(bm)),
+      if (n_bd / nrow(bm) > 0.1) ": detection depended noticeably on the batch, so a feature can be missing in a group partly because that group was measured in another batch. Check the design table for how the groups are spread over the batches." else
+        "; detection was similar across batches.") else ""))
+  advanced(if (isTRUE(p$missing_include_qc)) "The bottom-right panel uses all samples, QC samples included, as the missing-value rule does." else "The bottom-right panel uses the study samples only (QC samples are not part of the missing-value rule).", "Missing values that depend on the batch are not random: imputation fills them with small values, which then mimic a batch effect that drift and batch correction cannot remove (Do et al., 2018).")
+}
+```
+
+## Sample missingness check
+
+```{r}
+#| results: asis
+callout("note", "Why this step",
+  sprintf("A sample that recorded little signal (a failed or partial injection) is missing many of the features that the other samples detect. Following the QComics guidelines (González-Domínguez et al., 2024), the share of missing values of each sample is computed over the **commonly detected features** (those that pass the missing-value rule above), and a sample is removed when it lies more than %g interquartile ranges (IQR, taken as at least 5 percentage points) above the upper quartile of its group (Tukey's far-out rule). Each group, QC samples included, is judged on its own. Removing such a sample matters because imputation and normalization would otherwise fill in or inflate its many missing values.%s",
+    res$prep$sample_check_iqr %||% 3, if (sc_off) " **In this analysis the check was turned off** (run_DIpreprocess(missing_sample_iqr = NULL)): it is shown with the default rule, but no sample was removed." else ""))
+rate <- res$prep$sample_check
+if (!is.null(rate)) {
+  sg <- inp$design$Group[match(names(rate), inp$design$Sample)]
+  sg <- factor(sg, levels = c(intersect(names(pal), sg), setdiff(sg, names(pal))))
+  flagged <- if (sc_off) sc_kept else di$samples_removed
+  flag_lab <- if (sc_off) "Would be removed (check turned off, kept)" else "Removed"
+  scp <- ns$.wf_plot_samplecheck(rate, sg, flagged, res$prep$sample_check_iqr, flag_lab)
+  fig(scp, "Share of missing values of each sample among the commonly detected features, by group, with the removal threshold of each group (dashed).",
+      width = 8, height = 5.2, name = "Sample missingness check", hover = hv(scp, "Sample"))
+  read_fig(sprintf("Each point is a sample (hover to see which), placed in its group; the horizontal spread within a group only separates the points. The y-axis is the share of the commonly detected features that the sample is missing. The dashed line of each group is its removal threshold; %s samples above it are orange. Use the toggle above the plot to show their names.", if (sc_off) "the" else "removed"))
+}
+shows(if (length(di$samples_removed)) sprintf("%d sample(s) had abnormally many missing values for their group and were removed: %s. They are listed in the [sample audit trail](#tab-sample-audit).", length(di$samples_removed), and(di$samples_removed)) else
+  if (sc_off) sc_note else "No sample had abnormally many missing values for its group; no sample was removed.")
 ```
 
 ## Signal drift and batch correction
 
 ```{r}
 #| results: asis
+folder("02 Preprocessing/3 Drift and batch correction")
 if (!identical(p$drift_method, "none")) {
+  da <- p$drift_args
+  sw <- da$sample_weight %||% 0
   callout("note", "Why this step",
-    "Mass-spectrometer sensitivity changes during a run (for example as the ion source becomes contaminated) and differs between batches. Because the pooled QC samples are identical, any trend in their intensities is technical. **QC-based robust spline correction (QC-RSC)** fits, for each feature and each batch, a smoothing spline through the QC intensities as a function of injection order, and divides every sample by the fitted curve. This removes the within-batch drift and aligns the batches (Dunn et al., 2011; Kirwan et al., 2013). A feature can only be corrected in a batch where it was measured in enough QC injections; features that could not be corrected in every batch were removed.")
-  qcb <- do.call(rbind, inp$qc_batches)
+    "Mass-spectrometer sensitivity changes during a run (for example as the ion source becomes contaminated) and differs between batches. Because the pooled QC samples are identical, any trend in their intensities is technical.",
+    if (identical(p$drift_method, "ComBat"))
+      "**ComBat** (Johnson et al., 2007) estimates each batch's mean and spread of every feature from all samples, then shifts and rescales the batches to a common mean and spread, borrowing information across features (empirical Bayes). It aligns the batches but does not correct drift within a batch, and it assumes the study groups are spread similarly over the batches (otherwise it also removes part of the group differences)." else
+    sprintf("**%s** fits, for each feature and each batch, %s through the %s intensities as a function of injection order, and divides every sample by the fitted curve. This removes the within-batch drift and aligns the batches (%s).%s A feature can only be corrected in a batch where it was measured in enough QC injections; features that could not be corrected in every batch were removed.",
+      drift_lab(p$drift_method),
+      switch(p$drift_method, QCRSC = "a smoothing spline", rLOESS = "a robust LOESS curve",
+             "a smooth curve (an additive model) that down-weights outlying values"),
+      if (sw > 0) sprintf("QC and study-sample (each study sample weighing %g of a QC)", sw) else "QC",
+      if (identical(p$drift_method, "QCRSC")) "Dunn et al., 2011; Kirwan et al., 2013" else "Vynck et al., 2026",
+      if (isTRUE(da$qc_check)) sprintf(" Where the QC samples of a batch did not follow the same trend as its study samples (likelihood ratio test, p < %g), the curve was fitted on the study samples only, so that QC samples that do not represent the study samples cannot distort the correction.", da$qc_check_p %||% 0.1) else ""),
+    if (align) "**ComBat alignment of the study samples** (Johnson et al., 2007) followed: for each feature, the study samples of every batch were shifted and rescaled to a common mean and spread. It is needed when the QCs do not stand for the study samples in the same way in every batch: correcting with the QCs then lines up the QCs but leaves the batches of study samples apart. The QC samples keep their QC-based correction, so the QC precision filter below still measures the instrument's precision. ComBat assumes the study groups are spread similarly over the batches (see the design table); otherwise it also removes part of the group differences.")
+  qcb <- do.call(rbind, tapply(qc_used$Injection, qc_used$Batch, function(v) c(n = length(v), first = min(v), last = max(v))))
   tab(data.frame(Batch = rownames(qcb), `QC injections` = qcb[, "n"], `First QC injection` = qcb[, "first"],
                  `Last QC injection` = qcb[, "last"], check.names = FALSE),
       "QC injections available for drift correction in each batch.", "QC injections per batch")
-  read_tab("The number of QC injections and the range of the run they cover, per batch. The drift curve is only reliable between the first and the last QC of a batch, and needs at least four or five QC points.")
+  read_tab(paste0("The number of QC injections and the range of the run they cover, per batch. The drift curve is only reliable between the first and the last QC of a batch, and needs at least four or five QC points.",
+    if (length(cond_qc)) " Conditioning QCs are not counted: they were set aside before preprocessing." else ""))
   # Whole-data view: PCA of all samples by batch, just before and just after correction
   dp <- res$prep$drift_pca
   if (!is.null(dp$before) && !is.null(dp$after)) {
     head_md(3, "Batches before and after correction (PCA)")
-    say("A PCA of all samples, QC samples included, coloured by batch shows drift and batch differences across all features at once. It was computed with run_pca() twice on the same features: on the data just before the correction and on the data right after it (before normalization). In both, the missing values were imputed as in the pipeline, then the data were log10-transformed and auto-scaled. **If the correction worked, the batches overlap and gather in the centre** instead of forming separate or spread-out clouds, and the QC samples form one tight cluster in the middle of the study samples.")
+    say("A PCA of all samples, QC samples included, coloured by batch shows drift and batch differences across all features at once. It was computed with run_pca() twice on the same features: on the data just before the correction and on the data right after it (before normalization). In both, the missing values were imputed with the pipeline's imputation method, then the data were log10-transformed and auto-scaled. **If the correction worked, the batches overlap and gather in the centre** instead of forming separate or spread-out clouds, and the QC samples form one tight cluster in the middle of the study samples.")
     bstat <- list()
     for (k in c("before", "after")) {
       pc <- dp[[k]]
@@ -517,15 +687,15 @@ if (!identical(p$drift_method, "none")) {
       ps <- wf("plot_score.pca", pc, color_by = "BatchLab", points_from = "Sample", legend = "Batch",
                arrange_levels = paste("Batch", sort(unique(pc$metadata$Batch))), show_outliers = TRUE,
                title = sprintf("All samples, %s drift/batch correction", when),
-               subtitle = sprintf("Batch explains R² = %.2f of PC1 and %.2f of PC2; black rings: QC injections",
-                                  e[["R-squared"]][1], e[["R-squared"]][2]))
+               subtitle = sprintf("Batch explains η² = %.2f of PC1 and %.2f of PC2; black rings: QC injections",
+                                  e[["Eta-squared"]][1], e[["Eta-squared"]][2]))
       ps <- ps + ggplot2::geom_point(data = ps$data[ps$data$Label %in% pc$metadata$Sample[pc$metadata$Group %in% res$qc], , drop = FALSE],
                                      shape = 1, size = 4.2, stroke = 0.7, colour = "black")
-      fig(ps, sprintf("PCA scores of all samples coloured by batch, %s drift and batch correction, with 95%% ellipses per batch; QC samples are ringed in black and samples outside their batch's ellipse are labelled.", when),
+      fig(ps, sprintf("PCA scores of all samples coloured by batch, %s drift and batch correction, with 95%% ellipses per batch; QC samples are ringed in black.", when),
           width = 7.5, height = 6.4, name = paste("PCA batches", k, "correction"), hover = hv(ps))
     }
-    read_fig("Each point is a sample (hover to see which). Colours and ellipses are batches. **Before correction** (first plot), drift and batch differences usually dominate: batches form separate clouds, or one batch is stretched along a trend that follows injection order. **After correction** (second plot), successful correction makes the batch ellipses overlap and centre on the same point, so that what remains between samples is not explained by when or in which batch they were measured. The subtitle gives the share of each component's variance explained by batch (R², from a one-way ANOVA of the scores on batch).")
-    eb <- bstat$before$eta[["R-squared"]][1:2]; ea <- bstat$after$eta[["R-squared"]][1:2]
+    read_fig("Each point is a sample (hover to see which). Colours and ellipses are batches. **Before correction** (first plot), drift and batch differences usually dominate: batches form separate clouds, or one batch is stretched along a trend that follows injection order. **After correction** (second plot), successful correction makes the batch ellipses overlap and centre on the same point, so that what remains between samples is not explained by when or in which batch they were measured. The subtitle gives the share of each component's variance explained by batch (η², from a one-way ANOVA of the scores on batch). Use the toggles above the plot to show the names of the samples outside their batch's ellipse, or to hide the black rings; the download button saves the plot as shown.")
+    eb <- bstat$before$eta[["Eta-squared"]][1:2]; ea <- bstat$after$eta[["Eta-squared"]][1:2]
     txt <- sprintf("Batch explains %s of PC1 and %s of PC2 before correction (%s effect), and %s and %s after (%s effect): %s.",
       pct(100 * eb[1]), pct(100 * eb[2]), eta_word(max(eb)), pct(100 * ea[1]), pct(100 * ea[2]), eta_word(max(ea)),
       if (max(ea) < 0.06) "the batches now overlap, so the correction removed most of the batch differences in the main patterns of the data" else
@@ -549,26 +719,56 @@ if (!identical(p$drift_method, "none")) {
     }
     shows(txt)
     advanced("These two PCAs are computed before normalization, so differences in overall intensity between samples still contribute. Normalization (below) removes much of that; the PCA of the final data coloured by batch (@sec-qc) shows what remains after every step.")
-    head_md(3, "QC precision before and after correction")
   }
+  pib <- dplot("plot_pca_beforeafter", di, colour_by = "injection", x_label = "Before correction",
+               y_label = "After correction", plot_title = "PCA of all samples, coloured by injection order")
+  if (!failed(pib)) {
+    head_md(3, "Drift along the run before and after correction (PCA)")
+    fig(pib, "PCA scores of all samples before (left) and after (right) drift and batch correction, coloured by injection order (light: early, dark: late); triangles are QC injections (dimsprepr::plot_pca_beforeafter()).",
+        width = 11, height = 5, name = "PCA injection order before after")
+    read_fig("Each point is a sample; its colour gives its position in the run, from light (injected early) to dark (injected late), and triangles are QC injections. Each side is its own PCA of all samples on the log10, auto-scaled data, using the features with at most 20% missing values in both datasets (the remaining missing values are set to the feature's median, which adds no structure after centring). **Drift shows as a colour gradient across the plot**, and above all as QC triangles spread out in the order they were injected; **after a good correction the colours are mixed and the QC triangles form one tight cluster.** The *QC dispersion* in each panel title is the spread of the QC scores relative to the spread of all samples (smaller is tighter; Broadhurst et al., 2018).")
+    s <- pib$summary
+    shows(sprintf("The QC dispersion went from %s before to %s after correction, on %s features; PC1 explains %s of the variance before and %s after. %s%s",
+      pct(100 * s$QC_dispersion[1]), pct(100 * s$QC_dispersion[2]), fn(s$Features[2]), pct(100 * s$PC1[1]), pct(100 * s$PC1[2]),
+      if (is.finite(s$QC_dispersion[2]) && s$QC_dispersion[2] < s$QC_dispersion[1] / 2) "The QC injections cluster much more tightly after correction: most of the variation along the run was removed." else
+        if (is.finite(s$QC_dispersion[2]) && s$QC_dispersion[2] < s$QC_dispersion[1]) "The QC injections cluster more tightly after correction, but part of the variation along the run remains." else
+          "The QC injections did not cluster more tightly after correction: check whether the QCs were spread over the whole run and represent the study samples.",
+      if (qc_fit) " The QC injections tighten partly by construction, because the correction curve is fitted through them; the real test is whether the colours of the study samples are mixed after correction." else ""))
+  }
+  if (!is.null(dp$before) || !failed(pib)) head_md(3, "QC precision before and after correction")
   rb <- res$prep$rsd_raw; ra <- res$prep$rsd_corrected
   ok <- !is.na(rb) & !is.na(ra)
   rd <- ns$.wf_plot_rsd_drift(rb, ra, p$rsd_threshold)
   fig(patchwork::wrap_plots(rd, ncol = 2),
       "QC precision (relative standard deviation over all QC injections) of each feature before and after drift and batch correction.",
       width = 11, height = 5, name = "QC RSD drift correction", hover = list(rd[[1]], ns$.wf_hover(rd[[2]], "tip")))
-  read_fig(sprintf("The **relative standard deviation (RSD)** of a feature across the QC injections measures analytical precision: the QCs are the same material, so in a perfect instrument their values would be identical. **Panel A** compares the distributions before (orange) and after (blue) correction; a shift to the left means better precision. **Panel B** shows each feature (hover to see which); points below the diagonal improved. The dashed line marks the %s quality threshold used later.", pct(100 * p$rsd_threshold, 0)))
+  read_fig(sprintf("The **relative standard deviation (RSD)** of a feature across the QC injections measures analytical precision: the QCs are the same material, so in a perfect instrument their values would be identical. **Panel A** compares the distributions before (orange) and after (blue) correction; a shift to the left means better precision. **Panel B** shows each feature at its true QC RSD (hover to see which); points below the diagonal improved. The dashed lines mark the %s QC RSD threshold of the precision filter that follows: in panel B, features below the horizontal line have an acceptable precision after correction (the filter uses these corrected values, over the QC samples chosen for it).", pct(100 * p$rsd_threshold, 0)))
   shows(sprintf("Median QC RSD went from %s before to %s after correction; %s of %s features (%s) became more precise. %s feature(s) could not be corrected in every batch and were removed%s.",
     pct(100 * stats::median(rb[ok])), pct(100 * stats::median(ra[ok])), fn(sum(ra[ok] < rb[ok])), fn(sum(ok)),
     pct(100 * mean(ra[ok] < rb[ok])), fn(length(di$uncorrected_features)),
     if (length(di$uncorrected_features)) " (too few measured QC values in at least one batch)" else ""))
+  qr <- dplot("plot_qc_rsd", di, rsd_limits = p$rsd_threshold, x_label = "Before correction", y_label = "After correction")
+  if (!failed(qr)) {
+    fig(qr, "Cumulative distribution of the QC relative standard deviation before and after drift and batch correction, and the D-ratio of every feature after correction against its QC RSD (dimsprepr::plot_qc_rsd()).",
+        width = 11, height = 5, name = "QC RSD and D-ratio")
+    read_fig(sprintf("**Left:** for each QC RSD on the x-axis, the share of features (y) whose QC RSD is at or below it, before (dashed) and after (solid) correction (Brunius et al., 2016). A curve that rises earlier means more precise features; the legend gives the share below the %s threshold (dotted line). **Right:** each feature after correction, placed at its QC RSD (x) and its **D-ratio** (y): the standard deviation of the QC samples divided by that of the study samples, on log10 values (Broadhurst et al., 2018). The D-ratio compares technical with total variation: 0%% means no measurement noise, 100%% means the feature varies no more between study samples than between repeated injections of the same QC, so it carries no biological information. Features in the lower-left corner (QC RSD below %s and D-ratio below 50%%) are both precise and informative.",
+      pct(100 * p$rsd_threshold, 0), pct(100 * p$rsd_threshold, 0)))
+    pr <- qr$precision
+    good <- pr$RSD_after < p$rsd_threshold & pr$D_ratio < 0.5
+    hi_d <- pr$RSD_after < p$rsd_threshold & pr$D_ratio >= 0.5
+    shows(sprintf("After correction, %s of %s features (%s) have both a QC RSD below %s and a D-ratio below 50%%. %s The median D-ratio is %s.",
+      fn(sum(good, na.rm = TRUE)), fn(nrow(pr)), pct(100 * mean(good %in% TRUE)), pct(100 * p$rsd_threshold, 0),
+      if (sum(hi_d, na.rm = TRUE)) sprintf("%s feature(s) pass the RSD threshold but have a D-ratio of 50%% or more: they are measured precisely, but vary little between the study samples compared with that precision, so they add little information.", fn(sum(hi_d, na.rm = TRUE))) else "",
+      pct(100 * stats::median(pr$D_ratio, na.rm = TRUE))))
+    advanced("The pipeline filters on the QC RSD only; the D-ratio is shown for information and removes no feature. The D-ratio is computed on all non-QC samples together, so a large difference between the study groups lowers it: a feature that differs strongly between groups looks more informative than one that varies within the groups.")
+  }
   # Example features at both ends of the ranking, among the analysed features
   improv <- (rb - ra)[intersect(names(rb), feats)]
   improv <- improv[!is.na(improv)]
   hi <- names(sort(improv, decreasing = TRUE))[seq_len(min(4, length(improv)))]
   lo <- setdiff(names(sort(improv))[seq_len(min(4, length(improv)))], hi)
   ex_txt <- function(f) and(sprintf("%s (%s → %s)", f, pct(100 * rb[f]), pct(100 * ra[f])))
-  rf_all <- res$prep$rsd   # the RSD the quality filter used (after normalization)
+  rf_all <- res$prep$rsd   # the RSD the precision filter used
   draw <- function(f, caption, name) {
     pf <- ns$.wf_plot_drift_features(di$data_missing_filtered[, colnames(di$data_corrected), drop = FALSE],
                                      di$data_corrected, meta, f, pal, res$qc)
@@ -586,60 +786,96 @@ if (!identical(p$drift_method, "none")) {
     read_fig("Same layout as the previous figure, for the analysed features at the other end of the ranking: the correction changed their QC precision least, or made it worse.")
     worse <- lo[ra[lo] > rb[lo]]
     stable <- lo[rb[lo] < p$rsd_threshold]
-    shows(sprintf("QC RSD before → after correction: %s.%s%s Every feature shown here passed the QC precision filter and is analysed: the filter uses the QC RSD after normalization (%s, threshold %s), which also removes differences in overall intensity between the QC injections.",
+    shows(sprintf("QC RSD before → after correction: %s.%s%s Every feature shown here passed the QC precision filter and is analysed (QC RSD used by the filter: %s; threshold %s).",
       ex_txt(lo),
       if (length(stable)) sprintf(" %s already had a QC RSD below the threshold before correction: there was little drift to remove.", and(stable)) else "",
       if (length(worse)) sprintf(" %s became less precise: the fitted QC curve partly followed random QC fluctuations or a few unusual QC values, and passed them on to every sample.", and(worse)) else "",
       and(sprintf("%s for %s", pct(100 * rf_all[lo]), lo)), pct(100 * p$rsd_threshold, 0)))
   }
+  # Westgard control charts of the same features, before and after correction
+  tr <- list(before = dplot("plot_qc_trend", di$data_missing_filtered, meta, plot_what = if (length(desc)) desc, label = "none",
+                            plot_title = "QC control charts before drift/batch correction"),
+             after  = dplot("plot_qc_trend", di$data_corrected, meta, plot_what = if (length(desc)) desc, label = "none",
+                            plot_title = "QC control charts after drift/batch correction"))
+  if (!failed(tr$before) && !failed(tr$after)) {
+    head_md(3, "QC control charts before and after correction")
+    nf <- nrow(tr$after$limits)
+    for (k in names(tr))
+      fig(tr[[k]], sprintf("Shewhart control charts of the QC injections of %d feature(s), %s drift and batch correction, with the Westgard rule violations highlighted (dimsprepr::plot_qc_trend()).",
+                           nf, if (k == "before") "before" else "after"),
+          width = 11, height = if (nf > 2) 7.5 else 4.2, name = paste("QC control charts", k, "correction"))
+    read_fig("Each panel is one feature: its QC intensities along the injection order (grey lines separate the batches), with the QC mean (centre line) and the ±1, 2 and 3 standard deviation limits. Highlighted injections break a **Westgard rule** (Westgard et al., 1981), as used by QComics (González-Domínguez et al., 2024): *1-3s*, one QC beyond 3 SD (an abrupt failure); *2-2s*, two consecutive QCs beyond 2 SD on the same side; *4-1s*, four consecutive QCs beyond 1 SD on the same side; *10x*, ten consecutive QCs on the same side of the mean (*4-1s* and *10x* reveal a gradual trend). **Before correction**, drift and batch shifts break *4-1s* and *10x*; **after a good correction** the QCs scatter around the centre line and few rules are broken.",
+      sprintf("The charted features are %s, %s.", and(tr$after$limits$Feature),
+              if (is.null(over$plot_qc_trend$plot_what)) "the final features measured in every QC injection with the highest QC intensity (stand-ins for the chemical descriptors QComics recommends; choose others with plot_qc_trend(plot_what = ...))" else "as chosen with plot_qc_trend(plot_what = ...)"))
+    vb <- tr$before$violations; va <- tr$after$violations
+    shows(sprintf("%s QC value(s) broke at least one Westgard rule before correction and %s after.%s%s",
+      fn(nrow(vb)), fn(nrow(va)),
+      if (nrow(va)) sprintf(" After correction the most frequent rule broken is %s. QComics recommends checking, and possibly re-analysing, the study samples injected next to out-of-control QCs; the violations are listed in the table below.",
+        names(sort(table(unlist(strsplit(va$Rules, ",\\s*"))), decreasing = TRUE))[1]) else " After correction every charted QC value is within control.",
+      if (qc_fit && nrow(va) && mean(grepl("10x|4-1s", va$Rules)) > 0.5) " **These after-correction violations are mostly runs (10x, 4-1s), not single extreme values.** The correction curve is fitted through the QC injections, so their corrected values sit almost exactly on the mean in a well-sampled part of the run and the SD becomes tiny; tiny deviations to one side then form long runs. They mainly mark the parts of the run where the QC values were sparse or scattered (see the figure), not new drift." else ""))
+    if (nrow(vb) + nrow(va))
+      tab(rbind(if (nrow(vb)) cbind(Data = "Before correction", vb), if (nrow(va)) cbind(Data = "After correction", va)),
+          "QC injections breaking a Westgard rule in the control charts, before and after correction.", "Westgard violations")
+    advanced("The control limits come from the charted QC values themselves, so an extreme value also widens the limits it is judged by: with n QC values no single value can lie more than (n - 1)/√n SD from their mean, so *1-3s* needs at least 11 QC values and *10x* at least 10. The limits are computed over all batches, so a shift between batches shows as a violation.")
+  }
 } else {
-  why_not("Drift and batch correction were not applied",
+  why_not(if (align) "Drift correction was not applied" else "Drift and batch correction were not applied",
     if (nrow(res$prep$log) && any(grepl("Drift", res$prep$log$Step))) paste(res$prep$log$Problem[grepl("Drift", res$prep$log$Step)], res$prep$log$Action[grepl("Drift", res$prep$log$Step)]) else
-      "Drift correction was switched off (drift_method = 'none').",
-    "**Consequence:** intensity changes along the run (drift) and between batches remain in the data. If the groups were injected in a different order or in different batches, part of what looks like a group difference may be technical. **Remedy for future runs:** inject a pooled QC at regular intervals (for example every 5-10 samples), with QCs at the start and end of every batch and at least five per batch.")
+      "Drift correction was switched off (run_DIpreprocess(drift_method = \"none\")).",
+    if (align) "The batches of the study samples were aligned with ComBat (run_DIpreprocess(batch_method = \"ComBat\")), which removes the offsets between batches but not the drift within a batch.",
+    paste0("**Consequence:** intensity changes along the run (drift)", if (!align) " and between batches", " remain in the data. If the groups were injected in a different order or in different batches, part of what looks like a group difference may be technical. **Remedy for future runs:** inject a pooled QC at regular intervals (for example every 5-10 samples), with QCs at the start and end of every batch and at least five per batch."))
 }
 ```
 
-## Imputation of the remaining missing values
+## QC precision filter
 
 ```{r}
 #| results: asis
-imp <- res$prep$imputed
+folder("02 Preprocessing/4 QC precision filter")
+rf <- res$prep$rsd
+n_keep_rsd <- length(res$prep$rsd_kept)
 callout("note", "Why this step",
-  sprintf("PCA, PLS-DA and the elastic net need a value in every cell. The missing values left after filtering are replaced by %s. This assumes values are missing because they were too low to detect (left-censored), which is the usual reason in mass spectrometry; a small value keeps such samples at the low end without inventing variation. Imputation is done after drift correction so that the drift curves are fitted to measured values only.",
-    if (is.numeric(p$impute_method)) sprintf("%g × the smallest positive measured value of the same feature", p$impute_method) else sprintf("the method '%s'", p$impute_method)))
-cells <- prod(dim(di$data_corrected))
-shows(sprintf("%s values were imputed, %s of the %s values of the data at this stage (%s in study samples, %s in QC samples). After imputation the data contain no missing value.",
-  fn(imp), pct(100 * imp / cells), fn(cells), fn(res$prep$imputed_by_type[["Study sample"]] %||% 0),
-  fn(if ("QC" %in% names(res$prep$imputed_by_type)) res$prep$imputed_by_type[["QC"]] else 0)))
-advanced("Imputing a single small value per feature assumes the values are missing because they were below the detection limit (missing not at random). When a feature is missing in many samples of one group, all those samples receive the same value: the group's variance shrinks and its mean is pulled down, which makes the difference to the other group larger and more significant than the measured values alone would show. Such features can still be genuine (present in one group, absent in the other), but check the share of missing values per group (feature audit trail) before relying on them. Values missing for other reasons (for example peak-picking errors) are not well described by this approach.")
+  sprintf("Features whose QC relative standard deviation is %s or more are removed, because their measurement error is too large to detect realistic biological differences (Dunn et al., 2011; Broadhurst et al., 2018 recommend 20%% to 30%% for untargeted LC-MS). The RSD is computed from the measured, drift-corrected values of the QC samples (%s), before normalization and imputation: only features that pass are normalized, so imprecise features cannot sway the normalization factors, and no imputed value can make a feature look more precise than it is.",
+    pct(100 * p$rsd_threshold, 0), if (identical(p$rsd_qc_type, "QC")) paste(p$qc_types, collapse = ", ") else paste(p$rsd_qc_type, collapse = ", ")))
+if (isTRUE(res$prep$has_qc)) {
+  rp_ <- ns$.wf_plot_bins(rf * 100, names(rf) %in% res$prep$rsd_kept, p$rsd_threshold,
+                          "QC relative standard deviation (%)", lim = 150, overflow = TRUE)
+  fig(rp_, sprintf("QC relative standard deviation of each feature, as used by the precision filter, in bins of 10%%; features at or above %s (dashed line) were removed.", pct(100 * p$rsd_threshold, 0)),
+      width = 9, height = 4.8, name = "QC RSD filter", hover = ns$.wf_hover(rp_, "tip"))
+  n_na <- sum(is.na(rf)); n_few <- sum(is.na(rf) & res$prep$rsd_n_qc[names(rf)] < 2)
+  read_fig(sprintf("A histogram over features of their QC relative standard deviation. Each bar covers 10 percentage points (0-10%%, 10-20%%, ...) and is labelled with its number of features; hover over a bar for its exact range and count. Blue features (left of the dashed %s threshold) were kept, orange ones removed. The bar labelled ≥150 holds every feature with an RSD of 150%% or more%s.",
+    pct(100 * p$rsd_threshold, 0), if (n_na) "; the bar labelled n/a holds the features whose RSD could not be computed" else ""))
+  callout("note", "When can the QC RSD not be computed?",
+    "The RSD is the standard deviation divided by the mean of a feature over the QC injections, using **measured values only**: the filter runs before imputation on purpose, because a constant imputed value would make the RSD look artificially small. It cannot be computed, and the feature is then removed, when:",
+    "- **Fewer than two QC values were measured.** *In the data:* the feature is zero or empty in (almost) every QC injection. Typical reasons are a signal present in only some study samples, which is diluted below the detection limit in the pooled QC, or a peak that the peak-picking software missed in the QC runs. *In processing:* zeros are treated as missing, and the missing-value filter judges the study groups only (QC samples are not part of the rule), so such a feature can pass that filter. Drift correction normally removes it before this step, because it needs several measured QC values in every batch; it reaches the RSD filter mainly when drift correction was skipped.\n- **The QC mean is zero, negative or not finite.** Measured intensities are positive, so this points to a processing problem, for example a drift curve that drops to zero and produces infinite corrected values.\n- **There are no QC samples at all.** Then no RSD exists and the precision filter is skipped for every feature.",
+    if (n_na) sprintf("In this dataset the RSD could not be computed for %s feature(s): %s with fewer than two measured QC values and %s with a QC mean that is zero or not finite. The reason for each feature is given in the [feature audit trail](#tab-feature-audit).",
+      fn(n_na), fn(n_few), fn(n_na - n_few)) else
+      "In this dataset the RSD could be computed for every feature that reached this step.")
+  shows(sprintf("%s of %s features (%s) had a QC RSD below %s and were kept; the median QC RSD of the kept features is %s. %s",
+    fn(n_keep_rsd), fn(length(rf)), pct(100 * n_keep_rsd / length(rf)), pct(100 * p$rsd_threshold, 0),
+    pct(100 * stats::median(rf[res$prep$rsd_kept])),
+    if (n_keep_rsd / length(rf) < 0.5) "More than half of the features failed this precision check, which is common for low-intensity features in untargeted data but means the final dataset concentrates on the well-measured part of the metabolome." else ""))
+  advanced(sprintf("The RSD is computed over all QC injections together%s, so it includes any variation between batches that the correction did not remove; a feature can be precise within each batch and still fail. With few QC injections the RSD itself is uncertain (with %d QC values its standard error is roughly RSD/√(2 × %d)), so features near the threshold may fall on either side by chance.",
+    if (length(unique(meta$Batch[meta$Group %in% res$qc])) > 1) " across all batches" else "",
+    sum(meta$Group %in% p$qc_types), sum(meta$Group %in% p$qc_types)))
+} else {
+  why_not("The QC precision filter could not be applied", "There are no QC samples, so the analytical precision of the features is unknown and no feature was removed for poor precision. Results may include features dominated by measurement noise.")
+}
 ```
 
-## Normalization and transformation
+## Normalization
 
 ```{r}
 #| results: asis
 callout("note", "Why this step",
-  paste0(if (is.null(p$norm_factor_col)) switch(p$normalize_method,
+  if (is.null(p$norm_factor_col)) switch(p$normalize_method,
     median = "**Median normalization** divides every sample by its median intensity. Samples differ in overall concentration (dilution, amount injected, instrument response) for reasons unrelated to the question; this puts them on a common level, assuming most features do not change between groups. QC samples are normalized in exactly the same way, each by its own median.",
-    sum = "**Sum normalization** divides every sample by its total intensity, so that samples are compared by their composition rather than their overall concentration. QC samples are normalized in exactly the same way, each by its own total. The total is taken over the features that are left after the missing-value filter and drift correction (with imputed values), so features removed earlier do not influence it; a few very intense features weigh heavily in the total, so a large change in one of them shifts all other features of that sample slightly.",
+    sum = "**Sum normalization** divides every sample by its total intensity, so that samples are compared by their composition rather than their overall concentration. QC samples are normalized in exactly the same way, each by its own total. The total is taken over the measured values of the features that passed the QC precision filter (missing values are imputed only after normalization), so features removed earlier do not influence it; a few very intense features weigh heavily in the total, so a large change in one of them shifts all other features of that sample slightly.",
     pqn_global = , pqn_group = , pqn_reference = "**Probabilistic quotient normalization** (Dieterle et al., 2006) divides every sample by the median ratio of its features to a reference profile; it corrects dilution while being robust to the features that truly change.",
     none = "No normalization was applied.",
     sprintf("Normalization method: %s.", p$normalize_method)) else
-    sprintf("Each sample was divided by its value in the metadata column **%s** (an external measure of sample concentration).", p$norm_factor_col),
-  " ", switch(p$transform_method,
-    log10 = , log2 = , ln = sprintf("A **%s transformation** follows: intensities are strongly right-skewed and their variance grows with their mean; the logarithm makes distributions more symmetric, stabilises the variance and turns fold changes into differences (van den Berg et al., 2006).", p$transform_method),
-    none = "No transformation was applied.",
-    sprintf("Transformation: %s.", p$transform_method))))
-raw_kept <- di$data_raw[, feats, drop = FALSE]
-lr <- log10(as.matrix(raw_kept)); lr[!is.finite(lr)] <- NA
-pd <- wf("plot_dist_beforeafter", as.data.frame(lr, check.names = FALSE), di$data_transformed, group_by = "sample",
-         x_label = "Before: log10 raw intensity", y_label = paste("After:", tr_lab),
-         plot_title = "Sample distributions before and after normalization", base_size = 11, seed = res$meta$seed)
-fig(pd, sprintf("Distribution of intensities before (log10 of the raw values) and after normalization and transformation, overall and for %s.",
-                if (nrow(meta) > 20) "20 randomly chosen samples" else "every sample"),
-    width = 11, height = 8, name = "Normalization")
-read_fig("The top panels show the distribution of all intensities, the bottom panels box plots for up to 20 randomly chosen samples (one box per sample). Before normalization (left, shown on a log scale only for readability) the sample boxes sit at different heights because of differences in overall concentration; after normalization (right) their medians line up, so the remaining differences between samples reflect their composition.")
+    sprintf("Each sample was divided by its value in the metadata column **%s** (an external measure of sample concentration).", p$norm_factor_col))
+folder("02 Preprocessing/5 Normalization")
 # Warn when the normalization factor itself is the main pattern of the final data
 nc <- res$prep$norm_check
 pc <- res$pca$study
@@ -658,49 +894,68 @@ if (!is.null(nc) && !failed(pc)) {
           pct(100 * stats::median(nc$Top5), 0), pct(100 * max(nc$Top5), 0),
           if (nrow(dom)) sprintf(" In %d sample(s) a single feature makes up more than half of the total (most often %s, in %d of them; for example %s). Dividing by such a total shrinks every other feature of those samples. One feature this dominant is often an artefact, for example a value inflated by drift correction where the QC curve dropped.",
             nrow(dom), names(tf)[1], tf[[1]], and(utils::head(dom$Sample, 5))) else ""),
-      sprintf("Consider %s normalization (normalize_method = %s), which a few dominant features cannot sway, and compare the PCA.",
+      sprintf("Consider %s normalization (run_DIpreprocess(normalize_method = %s)), which a few dominant features cannot sway, and compare the PCA.",
         if (is_med) "probabilistic quotient" else "median or probabilistic quotient", if (is_med) "\"pqn_global\"" else "\"median\" or \"pqn_global\""))
   }
 }
 ```
 
-## Quality filtering of features
+## Imputation of the remaining missing values
 
 ```{r}
 #| results: asis
-rf <- res$prep$rsd
-n_keep_rsd <- length(res$prep$rsd_kept)
+imp <- res$prep$imputed
 callout("note", "Why this step",
-  sprintf("**QC precision filter.** Features whose QC relative standard deviation is %s or more are removed, because their measurement error is too large to detect realistic biological differences (Dunn et al., 2011; Broadhurst et al., 2018 recommend 20%% to 30%% for untargeted LC-MS). The RSD is computed from the measured (not imputed) normalized values of the QC samples (%s). **Variance filter.** The %g%% of the remaining features with the lowest variance (on the transformed scale) are removed: features that barely vary cannot separate samples and only add noise and multiple-testing burden (Hackstadt and Hess, 2009).",
-    pct(100 * p$rsd_threshold, 0), if (identical(p$rsd_qc_type, "QC")) paste(p$qc_types, collapse = ", ") else paste(p$rsd_qc_type, collapse = ", "),
+  sprintf("PCA, PLS-DA and the elastic net need a value in every cell. The missing values left after filtering are replaced by %s. This assumes values are missing because they were too low to detect (left-censored), which is the usual reason in mass spectrometry; a small value keeps such samples at the low end without inventing variation. Imputation is done after drift correction, the QC precision filter and normalization, so that the drift curves, the QC RSD and the normalization factors are all computed from measured values only.",
+    if (is.numeric(p$impute_method)) sprintf("%g × the smallest positive measured (normalized) value of the same feature", p$impute_method) else sprintf("the method '%s'", p$impute_method)))
+cells <- res$prep$imputed_cells
+shows(sprintf("%s values were imputed, %s of the %s values of the data at this stage (%s in study samples, %s in QC samples). After imputation the data contain no missing value.",
+  fn(imp), pct(100 * imp / cells), fn(cells), fn(res$prep$imputed_by_type[["Study sample"]] %||% 0),
+  fn(if ("QC" %in% names(res$prep$imputed_by_type)) res$prep$imputed_by_type[["QC"]] else 0)))
+advanced("Imputing a single small value per feature assumes the values are missing because they were below the detection limit (missing not at random). When a feature is missing in many samples of one group, all those samples receive the same value: the group's variance shrinks and its mean is pulled down, which makes the difference to the other group larger and more significant than the measured values alone would show. Such features can still be genuine (present in one group, absent in the other), but check the share of missing values per group (feature audit trail) before relying on them. Values missing for other reasons (for example peak-picking errors) are not well described by this approach.")
+```
+
+## Transformation and variance filter
+
+```{r}
+#| results: asis
+folder("02 Preprocessing/6 Transformation and variance filter")
+callout("note", "Why this step",
+  switch(p$transform_method,
+    log10 = , log2 = , ln = sprintf("A **%s transformation** is applied to the imputed data: intensities are strongly right-skewed and their variance grows with their mean; the logarithm makes distributions more symmetric, stabilises the variance and turns fold changes into differences (van den Berg et al., 2006).", p$transform_method),
+    none = "No transformation was applied.",
+    sprintf("Transformation: %s.", p$transform_method)),
+  sprintf("**Variance filter.** The %g%% of the features with the lowest variance over the study samples (on the transformed scale, before scaling) are removed: features that barely vary cannot separate samples and only add noise and multiple-testing burden (Hackstadt and Hess, 2009). QC samples are left out of this ranking, because their technical variation says nothing about the biology.",
     p$variance_percentile))
-if (isTRUE(res$prep$has_qc)) {
-  rp_ <- ns$.wf_plot_bins(rf * 100, names(rf) %in% res$prep$rsd_kept, p$rsd_threshold,
-                          "QC relative standard deviation (%)", lim = 150, overflow = TRUE)
-  fig(rp_, sprintf("QC relative standard deviation of each feature, as used by the quality filter, in bins of 10%%; features at or above %s (dashed line) were removed.", pct(100 * p$rsd_threshold, 0)),
-      width = 9, height = 4.8, name = "QC RSD filter", hover = ns$.wf_hover(rp_, "tip"))
-  n_na <- sum(is.na(rf)); n_few <- sum(is.na(rf) & res$prep$rsd_n_qc[names(rf)] < 2)
-  read_fig(sprintf("A histogram over features of their QC relative standard deviation. Each bar covers 10 percentage points (0-10%%, 10-20%%, ...) and is labelled with its number of features; hover over a bar for its exact range and count. Blue features (left of the dashed %s threshold) were kept, orange ones removed. The bar labelled ≥150 holds every feature with an RSD of 150%% or more%s.",
-    pct(100 * p$rsd_threshold, 0), if (n_na) "; the bar labelled n/a holds the features whose RSD could not be computed" else ""))
-  callout("note", "When can the QC RSD not be computed?",
-    "The RSD is the standard deviation divided by the mean of a feature over the QC injections, using **measured values only**: values imputed later are excluded on purpose, because a constant imputed value would make the RSD look artificially small. It cannot be computed, and the feature is then removed, when:",
-    "- **Fewer than two QC values were measured.** *In the data:* the feature is zero or empty in (almost) every QC injection. Typical reasons are a signal present in only some study samples, which is diluted below the detection limit in the pooled QC, or a peak that the peak-picking software missed in the QC runs. *In processing:* zeros are treated as missing, and the missing-value filter judges the study groups only (QC samples are not part of the rule), so such a feature can pass that filter. Drift correction normally removes it before this step, because it needs several measured QC values in every batch; it reaches the RSD filter mainly when drift correction was skipped.\n- **The QC mean is zero, negative or not finite.** Measured intensities are positive, so this points to a processing problem, for example a drift curve that drops to zero and produces infinite corrected values.\n- **There are no QC samples at all.** Then no RSD exists and the precision filter is skipped for every feature.",
-    if (n_na) sprintf("In this dataset the RSD could not be computed for %s feature(s): %s with fewer than two measured QC values and %s with a QC mean that is zero or not finite. The reason for each feature is given in the [feature audit trail](#tab-feature-audit).",
-      fn(n_na), fn(n_few), fn(n_na - n_few)) else
-      "In this dataset the RSD could be computed for every feature that reached this step.")
-  shows(sprintf("%s of %s features (%s) had a QC RSD below %s and were kept; the median QC RSD of the kept features is %s. %s",
-    fn(n_keep_rsd), fn(length(rf)), pct(100 * n_keep_rsd / length(rf)), pct(100 * p$rsd_threshold, 0),
-    pct(100 * stats::median(rf[res$prep$rsd_kept])),
-    if (n_keep_rsd / length(rf) < 0.5) "More than half of the features failed this precision check, which is common for low-intensity features in untargeted data but means the final dataset concentrates on the well-measured part of the metabolome." else ""))
-  advanced(sprintf("The RSD is computed over all QC injections together%s, so it includes any variation between batches that the correction did not remove; a feature can be precise within each batch and still fail. With few QC injections the RSD itself is uncertain (with %d QC values its standard error is roughly RSD/√(2 × %d)), so features near the threshold may fall on either side by chance.",
-    if (length(unique(meta$Batch[meta$Group %in% res$qc])) > 1) " across all batches" else "",
-    sum(meta$Group %in% p$qc_types), sum(meta$Group %in% p$qc_types)))
-} else {
-  why_not("The QC precision filter could not be applied", "There are no QC samples, so the analytical precision of the features is unknown and no feature was removed for poor precision. Results may include features dominated by measurement noise.")
+ms_who <- if (sum(qc_inj) >= 3L) "qc" else "study"
+msd <- if (!identical(p$transform_method, "none"))
+  dplot("plot_meansd_beforeafter", di, samples = ms_who, x_label = "Normalized",
+        y_label = sprintf("%s-transformed", p$transform_method))
+if (!is.null(msd) && !failed(msd)) {
+  fig(msd, sprintf("Standard deviation of every final feature over the %s against the rank of its mean, before (normalized) and after the %s transformation, with a running median (dimsprepr::plot_meansd_beforeafter()).",
+                   if (ms_who == "qc") "QC samples" else "study samples", p$transform_method),
+      width = 11, height = 4.8, name = "Mean-SD before after transformation")
+  read_fig(sprintf("Each point is a feature: its mean over the %s, ranked from lowest (left) to highest (right), and its standard deviation (log scale). The dark line is a running median over 10%% of the features. **Raw and normalized intensities are heteroscedastic**: the SD grows with the mean, so the most abundant features would dominate every analysis by their size alone. **A variance-stabilizing transformation flattens the line**, so that features weigh in by their relative rather than their absolute variation (van den Berg et al., 2006; Parsons et al., 2007). The Spearman ρ in each panel title summarizes the trend: close to 0 when the variance no longer depends on the mean. Imputed values are left out on both sides.%s",
+    if (ms_who == "qc") "pooled QC samples, so the SD is purely technical (as in Parsons et al., 2007)" else "study samples, so the SD is biological plus technical (as in van den Berg et al., 2006)",
+    if (ms_who == "qc") "" else " There are too few QC samples for the technical version, so the study samples are used."))
+  rho <- unname(msd$spearman)
+  shows(sprintf("The mean-SD correlation went from ρ = %.2f on the normalized data to ρ = %.2f after the %s transformation: %s",
+    rho[1], rho[2], p$transform_method,
+    if (abs(rho[2]) < 0.3) "the variance is now largely independent of the mean, as intended." else
+      if (rho[2] < -0.3) "after the transformation the low-abundance features vary more than the abundant ones. This is typical of a log transformation, which inflates the relative noise of features near the detection limit; their differences should be read with that in mind." else
+        "the SD still grows with the mean, so the transformation stabilized the variance only partly."))
 }
 n_var <- n_keep_rsd - length(feats)
-say(sprintf("The variance filter then removed %s feature(s) with variance at or below %.3g (the %g%% lowest), leaving the final %s features.",
-  fn(n_var), res$prep$variance_threshold, p$variance_percentile, fn(length(feats))))
+vv <- res$prep$variance
+if (length(vv) && is.finite(res$prep$variance_threshold %||% NA) && res$prep$variance_threshold > 0) {
+  fig(ns$.wf_plot_variance(vv, names(vv) %in% feats, res$prep$variance_threshold),
+      sprintf("Variance of each feature that passed the QC precision filter, on the %s scale; features at or below the dashed line (the %g%% lowest) were removed.", p$transform_method, p$variance_percentile),
+      width = 9, height = 4.8, name = "Variance filter")
+  read_fig(sprintf("A histogram over features of their variance across the study samples, computed on the normalized, imputed and %s-transformed data (before scaling), with a logarithmic x-axis so that low and high variances are both visible. Blue features were kept, orange ones removed; the dashed line is the cut-off, the %gth percentile of the variances.", p$transform_method, p$variance_percentile))
+}
+shows(sprintf("The variance filter removed %s feature(s) with variance at or below %.3g (the %g%% lowest), leaving the final %s features.%s",
+  fn(n_var), res$prep$variance_threshold, p$variance_percentile, fn(length(feats)),
+  if (length(vv)) sprintf(" The variances of the kept features range from %.3g to %.3g.", min(vv[names(vv) %in% feats], na.rm = TRUE), max(vv[names(vv) %in% feats], na.rm = TRUE)) else ""))
 ```
 
 ## Scaling
@@ -713,10 +968,35 @@ callout("note", "Why this step",
     tools::toTitleCase(p$scale_pls), if (p$scale_pls == "pareto") "square root of the standard deviation" else "scale factor"))
 ```
 
+## The data before and after preprocessing
+
+```{r}
+#| results: asis
+folder("02 Preprocessing/7 Before and after preprocessing")
+# The same samples and features on both sides: those of the final data
+fin <- di$data_nonpls
+raw_fin <- as.matrix(di$data_raw[rownames(fin), colnames(fin), drop = FALSE])
+pd <- wf("plot_dist_beforeafter", as.data.frame(raw_fin, check.names = FALSE), fin,
+         x_label = "Before: raw intensity", y_label = sprintf("After: %s-scaled final data", p$scale_nonpls),
+         plot_title = "The final samples and features before and after preprocessing", base_size = 11, seed = res$meta$seed)
+n_box <- over$plot_dist_beforeafter$n_random %||% eval(formals(dimsprepr::plot_dist_beforeafter)$n_random)
+by_feat <- !is.null(pd$plot_box_feature_before)   # dimsprepr > 1.0.0 adds per-feature boxes
+fig(pd, sprintf("Distribution of the values of the %s analysed samples and %s features before preprocessing (raw intensities, no transformation) and after every preprocessing step (%s-scaled final data), overall and for %s%s.",
+                fn(nrow(fin)), fn(ncol(fin)), p$scale_nonpls,
+                if (nrow(fin) > n_box) sprintf("%d randomly chosen samples", n_box) else "every sample",
+                if (by_feat) sprintf(" and %d randomly chosen features", n_box) else ""),
+    width = 11, height = if (by_feat) 11 else 8, name = "Before and after preprocessing")
+read_fig(sprintf("Both sides show exactly the same samples and features: those of the final data, used by PCA, the univariate tests and the elastic net. The top panels show the distribution of all values, the %s panels box plots for up to %d randomly chosen samples (one box per sample)%s.", if (by_feat) "middle" else "bottom", n_box,
+                 if (by_feat) sprintf(", and the bottom panels box plots for up to %d randomly chosen features", n_box) else ""),
+  sprintf("**Before** (left) are the raw intensities as read, without any transformation: they are strongly right-skewed, a few very intense values dwarf the rest, missing values are absent from the boxes, and samples and features sit at very different levels. **After** (right) the data have been filtered, drift-corrected, normalized, imputed, %s-transformed and %s-scaled: every feature is centred on 0%s, so the feature boxes line up at 0, and the sample boxes show what remains of each sample's composition.",
+          p$transform_method, p$scale_nonpls, if (p$scale_nonpls == "auto") " with a standard deviation of 1" else ""))
+```
+
 ## Quality control assessment {#sec-qc}
 
 ```{r}
 #| results: asis
+folder("02 Preprocessing/8 Quality control")
 pa <- res$pca$all
 if (!is.null(pa) && !failed(pa)) {
   pa$metadata$Type <- ifelse(pa$metadata$Group %in% res$qc, "QC", pa$metadata$Group)
@@ -748,13 +1028,83 @@ if (!failed(pca) && length(unique(pca$metadata$Batch)) > 1L) {
   read_fig("The same type of plot as the main PCA, but coloured by batch instead of group. After successful batch correction the batches should overlap. Separate batch clusters mean that batch differences remain and could be mistaken for biology, especially if the groups are not spread evenly over the batches.")
   eb <- res$pca$eta_batch
   tab(eb, "Share of variance of each principal component explained by batch (one-way ANOVA of the scores on batch).", "Batch effect on PCs")
-  read_tab("For each of the first principal components: the share of all variance it captures, and the share of its own variance explained by batch (*R-squared* from a one-way ANOVA of the sample scores on batch, with its F statistic and p-value). R-squared values of about 0.01, 0.06 and 0.14 are conventionally called small, medium and large (Cohen, 1988).")
-  big <- eb[eb[["R-squared"]] >= 0.06, ]
+  read_tab("For each of the first principal components: the share of all variance it captures, and the share of its own variance explained by batch (*Eta-squared*, η², from a one-way ANOVA of the sample scores on batch), its magnitude, and the ANOVA F statistic and p-value.", eta_note("batch"))
+  big <- eb[eb[["Eta-squared"]] >= 0.06, ]
   shows(if (nrow(big)) sprintf("Batch still explains a %s share of %s (%s). Part of the structure in the data therefore remains associated with batch even after preprocessing; %s",
-      if (max(big[["R-squared"]]) >= 0.14) "large" else "medium", and(big$Component),
-      and(sprintf("R² = %.2f, p = %s", big[["R-squared"]], vapply(big[["p-value"]], fp, ""))),
+      if (max(big[["Eta-squared"]]) >= 0.14) "large" else "medium", and(big$Component),
+      and(sprintf("η² = %.2f, p = %s", big[["Eta-squared"]], vapply(big[["p-value"]], fp, ""))),
       if (!is.null(inp$balance) && inp$balance$p < 0.05) "because the groups are unevenly spread over the batches, group comparisons may partly reflect batch." else "because the groups are spread over the batches, this mainly adds noise rather than bias.") else
     "Batch explains only a small share of the variance of the leading principal components, so batch effects are not a dominant source of variation after preprocessing.")
+}
+# Outliers: Hotelling T2 and DModX of a PCA of the study samples (QCs projected)
+qp <- dplot("plot_qc_pca", di$data_transformed, meta, log_transform = FALSE, label = "none",
+            col_qc_label = p$qc_types, col_injection = if (all(is.na(meta$InjectionSequence))) NULL else "InjectionSequence",
+            plot_title = "Outlier diagnostics of the final data (PCA)")
+if (!failed(qp)) {
+  head_md(3, "Outlier diagnostics (Hotelling's T² and DModX)")
+  fig(qp, sprintf("PCA of the final %s-transformed data with the 95%% Hotelling's T² ellipse and a 95%% ellipse around the QC samples, Hotelling's T² of every sample along the run with its 95%% and 99%% limits, and the distance to the model (DModX) with its critical limit (dimsprepr::plot_qc_pca()).", p$transform_method),
+      width = 11, height = 8.5, name = "Outlier diagnostics T2 DModX")
+  read_fig("This figure follows the outlier step of the QComics guidelines (González-Domínguez et al., 2024). The PCA model is fitted on the study samples (auto-scaled) and the QC samples are projected onto it, so their tight cluster does not shrink the limits. **Score plot:** samples outside the large 95% ellipse (Hotelling's T²) are far from the others *within* the main patterns of the data; the QC samples, with their own ellipse, should sit tightly in the centre, and QCs spread along a line indicate remaining drift. **T² along the run:** each sample's distance from the centre over all model components, against injection order, with the 95% and 99% limits; a run of high values points to an analytical problem in that part of the run. **DModX:** how badly the model describes a sample (its residual distance); samples above the critical line have a profile *unlike* the others, which T² alone does not show.")
+  sc_q <- qp$scores
+  fl <- sc_q[sc_q$Outside_ellipse | sc_q$T2_above_99 | sc_q$DModX_above_crit, , drop = FALSE]
+  fl_qc <- fl$Sample[fl$Group %in% p$qc_types]
+  shows(if (nrow(fl)) sprintf("%d sample(s) are potential outliers: %d outside the 95%% ellipse, %d above the 99%% T² limit and %d above the DModX limit (a sample can break several). %s%s They are listed in the table below.",
+      nrow(fl), sum(fl$Outside_ellipse), sum(fl$T2_above_99), sum(fl$DModX_above_crit),
+      if (length(fl_qc)) sprintf("%d of them are QC injections (%s), which should be the most similar samples of all: check those injections for an analytical problem.", length(fl_qc), paste0(if (length(fl_qc) > 6) "for example ", and(utils::head(fl_qc, 6)))) else
+        "None of them is a QC injection.",
+      if (nrow(fl) / nrow(sc_q) > 0.1) sprintf(" This is %s of all samples, far more than the about 5%% expected by chance: it usually points to a systematic difference (for example one batch or one part of the run) rather than to individual bad samples. Look at where the flagged samples lie along the run in the T² and DModX panels before excluding any.", pct(100 * nrow(fl) / nrow(sc_q))) else "") else
+    "No sample lies outside the 95% ellipse or above the 99% T² or DModX limits: no sample stands out from the others.")
+  if (nrow(fl))
+    tab(fl[, c("Sample", "Group", "T2", "DModX", "Outside_ellipse", "T2_above_99", "DModX_above_crit")],
+        "Potential outliers in the PCA of the final data: samples outside the 95% Hotelling's T² ellipse, above the 99% T² limit, or above the DModX limit.", "Potential outliers")
+  advanced("About 5% of the samples are expected outside a 95% limit by chance. QComics recommends excluding a sample only when an analytical or pre-analytical problem explains it (a failed injection, a sample that was handled differently), not merely because it is extreme: an extreme sample can also be biologically genuine. To exclude confirmed outliers, give their IDs in run_DIpreprocess(outliers = ...) and render the report again. T² limits use the F distribution (Jackson, 1991); DModX is normalised by the pooled residual standard deviation, as in SIMCA (Eriksson et al., 2013).")
+}
+# QC intensity against a tolerance window, before and after correction
+if (length(desc)) {
+  drift_on <- !identical(p$drift_method, "none") || align
+  qm <- if (drift_on) list(before = di$data_missing_filtered, after = di$data_corrected) else list(measured = di$data_corrected)
+  qm <- lapply(names(qm), function(k) dplot("plot_qc_metrics", qm[[k]], meta, plot_what = desc, label = "none",
+    plot_title = switch(k, before = "QC intensity before drift/batch correction", after = "QC intensity after drift/batch correction",
+                        "QC intensity")))
+  names(qm) <- if (drift_on) c("before", "after") else "measured"
+  if (!any(vapply(qm, failed, TRUE))) {
+    head_md(3, "QC intensity within a tolerance window")
+    tol <- over$plot_qc_metrics$tolerance[["intensity"]] %||% 30
+    for (k in names(qm))
+      fig(qm[[k]], sprintf("Intensity of %d feature(s) in the QC injections along the run, %s, with a ±%g%% tolerance window around their QC mean (dimsprepr::plot_qc_metrics()).",
+                           nrow(qm[[k]]$summary), switch(k, before = "before drift and batch correction", after = "after drift and batch correction", "as measured"), tol),
+          width = 8, height = 1.2 + 1.9 * nrow(qm[[k]]$summary), name = paste("QC intensity window", k))
+    read_fig(sprintf("Each panel is one feature: its intensity in every QC injection along the run, with the QC mean (centre line) and a ±%g%% tolerance window, the acceptance criterion of the QComics data quality assessment (González-Domínguez et al., 2024). Highlighted injections fall outside the window. A feature passes when its QC RSD is below %g%%.%s", tol, tol,
+      if (drift_on) " Comparing the two figures shows how much of the out-of-window variation the drift and batch correction removed." else ""),
+      "QComics also checks retention time, peak width and m/z error in the same way; those need the per-injection values exported by the peak-picking software, which the report does not read.")
+    sm <- do.call(rbind, lapply(names(qm), function(k) cbind(Data = switch(k, before = "Before correction", after = "After correction", "Measured"), qm[[k]]$summary)))
+    last <- qm[[length(qm)]]$summary
+    shows(sprintf("%s of %d charted feature(s) pass the ±%g%% criterion%s%s%s.",
+      fn(sum(last$Pass)), nrow(last), tol, if (drift_on) " after correction" else "",
+      if (drift_on) sprintf(" (%s before); %s QC value(s) were outside the window before correction and %s after", fn(sum(qm$before$summary$Pass)),
+                            fn(sum(qm$before$summary$n_outside)), fn(sum(last$n_outside))) else
+        sprintf("; %s QC value(s) are outside the window", fn(sum(last$n_outside))),
+      if (drift_on && qc_fit) ". After correction the QC values pass largely by construction, because the correction curve is fitted through them: this shows that the correction worked as intended on the QCs, not that the study samples were measured precisely (for that, see the D-ratio above)" else ""))
+    tab(sm, "QC intensity per charted feature: mean, SD and RSD of the QC injections, the acceptance criterion and whether it is met, and the number of QC values outside the window.", "QC intensity criteria")
+  }
+}
+# Pre-analytical quality markers, when the user names them
+mk <- over$plot_qc_markers$plot_what
+head_md(3, "Pre-analytical quality markers")
+if (is.null(mk)) {
+  callout("note", "Not shown: no quality markers were given",
+    "Some metabolites change when blood is processed late or samples are stored badly (for example hypoxanthine, lactate or pyruvate). QComics (González-Domínguez et al., 2024) uses box plots of such markers to spot samples that were collected or handled improperly. The report cannot know which features are those metabolites; name them to add this figure, e.g. render_metabolomics(..., plot_qc_markers(plot_what = c(\"<feature of hypoxanthine>\", \"<feature of lactate>\"))).")
+} else {
+  qk <- dplot("plot_qc_markers", di$data_corrected, meta, label = "none")
+  if (failed(qk)) why_not("The quality-marker figure could not be drawn", qk$message) else {
+    fig(qk, "Box plots of the pre-analytical quality markers per group, with whiskers at 3 interquartile ranges from the quartiles; samples beyond them are flagged (dimsprepr::plot_qc_markers()).",
+        width = 10, height = 6, name = "Quality markers")
+    read_fig("Each panel is one marker metabolite, measured after drift and batch correction (before normalization), with one box per group. The whiskers reach 3 interquartile ranges (IQR) beyond the quartiles (Tukey's far-out values), computed within each group so that true group differences are not mistaken for handling errors. Flagged samples have abnormal levels of that marker.")
+    fk <- qk$flagged
+    shows(if (nrow(fk)) sprintf("%d sample(s) have abnormal levels of at least one marker: %s. A sample flagged by several markers was likely collected, processed or stored improperly; one flagged by a single marker may reflect physiology or disease.",
+        length(unique(fk$Sample)), and(utils::head(unique(fk$Sample), 8))) else "No sample has an abnormal level of any marker.")
+    if (nrow(fk)) tab(fk, "Samples with abnormal levels of a pre-analytical quality marker (beyond 3 IQR from the quartiles of their group).", "Quality marker flags")
+  }
 }
 ```
 
@@ -772,9 +1122,12 @@ dsg <- inp$design
 samp <- data.frame(Sample = dsg$Sample, Group = dsg$Group, Type = dsg$Type, Batch = dsg$Batch, `Injection order` = dsg$Injection,
                    `Missing, all features (%)` = dsg$Missing,
                    `Missing, commonly detected features (%)` = if (is.null(sc)) NA_real_ else 100 * unname(sc[dsg$Sample]),
-                   Status = ifelse(dsg$Sample %in% di$samples_removed, "Removed: abnormal missingness",
+                   Status = ifelse(dsg$Sample %in% cond_qc, "Conditioning QC, set aside (run_DIpreprocess conditioning_qc)",
+                            ifelse(dsg$Sample %in% p$outliers, "Excluded by the user (run_DIpreprocess outliers)",
+                            ifelse(dsg$Sample %in% di$samples_removed, "Removed: abnormal missingness",
+                            ifelse(dsg$Sample %in% sc_kept, "Analysed: abnormal missingness, kept (sample check turned off)",
                             ifelse(dsg$Sample %in% rownames(meta), "Analysed",
-                            ifelse(dsg$Type == "Blank", "Used for blank filtering, then removed", "Removed"))),
+                            ifelse(dsg$Type == "Blank", "Used for blank filtering, then removed", "Removed")))))),
                    check.names = FALSE)
 tab(samp, "Every sample: design information, missing values and whether it was analysed.", "Sample audit trail",
     id = "tab-sample-audit")
@@ -787,6 +1140,7 @@ Principal component analysis (PCA) summarises the final features into a few new 
 
 ```{r}
 #| results: asis
+folder("03 PCA")
 pca <- res$pca$study
 if (failed(pca)) {
   why_not("PCA could not be computed", pca$message)
@@ -816,10 +1170,10 @@ if (failed(pca)) {
     ps <- wf("plot_score.pca", pca, pc = pcs, color_by = "Group", points_from = "Sample",
              colors = unname(pal[lv]), arrange_levels = lv, legend = NULL, show_outliers = TRUE,
              title = sprintf("PCA scores (PC%d vs PC%d)", pcs[1], pcs[2]))
-    fig(ps, sprintf("PCA scores of the study samples, PC%d versus PC%d, with 95%% confidence ellipses per group; samples outside their group's ellipse are labelled.", pcs[1], pcs[2]),
+    fig(ps, sprintf("PCA scores of the study samples, PC%d versus PC%d, with 95%% confidence ellipses per group.", pcs[1], pcs[2]),
         width = 7.5, height = 6, name = sprintf("PCA scores PC%d PC%d", pcs[1], pcs[2]), hover = hv(ps))
   }
-  read_fig("Each point is a sample (hover to see which); samples close together have similar profiles over all features. Ellipses show where 95% of a group's samples are expected (assuming a bivariate t distribution); labelled samples lie outside their group's ellipse. **Separated** ellipses mean the groups differ in the main sources of variation; **overlapping** ellipses mean the largest sources of variation are shared by the groups, which does not exclude smaller, specific differences found later by supervised methods and univariate tests. Axis labels give the variance each component explains.")
+  read_fig("Each point is a sample (hover to see which); samples close together have similar profiles over all features. Ellipses show where 95% of a group's samples are expected (assuming a bivariate t distribution); the toggle above each plot shows the names of the samples outside their group's ellipse, and the download button saves the plot as shown. **Separated** ellipses mean the groups differ in the main sources of variation; **overlapping** ellipses mean the largest sources of variation are shared by the groups, which does not exclude smaller, specific differences found later by supervised methods and univariate tests. Axis labels give the variance each component explains.")
   # Samples outside their group's 95% ellipse in PC1-PC2 (same rule as the labels)
   od <- data.frame(Label = rownames(pca$scores), ColorGroup = factor(pca$metadata$Group),
                    PC1 = pca$scores[, 1], PC2 = pca$scores[, 2])
@@ -831,15 +1185,15 @@ if (failed(pca)) {
         nrow(o), and(sprintf("%s (%s)", o$Label, o$ColorGroup))))
   }
   tab(e, "Share of variance of each principal component explained by group (one-way ANOVA of the scores on group).", "Group effect on PCs")
-  read_tab("For each principal component: its share of the total variance, and the share of its own variance explained by group membership (*R-squared*), with the ANOVA F statistic and p-value. This quantifies how much the groups separate along each component; 0.01, 0.06 and 0.14 are the conventional thresholds for small, medium and large effects (Cohen, 1988).")
-  best <- e[which.max(e[["R-squared"]]), ]
-  shows(sprintf("Group membership explains %s of the variance along PC1 (%s effect, p = %s) and %s along PC2 (%s effect, p = %s). The component most related to group is %s (R² = %.2f). %s",
-    pct(100 * e[["R-squared"]][1]), eta_word(e[["R-squared"]][1]), fp(e[["p-value"]][1]),
-    pct(100 * e[["R-squared"]][2]), eta_word(e[["R-squared"]][2]), fp(e[["p-value"]][2]), best$Component, best[["R-squared"]],
-    if (max(e[["R-squared"]][1:2]) >= 0.14) "The groups therefore differ in the main pattern of variation of the data." else
-      if (max(e[["R-squared"]][1:2]) >= 0.06) "The groups differ moderately in the main patterns of variation, with considerable overlap." else
+  read_tab("For each principal component: its share of the total variance, and the share of its own variance explained by group membership (*Eta-squared*, η², from a one-way ANOVA of the sample scores on group), its magnitude, and the ANOVA F statistic and p-value. This quantifies how much the groups separate along each component.", eta_note("group"))
+  best <- e[which.max(e[["Eta-squared"]]), ]
+  shows(sprintf("Group membership explains %s of the variance along PC1 (%s effect, p = %s) and %s along PC2 (%s effect, p = %s). The component most related to group is %s (η² = %.2f). %s",
+    pct(100 * e[["Eta-squared"]][1]), eta_word(e[["Eta-squared"]][1]), fp(e[["p-value"]][1]),
+    pct(100 * e[["Eta-squared"]][2]), eta_word(e[["Eta-squared"]][2]), fp(e[["p-value"]][2]), best$Component, best[["Eta-squared"]],
+    if (max(e[["Eta-squared"]][1:2]) >= 0.14) "The groups therefore differ in the main pattern of variation of the data." else
+      if (max(e[["Eta-squared"]][1:2]) >= 0.06) "The groups differ moderately in the main patterns of variation, with considerable overlap." else
         "The main patterns of variation are largely unrelated to the groups; group differences, if any, are subtle and are better examined with the supervised analyses below."))
-  advanced("PCA is computed on the auto-scaled data, so every feature contributes equally regardless of its intensity. The R² values come from a separate one-way ANOVA per component and are descriptive: the components were not built to separate the groups, and with many samples even small R² values can be significant.")
+  advanced("PCA is computed on the auto-scaled data, so every feature contributes equally regardless of its intensity. The η² values come from a separate one-way ANOVA per component and are descriptive: the components were not built to separate the groups, and with many samples even small η² values can be significant.")
 
   head_md(2, "Feature loadings")
   ld <- as.data.frame(pca$loadings[, seq_len(min(3, ncol(pca$loadings))), drop = FALSE])
@@ -913,7 +1267,10 @@ pls_section <- function(ft, level, title_txt, lvls) {
     nv <- min(20, length(vp))
     fig(ns$.wf_plot_vip(vp, dir, thr$vip, nv, dpal), sprintf("The %d features with the highest VIP scores in the %s model, %s.", nv, ft$label, title_txt),
         width = 8, height = 1.4 + 0.26 * nv, name = paste("VIP", title_txt))
-    read_fig(sprintf("The **variable importance in projection (VIP)** summarises how much a feature contributes to the model; the dashed line marks the conventional threshold VIP = %g (the average squared VIP is 1). Bars are coloured by the group in which the feature is highest (on the log scale).", thr$vip))
+    read_fig(sprintf("Each bar is one feature; its length is the feature's **variable importance in projection (VIP)**: how strongly the feature contributes to the model components, each component weighted by how much of the group difference it explains. VIP is always positive, so it says how important a feature is, not in which direction it changes.", thr$vip),
+      sprintf("**Why the threshold is %g.** VIP scores are scaled so that the squares of all features' VIPs average exactly 1 (their sum equals the number of features). A feature with VIP above 1 therefore contributes more than the average feature, one below 1 less. The dashed line marks this conventional threshold (Wold et al., 2001; Chong and Jun, 2005); it is a rule of thumb, not a test.", thr$vip),
+      sprintf("**How the colour (the higher group) is determined.** Because VIP has no direction, each bar is coloured by the group in which the feature's mean is %s, computed on the analysed scale (%s): the mean of the feature over the samples of each group is compared, which on a log scale compares geometric means. The colour says where the feature is higher, not whether the difference is significant; the univariate tests answer that.",
+              if (length(lvls) == 2L) "higher" else "highest", tr_lab))
     shows(sprintf("%s of %s features have VIP ≥ %g.%s", fn(sum(vp >= thr$vip, na.rm = TRUE)), fn(length(vp)), thr$vip,
       if (!is.na(q2) && q2 <= 0.2) " Because the model's predictive ability is weak, its VIP ranking should be treated as exploratory." else ""))
   }
@@ -996,10 +1353,12 @@ if (multi) {
   head_md(1, "All groups together {#sec-all}")
   say(sprintf("With %d study groups, two questions arise: does a feature differ **anywhere among the groups**, and **which pairs** of groups differ? This section answers the first question with methods that handle all groups at once; @sec-pairs then compares every pair of groups. The reference group is **%s**.",
     length(gp$order), gp$ref %||% gp$order[1]))
+  folder("04 All groups/1 PLS-DA")
   head_md(2, "Multivariate model of all groups (PLS-DA)")
   say("OPLS-DA is defined for two groups only, so all groups are modelled together with PLS-DA, a supervised method that looks for the directions in the data that best separate the groups.")
   pls_section(ov$pls, 2, "all groups", gp$order)
 
+  folder("04 All groups/2 Univariate tests")
   head_md(2, "Univariate tests across all groups")
   callout("note", "Method",
     sprintf("Each feature was tested separately for a difference among all groups. The test was chosen per feature from its data: normality of the model residuals was checked with the Shapiro-Wilk test (fewer than 50 samples) or the Lilliefors test (50 or more), and equality of variances with Levene's test. Non-normal residuals → **Kruskal-Wallis test**; normal residuals with unequal variances → **Welch's ANOVA**; otherwise → **one-way ANOVA**. P-values were adjusted for testing %s features with the Benjamini-Hochberg false discovery rate (FDR); a feature is significant when its FDR-adjusted p < %g. For significant features, **post hoc tests** (Dunn's test after Kruskal-Wallis, Games-Howell after Welch's ANOVA, Tukey's HSD after ANOVA) show which pairs of groups differ. Effect sizes: η² (ANOVA) or rank ε² (Kruskal-Wallis), the share of variation explained by group.", fn(length(feats)), thr$p))
@@ -1049,6 +1408,7 @@ if (multi) {
       read_tab("One row per feature and pair of groups. The post hoc p-values are adjusted for the number of pairs within each feature, and are only meaningful when the overall test is significant (last column). The pairwise sections below use a different, complementary approach (see the note there).")
     }
   }
+  folder("04 All groups/3 Elastic net")
   head_md(2, "Multinomial elastic net")
   say(sprintf("A single elastic-net model was fitted to classify the samples into all %d groups at once (multinomial logistic regression with %s as the reference group).", length(gp$order), gp$order[1]))
   enet_section(ov$enet, 2, "all groups", gp$order)
@@ -1082,10 +1442,13 @@ for (nm in names(res$pairs)) {
   head_md(2, nm)
   say(sprintf("**%s** (n = %d) compared with the reference **%s** (n = %d); %s features.", g1, r$n[1], g2, r$n[2], fn(length(feats))))
 
+  pfolder <- function(s) folder(sprintf("05 Comparisons/%s/%s", nm, s))
+  pfolder("1 OPLS-DA")
   head_md(3, "Multivariate model (OPLS-DA)")
   say("OPLS-DA (orthogonal partial least squares discriminant analysis) is a supervised model for two groups that separates the variation related to the group difference (one predictive component) from variation unrelated to it (orthogonal components), which makes the group difference easier to see and to interpret than in PLS-DA (Trygg and Wold, 2002; Thévenot et al., 2015).")
   pls_section(r$pls, 3, nm, c(g1, g2))
 
+  pfolder("2 Fold changes and tests")
   head_md(3, "Fold changes and statistical tests")
   if (is.null(tb[["FDR-adjusted p-value"]])) {
     why_not("The statistical tests could not be computed", "See the analysis log for the error message.")
@@ -1129,6 +1492,27 @@ for (nm in names(res$pairs)) {
         bigfc$Feature, 2^abs(bigfc[["log2 fold change"]]), if (bigfc[["log2 fold change"]] > 0) "higher" else "lower", g1))
     }
     shows(sh)
+    # Volcano features: group means, fold change, effect size and a plain reading;
+    # the page lists those passing the fold-change threshold or the FDR (either), Excel all
+    fc_ok <- !is.na(lfc) & (lfc >= log2(thr$up) | lfc <= log2(thr$down))
+    p_ok <- !is.na(padj) & padj < thr$p
+    keep_cols <- intersect(c("Feature", sprintf("Mean (%s)", c(g1, g2)), "Fold change", "log2 fold change",
+                             "Effect size measure", "Effect size", "Effect size 95% CI lower", "Effect size 95% CI upper",
+                             "Effect size magnitude", "FDR-adjusted p-value"), names(tb))
+    vt <- tb[, keep_cols, drop = FALSE]
+    vt[["Passes fold change"]] <- fc_ok
+    vt[["Significant (FDR)"]] <- p_ok
+    vt$Interpretation <- sprintf("%.2f-fold %s in %s (%s the fold-change threshold); %s (FDR-adjusted p = %s)%s",
+      2^abs(lfc), ifelse(lfc >= 0, "higher", "lower"), g1, ifelse(fc_ok, "beyond", "within"),
+      ifelse(p_ok, "significant", "not significant"), vapply(padj, fp, ""),
+      if (!is.null(tb[["Effect size"]])) ifelse(is.na(tb[["Effect size"]]), "",
+        sprintf("; %s effect (%s = %.2f)", tb[["Effect size magnitude"]], tb[["Effect size measure"]], tb[["Effect size"]])) else "")
+    vt <- vt[order(padj, -abs(lfc)), , drop = FALSE]
+    shown <- vt[fc_ok[order(padj, -abs(lfc))] | p_ok[order(padj, -abs(lfc))], , drop = FALSE]
+    tab(shown, sprintf("Features of %s that pass the fold-change threshold or are significant (%s), sorted by FDR-adjusted p-value; the Excel download lists all %s features.", nm, sig_rule, fn(nrow(vt))),
+        paste("Volcano features", nm), xl = vt)
+    read_tab(sprintf("One row per feature that passes **either** criterion of the volcano plot: a fold change beyond the thresholds (%s) **or** %s. Features passing both are the coloured points of the volcano plot. *Mean* columns are mean normalized intensities (before log transformation); *Fold change* = mean(%s) / mean(%s) and *log2 fold change* its base-2 logarithm (1 = twice as high, −1 = half). The *Effect size* (%s) measures the size of the difference relative to the variation within the groups, with its 95%% confidence interval and its magnitude (sampsizer benchmarks). *Interpretation* puts these together in words. The Excel workbook holds this table with every feature.",
+      fc_rule, sig_rule, g1, g2, if (length(esm <- unique(stats::na.omit(tb[["Effect size measure"]])))) and(esm) else "not available"))
     if (!nsig) {
       mw <- 2 / choose(sum(r$n), r$n[1])
       why_not("No feature is significant after FDR correction",
@@ -1155,6 +1539,7 @@ for (nm in names(res$pairs)) {
     }
   }
 
+  pfolder("3 ROC")
   head_md(3, "ROC analysis of single features")
   if (is.null(tb$AUC)) {
     why_not("ROC analysis could not be computed", "See the analysis log for the error message.")
@@ -1197,6 +1582,7 @@ for (nm in names(res$pairs)) {
     }
   }
 
+  pfolder("4 Elastic net")
   head_md(3, "Elastic-net classifier")
   say(sprintf("The ROC curves above judge features one at a time. A **penalised (regularised) logistic regression** combines features into one classifier for %s versus %s while selecting the few that carry most of the information, and is evaluated on samples it was not trained on.", g1, g2))
   enet_section(r$enet, 3, nm, c(g2, g1))
@@ -1245,6 +1631,7 @@ for (nm in names(res$pairs)) {
 #| results: asis
 #| label: synthesis
 if (length(res$pairs) >= 2L) {
+  folder("06 Synthesis across comparisons")
   head_md(1, "Synthesis across comparisons")
   sig <- lapply(res$pairs, function(r) {
     tb <- r$table
@@ -1304,7 +1691,7 @@ if (length(res$pairs) > 1)
   lim <- c(lim, sprintf("**Several comparisons.** The false discovery rate is controlled within each of the %d comparisons, not over all of them together, so across the whole report somewhat more false positives are expected than the nominal %g.", length(res$pairs), thr$p))
 if (!is.null(inp$balance) && isTRUE(inp$balance$p < 0.05))
   lim <- c(lim, sprintf("**Groups and batches are partly confounded** (Fisher's exact test p = %s). Group differences may partly reflect batch differences that preprocessing could not remove.", fp(inp$balance$p)))
-if (!is.null(res$pca$eta_batch) && any(res$pca$eta_batch[["R-squared"]][1:min(3, nrow(res$pca$eta_batch))] >= 0.06))
+if (!is.null(res$pca$eta_batch) && any(res$pca$eta_batch[["Eta-squared"]][1:min(3, nrow(res$pca$eta_batch))] >= 0.06))
   lim <- c(lim, "**Residual batch effects.** Batch still explains a noticeable share of the main principal components after preprocessing (@sec-qc).")
 if (identical(p$drift_method, "none"))
   lim <- c(lim, "**No drift or batch correction.** Signal drift along the run, if present, remains in the data and can mimic or mask group differences.")
@@ -1312,8 +1699,8 @@ if (length(res$pairs) && min(unlist(lapply(res$pairs, `[[`, "n"))) < 10)
   lim <- c(lim, sprintf("**Small groups.** The smallest group compared has %d samples: tests have little power for moderate differences, multivariate and penalised models are unstable, and AUC estimates have wide uncertainty.", min(unlist(lapply(res$pairs, `[[`, "n")))))
 if (!is.null(res$pca$qc) && isTRUE(res$pca$qc$offset > 1))
   lim <- c(lim, "**QC samples are not central** to the study samples in the PCA, so they may not represent all groups; QC-based corrections and filters may then favour some groups' features.")
-if (res$prep$imputed / prod(dim(di$data_corrected)) > 0.1)
-  lim <- c(lim, sprintf("**Much imputation.** %s of the values were imputed; features with many imputed values in one group can appear more significant than their measured values support.", pct(100 * res$prep$imputed / prod(dim(di$data_corrected)))))
+if (res$prep$imputed / res$prep$imputed_cells > 0.1)
+  lim <- c(lim, sprintf("**Much imputation.** %s of the values were imputed; features with many imputed values in one group can appear more significant than their measured values support.", pct(100 * res$prep$imputed / res$prep$imputed_cells)))
 say(paste0("- ", lim, collapse = "\n"))
 ```
 
@@ -1325,14 +1712,19 @@ say("**Software.** Preprocessing used dimsprepr ", res$meta$versions[["dimsprepr
     " in ", R.version.string, ", with ropls ", res$meta$versions[["ropls"]], " (PLS-DA/OPLS-DA), glmnet ", res$meta$versions[["glmnet"]],
     " (elastic net) and pROC ", res$meta$versions[["pROC"]], " (ROC curves). The random seed was ", res$meta$seed,
     ", so the cross-validation folds, permutation tests and bootstrap intervals are reproducible.")
-say("**Statistical methods in brief.** Preprocessing: zeros treated as missing; modified 80% rule; QC-based drift and batch correction; imputation of the remaining missing values; normalization; log transformation; QC RSD and variance filters; auto-scaling (PCA, tests, elastic net) and Pareto scaling (PLS-DA/OPLS-DA). Exploration: PCA with one-way ANOVA of the scores on group and batch. Supervised models: PLS-DA (all groups) and OPLS-DA (pairs) with up to 10-fold cross-validation (fewer folds when there are fewer samples) and 100 permutations. Univariate: automatic test selection (t-tests, Mann-Whitney, ANOVA, Welch's ANOVA, Kruskal-Wallis, with post hoc tests), effect sizes with 95% confidence intervals, Benjamini-Hochberg FDR. ROC: single-feature AUC with DeLong intervals and Youden cut-offs. Elastic net: α = 0.5, λ by cross-validated deviance with the one-standard-error rule, hold-out or out-of-fold evaluation.")
+say("**Statistical methods in brief.** Preprocessing: zeros treated as missing; modified 80% rule; ",
+    switch(p$drift_method, none = "no drift or batch correction", ComBat = "ComBat batch correction",
+           sprintf("%s drift and batch correction with %s", if ((p$drift_args$sample_weight %||% 0) > 0) "QC- and study-sample-based" else "QC-based",
+                   drift_lab(p$drift_method))),
+    if (align) ", then ComBat alignment of the study-sample batches",
+    "; QC RSD filter on the measured, corrected values; normalization; imputation of the remaining missing values; log transformation; variance filter over the study samples; auto-scaling (PCA, tests, elastic net) and Pareto scaling (PLS-DA/OPLS-DA). Exploration: PCA with one-way ANOVA of the scores on group and batch. Supervised models: PLS-DA (all groups) and OPLS-DA (pairs) with up to 10-fold cross-validation (fewer folds when there are fewer samples) and 100 permutations. Univariate: automatic test selection (t-tests, Mann-Whitney, ANOVA, Welch's ANOVA, Kruskal-Wallis, with post hoc tests), effect sizes with 95% confidence intervals, Benjamini-Hochberg FDR. ROC: single-feature AUC with DeLong intervals and Youden cut-offs. Elastic net: α = 0.5, λ by cross-validated deviance with the one-standard-error rule, hold-out or out-of-fold evaluation.")
 thr_tab <- data.frame(
   Threshold = c("Significance (FDR-adjusted p)", "Multiple-testing correction", "Fold change, higher", "Fold change, lower",
                 "VIP", "AUC (criterion in integrated tables)", "Reference group", "Group order", "Seed"),
   Value = c(thr$p, thr$p_adjust, thr$up, signif(thr$down, 3), thr$vip, thr$auc,
             gp$ref %||% "none (alphabetical)", paste(gp$order, collapse = ", "), res$meta$seed))
 tab(thr_tab, "Thresholds and settings shared by all analyses.", "Analysis thresholds")
-read_tab("The thresholds used by every table and figure of the report. They can be changed when calling render_metabolomics(): fold-change thresholds through run_foldchange = list(up, down), significance through run_diff = list(test_alpha, p_adjust_method), VIP through run_auc = list(min_vip).")
+read_tab("The thresholds used by every table and figure of the report. They can be changed when calling render_metabolomics(): fold-change thresholds with run_foldchange(up = , down = ), significance with run_diff(test_alpha = , p_adjust_method = ), VIP with run_auc(min_vip = ).")
 if (length(over)) {
   ovt <- do.call(rbind, lapply(names(over), function(f) data.frame(Function = f, Argument = names(over[[f]]),
     Value = vapply(over[[f]], function(v) paste(deparse(v), collapse = " "), ""))))
@@ -1346,6 +1738,7 @@ if (length(over)) {
 - Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate. *Journal of the Royal Statistical Society B* 57:289-300.
 - Breiman L, Friedman J, Olshen R, Stone C (1984). *Classification and Regression Trees*. Wadsworth.
 - Broadhurst D, et al. (2018). Guidelines and considerations for the use of system suitability and quality control samples in mass spectrometry assays applied in untargeted clinical metabolomic studies. *Metabolomics* 14:72.
+- Chong IG, Jun CH (2005). Performance of some variable selection methods when multicollinearity is present. *Chemometrics and Intelligent Laboratory Systems* 78:103-112.
 - Cohen J (1988). *Statistical Power Analysis for the Behavioral Sciences*, 2nd ed. Erlbaum.
 - DeLong ER, DeLong DM, Clarke-Pearson DL (1988). Comparing the areas under two or more correlated ROC curves. *Biometrics* 44:837-845.
 - Dieterle F, et al. (2006). Probabilistic quotient normalization as robust method to account for dilution of complex biological mixtures. *Analytical Chemistry* 78:4281-4290.
@@ -1355,11 +1748,15 @@ if (length(over)) {
 - Hackstadt AJ, Hess AM (2009). Filtering for increased power for microarray data analysis. *BMC Bioinformatics* 10:11.
 - Hastie T, Tibshirani R, Friedman J (2009). *The Elements of Statistical Learning*, 2nd ed. Springer.
 - Hosmer DW, Lemeshow S (2000). *Applied Logistic Regression*, 2nd ed. Wiley.
+- Johnson WE, Li C, Rabinovic A (2007). Adjusting batch effects in microarray expression data using empirical Bayes methods. *Biostatistics* 8:118-127.
 - Kirwan JA, et al. (2013). Characterising and correcting batch variation in an automated direct infusion mass spectrometry (DIMS) metabolomics workflow. *Analytical and Bioanalytical Chemistry* 405:5147-5157.
 - Thévenot EA, et al. (2015). Analysis of the human adult urinary metabolome variations with age, body mass index, and gender by implementing a comprehensive workflow for univariate and OPLS statistical analyses. *Journal of Proteome Research* 14:3322-3335.
+- Sawilowsky SS (2009). New effect size rules of thumb. *Journal of Modern Applied Statistical Methods* 8:597-599.
 - Trygg J, Wold S (2002). Orthogonal projections to latent structures (O-PLS). *Journal of Chemometrics* 16:119-128.
+- Vynck M, et al. (2026). Robust metabolomics data normalization across scales and experimental designs. *Analytical Chemistry* 98:17627-17637.
 - van den Berg RA, et al. (2006). Centering, scaling, and transformations: improving the biological information content of metabolomics data. *BMC Genomics* 7:142.
 - Westerhuis JA, et al. (2008). Assessment of PLSDA cross validation. *Metabolomics* 4:81-89.
+- Wold S, Sjöström M, Eriksson L (2001). PLS-regression: a basic tool of chemometrics. *Chemometrics and Intelligent Laboratory Systems* 58:109-130.
 - Zou H, Hastie T (2005). Regularization and variable selection via the elastic net. *Journal of the Royal Statistical Society B* 67:301-320.
 
 # Analysis log

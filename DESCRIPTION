@@ -14,7 +14,12 @@ Description: Generate publication-ready statistical tables and figures
     correction (Firth, 1993) <doi:10.1093/biomet/80.1.27>, penalized
     regression (Friedman, Hastie and Tibshirani, 2010)
     <doi:10.18637/jss.v033.i01>, linear mixed-effects models (Bates et al.,
-    2015) <doi:10.18637/jss.v067.i01>, actor-partner interdependence models
+    2015) <doi:10.18637/jss.v067.i01>, generalized linear mixed models for
+    blocked experiments, generalized estimating equations for repeated
+    measurements with the small-sample correction of Mancl and DeRouen (2001)
+    <doi:10.1111/j.0006-341X.2001.00126.x>, Kaplan-Meier, log-rank and Cox
+    proportional-hazards analysis of time-to-event data, actor-partner
+    interdependence models
     for dyadic data fitted by generalized estimating equations (Loeys et al.,
     2014) <doi:10.1111/pere.12028>, principal component and principal
     coordinate analysis with permutational multivariate analysis of variance
@@ -61,7 +66,7 @@ Suggests:
     caret,
     contentValidity,
     data.table,
-    dimsprepr,
+    dimsprepr (>= 1.0.0.9000),
     DT,
     foreach,
     ggdendro,
@@ -79,13 +84,14 @@ Suggests:
     quarto,
     rmarkdown,
     ropls,
+    survival,
     testthat (>= 3.0.0),
     vegan,
     withr
 VignetteBuilder:
     knitr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)

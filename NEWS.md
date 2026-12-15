@@ -2,9 +2,19 @@
 
 ## Breaking changes
 
+* `render_metabolomics()`: every setting is written inside the function it
+  belongs to, e.g. `render_metabolomics("f.csv", "m.csv",
+  run_DIpreprocess(qc_types = "QC", rsd_threshold = 0.2), run_foldchange(up = 2))`
+  (`run_foldchange = list(up = 2)` still works). `sample_id_col`, `group_col`,
+  `batch_col`, `injection_col`, `qc_types`, `blank_types`, `normalize_method`,
+  `norm_factor_col` and `normalize_qc_method` moved into `run_DIpreprocess()`;
+  `control_group` and `group_order` are replaced by
+  `run_foldchange(arrange = )`, which sets the direction of every comparison;
+  `cores` by `run_diff(num_cores = )`. Given on their own, they stop with a
+  message saying where they belong.
 * `render_metabolomics()`: `get_volcanodata` is no longer a valid override
   (the workflow no longer calls it), and arguments that choose the groups
-  compared (e.g. `run_foldchange(arrange, filter)`) or the thresholds shared
+  compared (e.g. `run_foldchange(filter)`) or the thresholds shared
   by several steps (e.g. `plot_volcano(up, down, pval)`) can no longer be
   overridden. Thresholds are set once, in `run_foldchange` (`up`, `down`),
   `run_diff` (`test_alpha`, `p_adjust_method`) and `run_auc` (`min_vip`), so
@@ -27,6 +37,87 @@
 
 ## New features
 
+* `render_metabolomics()` adds dimsprepr's diagnostic plots to the report,
+  each with its callouts: missing values by sample, group and batch
+  (`plot_missing()`); before and after drift/batch correction, the QC RSD
+  with the D-ratio (`plot_qc_rsd()`), the PCA by injection order
+  (`plot_pca_beforeafter()`), Westgard control charts (`plot_qc_trend()`) and
+  QC intensity tolerance windows (`plot_qc_metrics()`); the mean-SD relation
+  before and after transformation (`plot_meansd_beforeafter()`); Hotelling's
+  T2 and DModX outliers of the final data (`plot_qc_pca()`); and
+  pre-analytical quality markers (`plot_qc_markers()`), when their features
+  are named, e.g. `plot_qc_markers(plot_what = c(...))`. Each plot takes its
+  own settings, like the other steps. Needs dimsprepr 1.0.0.9000 or later.
+
+* New functions for designed experiments, such as bioassays run as a
+  randomized complete block design:
+  * `run_glmm()` compares groups on a binomial (events out of trials) or
+    count outcome with a generalized linear mixed model (lme4), with random
+    intercepts for blocks and, by default, for each unit to absorb
+    overdispersion. It reports the overall group test and pairwise
+    comparisons (odds or rate ratios) with both likelihood-ratio and Wald
+    p-values; the likelihood ratio drives the adjusted p-values, because the
+    Wald test collapses when a group has no events. Observed summaries use
+    the unit as replicate (mean, SD, SE, t interval) and can add the
+    percentage reduction against a control (Abbott, 1925).
+    `plot_glmm()` draws the units with the model estimates, or the pairwise
+    ratios.
+  * `run_gee()` analyses repeated measurements of the same units with
+    generalized estimating equations (exchangeable, AR(1) or independence
+    working correlation; binomial, Poisson or gaussian), with the
+    Mancl-DeRouen small-sample correction and t/F tests by default. It gives
+    Type III tests of group, time and their interaction, and group
+    comparisons at each time. It stops with advice when the model has at
+    least as many parameters as units, or when a group has no events.
+    Checked against glmtoolbox. `plot_gee()` draws observed means with model
+    trajectories, or the comparisons over time.
+  * `run_survival()` gives Kaplan-Meier medians and restricted mean times,
+    the log-rank test, and Cox hazard ratios with Wald and log-rank p-values,
+    optionally stratified by a block (survival, now in Suggests).
+    `plot_survival()` draws the Kaplan-Meier curves, or the hazard ratios.
+* `render_metabolomics()`: conditioning QC injections given in
+  `run_DIpreprocess(conditioning_qc = )` (sample IDs, or `n` for the first `n`
+  QC injections of every batch; needs dimsprepr with that argument) are
+  reported as conditioning QCs set aside, not as samples excluded by the user,
+  in the preprocessing steps and both audit trails. The QC counts per batch and
+  the check that the QCs bracket the study samples now use the QCs the
+  pipeline kept, and the report suggests `conditioning_qc` when QCs precede
+  the first study sample but none were set aside.
+* `render_metabolomics()`: with the sample missingness check turned off
+  (`run_DIpreprocess(missing_sample_iqr = NULL)`), the report names the samples
+  the default rule would have removed and marks them as kept in the sample
+  audit trail.
+* `render_metabolomics()` report:
+  * one button downloads every figure as a ZIP of 600-dpi PNGs, one folder
+    per section (study design, each preprocessing step, PCA, each comparison
+    and analysis); the per-figure buttons stay.
+  * sample names start hidden in every figure and in the downloads; toggles
+    show the names (samples outside their ellipse, flagged samples) and hide
+    the black rings, and those figures download as currently shown. A ringed
+    point shows one hover text, the ring's, instead of two.
+  * every table has column filters, with a dropdown for columns of up to 15
+    distinct values (numbers too), and a button that resets all filters and
+    the sorting.
+  * long plot titles shrink and wrap to fit the figure, and facet labels fit
+    their strips in the interactive figures.
+  * new figures: the sample missingness check (each sample's missing share
+    against its group's removal threshold) and the variance filter
+    (histogram of feature variances with the cut-off).
+  * new table after each volcano plot: group means, fold change, log2 fold
+    change, effect size with magnitude and a plain-language interpretation of
+    the features that pass the fold-change threshold or the FDR (either); the
+    Excel sheet holds all features.
+  * the distribution figure compares the raw data (no log transformation)
+    with the auto-scaled final data, both for the final samples and features,
+    and moved to its own section after scaling.
+  * the one-way ANOVA tables of the PC scores on batch and group report
+    eta-squared with its sampsizer magnitude (it equals R-squared and partial
+    eta-squared with one factor) and explain why the ANOVA is used and what
+    p < 0.05 means.
+  * the VIP figure explains why the threshold is 1 and how the higher group
+    is determined; the QC RSD before/after plot shows every RSD at its true
+    value with the threshold line; the input-missingness table has a total
+    row; the injection-order plot is drawn in one colour.
 * `run_linreg()` fits linear regression with the arguments of `run_logreg()`
   (`confounders`, `indep`, `ref_levels`, `remove`, `crude`, `iterate`,
   `stepwise`, `add_vif`) plus HC3 robust standard errors (`robust`). It
@@ -104,6 +195,15 @@
 
 ## Bug fixes
 
+* `render_metabolomics()` follows dimsprepr's new preprocessing order (drift
+  correction, QC-RSD filter on the measured corrected values, normalization,
+  imputation, transformation, variance filter over the study samples). It
+  stopped with "'x' must be a matrix or data frame" in `run_filterRSD()`,
+  because `data_imputed` now holds only the final features. The report's
+  preprocessing sections are in the new order too.
+* `plot_scree()`: the variance and cumulative labels of PC1, which have the
+  same value, were drawn on top of each other. With both shown, variance
+  labels now sit below their points and cumulative labels above.
 * `run_assoc()` returned `NA` for Cramer's V (with magnitude `"unknown"`) on
   every table larger than 2x2, and `NA` for the 2x2 interpretation, because
   effectsize 1.0 renamed the estimate columns (`Cramers_v_adjusted`,

@@ -170,3 +170,27 @@ test_that("plot_diff hides post-hoc brackets when the adjusted omnibus p is not 
   }, "")
   expect_true(any(grepl("adj. p", lab, fixed = TRUE)))
 })
+
+test_that("plot_glmm, plot_gee and plot_survival build every type", {
+  set.seed(1)
+  d <- expand.grid(time = c(5, 30, 120), cond = c("U", "B", "T"), colony = paste0("C", 1:5),
+                   stringsAsFactors = FALSE)
+  d$arena <- paste(d$colony, d$cond)
+  d$inside <- rbinom(nrow(d), 20, plogis(-1 + c(U = 0, B = -0.2, T = -1)[d$cond] + 0.3 * log(d$time / 30)))
+  g <- run_gee(d, "inside", "cond", "time", "arena", trials = 20, time_effect = "log")
+  expect_built(plot_gee(g))
+  expect_built(plot_gee(g, type = "contrasts"))
+  expect_built(plot_gee(run_gee(d, "inside", "cond", "time", "arena", trials = 20, interaction = FALSE),
+                        type = "contrasts"))
+  skip_if_not_installed("lme4")
+  r <- suppressWarnings(run_glmm(d[d$time == 120, ], y = "inside", group = "cond", trials = 20,
+                                 random = "colony"))
+  expect_built(plot_glmm(r))
+  expect_built(plot_glmm(r, type = "comparisons"))
+  skip_if_not_installed("survival")
+  s <- d[d$time == 120, ]
+  s$event <- rep(c(1, 1, 0), 5)
+  sv <- suppressWarnings(run_survival(s, "inside", "event", "cond"))
+  expect_built(plot_survival(sv))
+  expect_built(plot_survival(sv, type = "forest"))
+})

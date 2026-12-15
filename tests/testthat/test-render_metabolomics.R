@@ -54,8 +54,11 @@ test_that("function overrides are validated", {
   expect_equal(pondeR:::.wf_check_overrides(list(run_foldchange = list(up = 2)))$run_foldchange$up, 2)
   expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(upp = 2))), "not allowed")
   expect_error(pondeR:::.wf_check_overrides(list(run_foo = list(a = 1))), "Unknown function")
-  expect_error(pondeR:::.wf_check_overrides(list(run_pca = c(1, 2))), "named list")
+  expect_error(pondeR:::.wf_check_overrides(list(run_pca = c(1, 2))), "Name every argument")
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = list(x = 1))), "not allowed")
+  # dimsprepr's diagnostic plots take settings, but not the data or the pipeline's rule
+  expect_equal(pondeR:::.wf_check_overrides(list(plot_qc_markers = list(plot_what = "m1")))$plot_qc_markers$plot_what, "m1")
+  expect_error(pondeR:::.wf_check_overrides(list(plot_missing = list(threshold = 0.5))), "not allowed")
   expect_equal(pondeR:::.wf_merge(list(a = 1, b = 2), list(b = NULL))$b, NULL)
   # the workflow sets the groups compared and the shared thresholds itself
   expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(filter = "A"))), "not allowed")
@@ -69,22 +72,38 @@ test_that("function overrides are validated", {
                "more than once")
   # run_foldchange arrange: arrange[1] / arrange[2], the last group is the reference
   a <- pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Case", "Ctrl"), up = 2)),
-                            c("Ctrl", "Case"), NULL, NULL)
+                            c("Ctrl", "Case"))
   expect_equal(a$over$run_foldchange, list(up = 2))
   gp <- pondeR:::.wf_groups(c("Ctrl", "Case"), a$control_group, a$group_order)
   expect_equal(names(gp$pairs), "Case vs Ctrl")
   # an auto-detected control never overrides the order arrange asks for
   b <- pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Normal", "Sick"))),
-                            c("Normal", "Sick"), NULL, NULL)
+                            c("Normal", "Sick"))
   expect_equal(names(pondeR:::.wf_groups(c("Normal", "Sick"), b$control_group, b$group_order)$pairs),
                "Normal vs Sick")
-  expect_error(pondeR:::.wf_arrange(list(run_foldchange = list(arrange = c("Case", "Ctrl"))),
-                                    c("Ctrl", "Case"), "Case", NULL), "last group")
   expect_error(pondeR:::.wf_arrange(list(run_foldchange = list(arrange = "Case")),
-                                    c("Ctrl", "Case"), NULL, NULL), "at least two")
+                                    c("Ctrl", "Case")), "at least two")
   thr <- pondeR:::.wf_thresholds(list(run_foldchange = list(up = 2), run_diff = list(test_alpha = 0.01)))
   expect_equal(c(thr$up, thr$down, thr$p), c(2, 0.5, 0.01))
   expect_error(pondeR:::.wf_thresholds(list(run_foldchange = list(up = 0.5))), "up > 1")
+})
+
+test_that("steps written as calls are read, not run, and misplaced settings are pointed home", {
+  th <- 0.2
+  st <- pondeR:::.wf_steps(rlang::quos(
+    run_DIpreprocess(qc_types = "QC", rsd_threshold = th, blank_types = NULL),
+    pondeR::run_pls(),                       # run as written, this would fail: no data
+    run_diff = list(test_alpha = 0.01)))
+  expect_named(st, c("run_DIpreprocess", "run_pls", "run_diff"))
+  expect_equal(st$run_DIpreprocess, list(qc_types = "QC", rsd_threshold = 0.2, blank_types = NULL))
+  expect_equal(st$run_pls, list())
+  expect_equal(st$run_diff, list(test_alpha = 0.01))
+  expect_null(pondeR:::.wf_step_name(quote(read.csv("m.csv"))))
+  expect_error(pondeR:::.wf_check_overrides(list(normalize_method = "sum")),
+               "write run_DIpreprocess\\(normalize_method = \\.\\.\\.\\)")
+  expect_error(pondeR:::.wf_check_overrides(list(control_group = "A")), "run_foldchange\\(arrange")
+  expect_error(pondeR:::.wf_check_overrides(pondeR:::.wf_steps(rlang::quos(run_pca(2)))),
+               "Name every argument of run_pca")
 })
 
 test_that("sample types, reference group and comparison direction are detected", {
@@ -113,10 +132,82 @@ test_that("an 'Injection' column is found and too few QCs skip drift correction 
                             "Sample", "Group", "Batch", "InjectionSequence")
   expect_equal(w$cols$injection, "Injection")
   pp <- pondeR:::.wf_preprocess(w, pondeR:::.wf_types(meta$Group, "QC", NULL),
-                                list(normalize_method = "median", norm_factor_col = NULL,
-                                     normalize_qc_method = "none"), list())
+                                list(run_DIpreprocess = list(normalize_method = "median")))
   expect_equal(pp$di$parameters$drift_method, "none")
   expect_true(any(grepl("too few QC injections", pp$log$Reason)))
+})
+
+test_that("with the sample check turned off, the samples it would remove are kept and reported", {
+  d <- withr::local_tempdir(); m <- make_files(d)
+  feat <- m$feat
+  feat[2, 3:10] <- 0                                   # S2 (a study sample): a failed injection
+  w <- pondeR:::.wf_prepare(cbind(Sample = m$meta$Sample, feat), m$meta, NULL, NULL, NULL,
+                            "Sample", "Group", "Batch", "InjectionSequence")
+  ty <- pondeR:::.wf_types(w$metadata$Group, "QC", NULL)
+  on  <- pondeR:::.wf_preprocess(w, ty, list())
+  off <- pondeR:::.wf_preprocess(w, ty, list(run_DIpreprocess = list(missing_sample_iqr = NULL)))
+  expect_equal(on$di$samples_removed, "S2")
+  expect_length(off$di$samples_removed, 0)
+  expect_equal(pondeR:::.wf_prep_detail(off$di, w, ty)$sample_check_kept, "S2")
+  expect_length(pondeR:::.wf_prep_detail(on$di, w, ty)$sample_check_kept, 0)
+})
+
+test_that("the re-computed filters follow dimsprepr's order and reproduce its features", {
+  d <- withr::local_tempdir(); m <- make_files(d)
+  w <- pondeR:::.wf_prepare(cbind(Sample = m$meta$Sample, m$feat), m$meta, NULL, NULL, NULL,
+                            "Sample", "Group", "Batch", "InjectionSequence")
+  ty <- pondeR:::.wf_types(w$metadata$Group, "QC", NULL)
+  di <- pondeR:::.wf_preprocess(w, ty, list())$di
+  pd <- pondeR:::.wf_prep_detail(di, w, ty)
+  expect_true(pd$consistent)
+  # the RSD is judged on every drift-corrected feature, the variance on those that passed it
+  expect_setequal(names(pd$rsd), colnames(di$data_corrected))
+  expect_setequal(names(pd$variance), pd$rsd_kept)
+  expect_equal(pd$imputed_cells, nrow(di$data_corrected) * length(pd$rsd_kept))
+})
+
+test_that("conditioning QCs are set aside as such, not as outliers, and leave the sample check", {
+  skip_if_not("conditioning_qc" %in% names(formals(dimsprepr::run_DIpreprocess)))
+  d <- withr::local_tempdir(); m <- make_files(d)
+  w <- pondeR:::.wf_prepare(cbind(Sample = m$meta$Sample, m$feat), m$meta, NULL, NULL, NULL,
+                            "Sample", "Group", "Batch", "InjectionSequence")
+  ty <- pondeR:::.wf_types(w$metadata$Group, "QC", NULL)
+  pp <- pondeR:::.wf_preprocess(w, ty, list(run_DIpreprocess = list(conditioning_qc = 1)))
+  cq <- pp$di$parameters$conditioning_qc
+  expect_setequal(cq, c("S1", "S41", "S81"))               # the first QC of each batch
+  expect_null(pp$di$parameters$outliers)
+  expect_false(any(cq %in% rownames(pp$di$metadata)))
+  sc <- pondeR:::.wf_prep_detail(pp$di, w, ty)$sample_check
+  expect_gt(length(sc), 0)
+  expect_false(any(cq %in% names(sc)))
+})
+
+test_that("figures hide sample names, fit long titles and get toggles", {
+  pondeR:::.wf_reset(withr::local_tempdir())
+  st <- pondeR:::.wf_state
+  st$samples <- c("S1", "S2", "S3")
+  d <- data.frame(Sample = c("S1", "S2", "S3"), x = 1:3, y = 1:3)
+  p <- ggplot2::ggplot(d, ggplot2::aes(.data$x, .data$y)) + ggplot2::geom_point() +
+    ggplot2::geom_point(data = d[1, ], shape = 1, size = 4, colour = "black") +
+    ggplot2::geom_text(data = d[2, ], ggplot2::aes(label = .data$Sample)) +
+    ggplot2::geom_text(ggplot2::aes(label = "not a sample")) +
+    ggplot2::labs(title = strrep("A rather long title ", 10)) + pondeR:::.wf_theme(11)
+  expect_length(pondeR:::.wf_drop_names(p)$layers, 3)   # only the sample-name labels go
+  expect_match(pondeR:::.wf_fit(p, 4)$labels$title, "\n", fixed = TRUE)
+  skip_if_not_installed("plotly")
+  h <- pondeR:::.wf_plotly(pondeR:::.wf_hover(p, "Sample"), "cap", 4, 3, "wf-fig-1")
+  expect_true(attr(h, "toggles"))
+  expect_match(h, "Show sample names", fixed = TRUE)
+  expect_match(h, "Show black circles", fixed = TRUE)
+})
+
+test_that("tables get a dropdown for columns with few values, and a reset button", {
+  pondeR:::.wf_reset(withr::local_tempdir())
+  out <- capture.output(pondeR:::.wf_tab(data.frame(g = c("a", "b", "a"), v = c(0.5, 1.25, 0.5), z = 1:3),
+                                         "cap", id = "t1"))
+  expect_true(any(grepl("wfReset('t1')", out, fixed = TRUE)))
+  expect_true(any(grepl('data-type=\\\\"factor\\\\"', out)))
+  expect_equal(pondeR:::.wf_state$tables[[1]]$data$v, c(0.5, 1.25, 0.5))   # Excel keeps numbers
 })
 
 test_that("assets are injected into the page byte for byte", {
@@ -141,8 +232,7 @@ test_that("every analysis of a comparison agrees with its feature table", {
                             "Sample", "Group", "Batch", "InjectionSequence")
   ty <- pondeR:::.wf_types(w$metadata$Group, "QC", NULL)
   thr <- pondeR:::.wf_thresholds(list())
-  pp <- pondeR:::.wf_preprocess(w, ty, list(normalize_method = "median", norm_factor_col = NULL,
-                                            normalize_qc_method = "none"), list())
+  pp <- pondeR:::.wf_preprocess(w, ty, list(run_DIpreprocess = list(normalize_method = "median")))
   res <- suppressMessages(pondeR:::.wf_analyse(pp, w, ty, NULL, NULL, thr, list(), cores = 1L, seed = 1))
   expect_named(res$pairs, "B vs A")                      # later vs earlier: A is the reference
   tb <- res$pairs[[1]]$table
@@ -157,16 +247,13 @@ test_that("every analysis of a comparison agrees with its feature table", {
 
 test_that("render_metabolomics writes one standalone report into results/", {
   skip_on_cran(); skip_if_not_installed("quarto"); skip_if(is.null(quarto::quarto_path()))
-  # Quarto renders in a fresh R process, which needs the *installed* current pondeR
-  inst <- find.package("pondeR", lib.loc = .libPaths(), quiet = TRUE)
-  same <- length(inst) == 1 && file.exists(file.path(inst, "workflows", "metabolomics_report.qmd")) &&
-    identical(readLines(file.path(inst, "workflows", "metabolomics_report.qmd")),
-              readLines(system.file("workflows", "metabolomics_report.qmd", package = "pondeR")))
-  skip_if_not(same,
-              "install the current pondeR (devtools::install()) to run this test")
+  # Quarto's R process loads this same pondeR (installed, or the source under load_all())
   d <- withr::local_tempdir(); make_files(d)
+  # a step right after `features` (workbook, combined table) is read, not taken as metadata
+  expect_error(suppressWarnings(suppressMessages(render_metabolomics(
+    file.path(d, "none.xlsx"), run_foldchange(up = 2), metadata_sheet = "m"))), "features file not found")
   out <- suppressMessages(render_metabolomics(
-    file.path(d, "feat.csv"), file.path(d, "meta.csv"), qc_types = "QC"))
+    file.path(d, "feat.csv"), file.path(d, "meta.csv"), run_DIpreprocess(qc_types = "QC")))
   expect_true(file.exists(out))
   expect_equal(normalizePath(dirname(out)), normalizePath(file.path(d, "results")))
   expect_equal(sort(list.files(file.path(d, "results"))), c("feat_report.html", "feat_results.rds"))

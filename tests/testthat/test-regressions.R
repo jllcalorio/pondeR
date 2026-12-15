@@ -16,9 +16,9 @@ test_that("every text size follows base_size, and explicit sizes win", {
 
 test_that("no plot function keeps the old size arguments", {
   plots <- c("plot_apim", "plot_bar", "plot_correldiff", "plot_dend", "plot_diff",
-             "plot_fcmetric", "plot_heatmap", "plot_linreg",
+             "plot_fcmetric", "plot_gee", "plot_glmm", "plot_heatmap", "plot_linreg",
              "plot_meanmap", "plot_mixedmodel", "plot_multi_y", "plot_oddsratio",
-             "plot_relabund", "plot_scree", "plot_volcano", "run_auc")
+             "plot_relabund", "plot_scree", "plot_survival", "plot_volcano", "run_auc")
   for (fn in plots) {
     a <- formals(get(fn))
     expect_false(any(c("global_font_size", "zoom") %in% names(a)), info = fn)
