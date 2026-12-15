@@ -70,6 +70,8 @@ all_numeric <- function(df, used = NULL) {
   nm <- names(df)[vapply(df, is.numeric, TRUE)]
   nm[!nm %in% used & !tolower(nm) %in% META_NAMES]
 }
+# The chosen data columns, or every numeric column not picked for another input
+feat_cols <- function(v, ctx) v$feat %||% all_numeric(ctx$data, v$.used)
 meta_arg <- function(v) if (identical(v$src, "di")) NULL else quote(data)
 # With a dimsprepr result the QC labels must stay excluded when other groups are
 qc_plus <- function(v, ctx, x) if (identical(v$src, "di") && length(x)) union(ctx$qc, x) else x
@@ -184,7 +186,7 @@ SPECS <- list(
     c("run_diff", "plot_diff"), "clinical", di = TRUE, icon = "chart-column",
     data_note = "One row per observation: numeric outcome columns and a group column. Paired or repeated data in long format with a subject ID (see the repeated-measures template).",
     inputs = list(
-      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", placeholder = "Choose (all features if empty)"),
+      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", placeholder = "All numeric columns"),
       pick("group", "Group", "cat", default = c("Group", "group", "Treatment", "Time"),
            tip = "The groups to compare. For paired data: the two time points or conditions."),
       lvls("filter", "Leave out these groups", of = "group"),
@@ -206,11 +208,12 @@ SPECS <- list(
     build = function(v, ctx) {
       di <- identical(v$src, "di")
       design <- if (di) "indep" else v$design %||% "indep"
-      need(di || length(v$feat), "Choose at least one outcome.")
+      feat <- if (di) v$feat else feat_cols(v, ctx)
+      need(di || length(feat), "There are no numeric columns to compare: choose the outcome(s).")
       need(design == "rm" || length(v$group), "Choose the group column.")
       need(design != "rm" || (length(v$within) && length(v$subject)), "Repeated measures need the within-subject factor and the subject ID.")
-      multi <- di || length(v$feat) > 1
-      steps <- list(res = mk("run_diff", src_obj(v), outcome = v$feat, group = v$group,
+      multi <- di || length(feat) > 1
+      steps <- list(res = mk("run_diff", src_obj(v), outcome = feat, group = v$group,
                              filter = qc_plus(v, ctx, v$filter),
                              within = if (design == "rm") v$within, subject_id = if (design != "indep") v$subject,
                              paired = design == "paired", test_type = v$test, p_adjust_method = v$padj,
@@ -498,7 +501,7 @@ SPECS <- list(
     inputs = list(
       pick("y", "Outcome", "cat", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
       lvls("ref", "Reference (no event) category", of = "y", multiple = FALSE, required = TRUE, first = TRUE),
-      pick("feat", "Predictors", "any", multiple = TRUE, from = "feat", placeholder = "Choose (all features if empty)"),
+      pick("feat", "Predictors", "any", multiple = TRUE, from = "feat", placeholder = "All numeric columns"),
       pick("conf", "Adjust for", "any", multiple = TRUE, when = list(src = "data"),
            tip = "Confounders kept in every model."),
       sel("mode", "Models", c("One model with all predictors" = "joint",
@@ -510,10 +513,10 @@ SPECS <- list(
       chk("stepwise", "Remove high-VIF predictors stepwise", adv = TRUE, when = list(mode = "joint")),
       chk("plot", "Odds ratio (forest) plot", TRUE, when = list(mode = c("joint", "crude")))),
     build = function(v, ctx) {
-      need(identical(v$src, "di") || length(v$feat), "Choose at least one predictor.")
       need(length(v$ref), "Choose the reference category of the outcome.")
       need(!identical(v$mode, "crude") || is.null(v$conf), "Crude models cannot be adjusted: clear 'Adjust for' or choose another model type.")
-      feat <- v$feat %||% if (identical(v$src, "di")) colnames(ctx$di$data_nonpls)
+      feat <- if (identical(v$src, "di")) v$feat %||% colnames(ctx$di$data_nonpls) else feat_cols(v, ctx)
+      need(length(feat), "There are no numeric predictors: choose the predictors.")
       steps <- list(res = mk("run_logreg", src_obj(v), y = v$y, ref = v$ref, indep = feat, confounders = v$conf,
                              exclude = v$exclude, crude = identical(v$mode, "crude"),
                              iterate = identical(v$mode, "iterate"), apply_firth = v$firth, add_vif = v$vif,
@@ -539,7 +542,7 @@ SPECS <- list(
       pick("pred", "Outcome", "any", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
       lvls("ref", "Reference category (categorical outcome)", of = "pred", multiple = FALSE, first = TRUE,
            tip = "The category the others are compared with; ignored for a numeric outcome."),
-      pick("feat", "Predictors (numeric)", "num", multiple = TRUE, from = "feat", when = list(src = "data")),
+      pick("feat", "Predictors (numeric)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
       txt("alpha", "Alpha (0 = ridge, 1 = LASSO; several allowed)", "0, 0.5, 1",
           tip = "Separate values with commas; the best alpha is kept."),
       sel("lambda", "Lambda", c("1-SE rule (simpler model)" = "1se", "Minimum CV error" = "min")),
@@ -551,13 +554,14 @@ SPECS <- list(
       num("seed", "Random seed", 123, 1, NA, 1)),
     build = function(v, ctx) {
       di <- identical(v$src, "di")
-      need(di || length(v$feat) >= 2, "Choose at least two predictors.")
+      feat <- if (!di) v$feat %||% all_numeric(ctx$data, setdiff(v$.used, v$notpen))  # unpenalised ones stay predictors
+      need(di || length(feat) >= 2, "Choose at least two predictors.")
       alpha <- num_list(v$alpha)
       need(length(alpha) && all(alpha >= 0 & alpha <= 1), "Alpha must be between 0 and 1.")
       meta <- if (di) ctx$di$metadata else ctx$data
       cat_y <- !is.numeric(meta[[v$pred]])
       need(!cat_y || length(v$ref), "Choose the reference category of the outcome.")
-      list(res = mk("run_regreg", if (di) quote(di) else cols_of(quote(data), v$feat), metadata = meta_arg(v),
+      list(res = mk("run_regreg", if (di) quote(di) else cols_of(quote(data), feat), metadata = meta_arg(v),
                     pred = v$pred, ref = if (cat_y) v$ref, not_penalized = v$notpen, alpha = alpha, lambda = v$lambda,
                     train_percent = v$train, cv_folds = as.integer(v$folds), standardize = v$std, seed = v$seed))
     },
@@ -581,7 +585,8 @@ SPECS <- list(
     c("run_mixedmodel", "plot_mixedmodel"), "longitudinal", di = TRUE, needs = c("lme4", "lmerTest"), icon = "layer-group",
     data_note = "Long format: one row per subject and time point, a subject ID, time and group columns, numeric outcomes.",
     inputs = list(
-      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), required = FALSE),
+      pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns",
+           default = c("Score", "Biomarker_A", "Biomarker_B", "Biomarker_C")),
       pick("fixed", "Fixed effects", "any", multiple = TRUE, default = c("Time", "Group")),
       chk("inter", "Interaction between the first two fixed effects"),
       pick("subject", "Subject (random intercept)", "any", default = c("SubjectID", "Subject", "ID")),
@@ -591,7 +596,8 @@ SPECS <- list(
       chk("plot", "Volcano plot of the fixed effects", TRUE)),
     build = function(v, ctx) {
       di <- identical(v$src, "di")
-      need(di || length(v$feat), "Choose at least one outcome.")
+      feat <- if (!di) feat_cols(v, ctx)
+      need(di || length(feat), "There are no numeric outcomes: choose the outcome(s).")
       f <- v$formula %||% {
         need(length(v$fixed) && length(v$subject), "Choose the fixed effects and the subject column (or write a formula).")
         fx <- bt(v$fixed)
@@ -601,7 +607,7 @@ SPECS <- list(
       subj <- if (!is.null(v$subject)) (if (di) ctx$di$metadata else ctx$data)[[v$subject]]
       need(is.null(subj) || anyDuplicated(stats::na.omit(subj)) > 0,
            paste0("Each subject must appear on more than one row (repeated measures); '", v$subject, "' has no repeated values."))
-      steps <- list(res = mk("run_mixedmodel", if (di) quote(di) else cols_of(quote(data), v$feat),
+      steps <- list(res = mk("run_mixedmodel", if (di) quote(di) else cols_of(quote(data), feat),
                              metadata = meta_arg(v), formula = f, subject_col = v$subject, p_adjust_method = v$padj))
       if (isTRUE(v$plot)) steps$plt <- mk("plot_mixedmodel", quote(res))
       steps
@@ -784,7 +790,7 @@ SPECS <- list(
   # ---- Omics & multivariate ------------------------------------------------------------------
   spec("pca", "Omics & multivariate", "Principal component analysis (PCA)",
     "Scores plot with group ellipses (and outliers), scree plot, variance explained and loadings.",
-    c("run_pca", "plot_score", "plot_scree"), "omics", di = TRUE, icon = "braille",
+    c("run_pca", "plot_score", "plot_scree"), "clinical", di = TRUE, icon = "braille",
     data_note = "One row per sample: a group column and numeric variables (features).",
     inputs = list(
       pick("feat", "Variables", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
@@ -818,10 +824,10 @@ SPECS <- list(
 
   spec("pls", "Omics & multivariate", "PLS-DA / OPLS-DA",
     "Supervised discrimination of groups: scores plot, model quality (R2, Q2, permutation p-values) and variable importance (VIP).",
-    c("run_pls", "plot_score"), "omics", di = TRUE, seed = TRUE, needs = c("ropls", "mixOmics"), icon = "object-group",
+    c("run_pls", "plot_score"), "clinical", di = TRUE, seed = TRUE, needs = c("ropls", "mixOmics"), icon = "object-group",
     data_note = "One row per sample: a group column and numeric variables (features).",
     inputs = list(
-      sel("method", "Method", c("OPLS-DA (two groups)" = "oplsda", "PLS-DA" = "plsda", "sPLS-DA (sparse)" = "splsda")),
+      sel("method", "Method", c("PLS-DA" = "plsda", "OPLS-DA (two groups)" = "oplsda", "sPLS-DA (sparse)" = "splsda")),
       pick("feat", "Variables", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns"),
       pick("group", "Group", "cat", required = TRUE, default = c("Group", "group")),
       lvls("exclude", "Leave out these groups", of = "group"),

@@ -307,10 +307,14 @@
     stop("`x` is a failed preprocessing run: ", x$error, call. = FALSE)
   # Only the final scaled data have merged-replicate versions
   use_merged <- !is.null(x$metadata_merged) && stage %in% c("scaled", "pls")
+  # dimsprepr >= 1.0.0.9000 imputes after normalizing, so its normalized data
+  # without missing values are data_imputed (1.0.0 imputed first). Only those
+  # results record batch_method.
+  imputed_last <- "batch_method" %in% names(x$parameters)
   data <- switch(stage,
     scaled      = if (use_merged) x$data_nonpls_merged else x$data_nonpls,
     pls         = if (use_merged) x$data_pls_merged else x$data_pls,
-    normalized  = x$data_normalized,
+    normalized  = if (imputed_last) x$data_imputed else x$data_normalized,
     corrected   = x$data_corrected,
     transformed = x$data_transformed
   )

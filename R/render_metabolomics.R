@@ -1105,7 +1105,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
 .wf_pair_data <- function(di, g1, g2, feats) {
   rows <- di$metadata$Group %in% c(g1, g2)
   data.frame(Group = di$metadata$Group[rows],
-             di$data_normalized[rows, feats, drop = FALSE],
+             .di_unpack(di, stage = "normalized")$data[rows, feats, drop = FALSE],
              check.names = FALSE, stringsAsFactors = FALSE)
 }
 
@@ -1211,7 +1211,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
 .wf_omnibus_table <- function(dif, di, gp) {
   st <- as.data.frame(unclass(dif$summary_table), check.names = FALSE, stringsAsFactors = FALSE)
   feats <- st$Variable
-  dn <- as.matrix(di$data_normalized)
+  dn <- as.matrix(.di_unpack(di, stage = "normalized")$data)
   g <- di$metadata$Group
   means <- vapply(gp$order, function(k) colMeans(dn[g == k, feats, drop = FALSE]), numeric(length(feats)))
   if (is.null(dim(means))) means <- matrix(means, nrow = 1L)

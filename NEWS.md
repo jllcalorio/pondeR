@@ -202,6 +202,11 @@
 
 ## Bug fixes
 
+* With a dimsprepr 1.0.0.9000 result, which imputes after normalizing,
+  `run_pcoa()`, `run_foldchange(from = "normalized")` and the report's group
+  means and ROC curves used the normalized data before imputation, so
+  `run_pcoa()` failed on missing values. They now use the normalized,
+  imputed data, as with dimsprepr 1.0.0.
 * `render_metabolomics()` follows dimsprepr's new preprocessing order (drift
   correction, QC-RSD filter on the measured corrected values, normalization,
   imputation, transformation, variance filter over the study samples). It

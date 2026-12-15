@@ -80,3 +80,16 @@ test_that("run_reduce keeps common or all columns", {
   expect_setequal(names(union$data), c("a", "b", "c", "d"))
   expect_true(is.na(union$data$d[1]))
 })
+
+test_that(".di_unpack gives the normalized data without gaps for either dimsprepr version", {
+  gaps <- data.frame(m1 = c(1, NA), m2 = c(2, 3))
+  full <- data.frame(m1 = c(1, 0.5), m2 = c(2, 3))
+  meta <- data.frame(Sample = c("a", "b"), Group = c("A", "B"))
+  # dimsprepr 1.0.0 imputed before normalizing; 1.0.0.9000 after (and records batch_method)
+  old <- structure(list(data_normalized = full, data_imputed = gaps, metadata = meta,
+                        parameters = list(qc_types = "QC")), class = "run_DIpreprocess")
+  new <- structure(list(data_normalized = gaps, data_imputed = full, metadata = meta,
+                        parameters = list(qc_types = "QC", batch_method = "none")), class = "run_DIpreprocess")
+  expect_identical(.di_unpack(old, stage = "normalized")$data, full)
+  expect_identical(.di_unpack(new, stage = "normalized")$data, full)
+})

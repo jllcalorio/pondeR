@@ -35,22 +35,9 @@ app <- function() {
 
 tpl_data <- function(a, id) a$read_data(a$template_csv(id), paste0(id, ".csv"))$data
 
-# Settings for a test run: the app's defaults, plus outcomes where the user
-# must choose them. PCA and PLS-DA get complete data (the raw omics template
-# has missing values: those analyses need DIMS preprocessing first).
-test_values <- function(a, sp, ctx, src = "data") {
-  v <- a$input_defaults(sp, ctx, src)
-  if (src == "data") {
-    if (sp$id %in% c("diff", "regreg", "mixed") && is.null(v$feat)) {
-      used <- unlist(v[vapply(sp$inputs, function(i) i$type == "col" && i$id != "feat", TRUE)])
-      v$feat <- utils::head(a$all_numeric(ctx$data, used), 4)
-    }
-    if (sp$id == "logreg") v$feat <- c("Age", "BMI", "Glucose", "Sex")
-    if (sp$id == "pls") v$method <- "plsda"
-  }
-  v
-}
-spec_template <- function(sp) if (sp$id %in% c("pca", "pls")) "clinical" else sp$template
+# Settings for a test run: the app's defaults, exactly what a user gets by
+# loading the example data and pressing Run without changing anything
+test_values <- function(a, sp, ctx, src = "data") a$input_defaults(sp, ctx, src)
 
 # An analysis as the app stores it in Results
 as_record <- function(a, sp, r, n) {
@@ -154,7 +141,7 @@ for (id in names(load_app()$SPECS)) local({
     a <- app()
     sp <- a$SPECS[[id]]
     for (p in sp$needs) skip_if_not_installed(p)
-    ctx <- list(data = tpl_data(a, spec_template(sp)))
+    ctx <- list(data = tpl_data(a, sp$template))
     r <- a$run_analysis(sp, test_values(a, sp, ctx), ctx, 1)
     expect_gt(length(r$tables) + length(r$plots) + length(r$gt), 0)
     for (t in r$tables) expect_s3_class(t, "data.frame")
@@ -201,10 +188,12 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
   rec <- a$di_record(run)
   expect_gt(length(rec$tables), 0)
   ctx <- list(data = data, di = run$obj, qc = "QC")
-  for (id in c("pca", "foldchange", "diff")) {
-    sp <- a$SPECS[[id]]
+  # every analysis that accepts a dimsprepr result, with its defaults
+  # (mixed models need repeated subjects, which the example does not have)
+  for (sp in Filter(function(s) isTRUE(s$di) && s$id != "mixed", a$SPECS)) {
+    if (!all(vapply(sp$needs, requireNamespace, TRUE, quietly = TRUE))) next
     r <- a$run_analysis(sp, test_values(a, sp, ctx, "di"), ctx, 1)
-    expect_gt(length(r$tables) + length(r$plots), 0)
+    expect_gt(length(r$tables) + length(r$plots), 0, label = sp$id)
   }
   # two normalizations to compare: one result per combination
   v$norm <- c("median", "pqn_global")
