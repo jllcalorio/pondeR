@@ -51,3 +51,23 @@ table.dataTable { font-size: .85rem; }
 .note-box { border-left: 4px solid var(--bs-primary); background: var(--bs-tertiary-bg); padding: .6rem .8rem;
   margin: .8rem 0; border-radius: .35rem; }
 .author-info p { margin-bottom: .25rem; }
+
+/* Plot options: one column in the sidebar, a grid in the Customize dialog */
+.opt-grid { display: grid; grid-template-columns: 1fr; column-gap: 1rem; }
+.opt-grid-wide { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.opt-grid .form-group, .opt-grid .shiny-input-container { width: 100% !important; margin-bottom: .6rem; }
+.plot-opts .accordion-button { padding: .45rem .75rem; font-size: .9rem; }
+.card-header .btn-sm { padding: .15rem .5rem; }
+.card-header .plot-picker .form-group { margin-bottom: 0; }
+
+/* Sidebar and main area scroll separately (filling pages): quiet scrollbars */
+.bslib-sidebar-layout > .main, .bslib-sidebar-layout > .sidebar {
+  scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, .22) transparent; scroll-behavior: smooth;
+}
+.bslib-sidebar-layout > .main::-webkit-scrollbar, .bslib-sidebar-layout > .sidebar::-webkit-scrollbar { width: 8px; }
+.bslib-sidebar-layout > .main::-webkit-scrollbar-thumb, .bslib-sidebar-layout > .sidebar::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, .22); border-radius: 4px;
+}
+.bslib-sidebar-layout > .main { overscroll-behavior: contain; }
+/* the sidebar's collapse arrow stays on top of content scrolling under it */
+.bslib-sidebar-layout > .collapse-toggle { background-color: var(--bs-body-bg); border-radius: 50%; box-shadow: 0 0 0 4px var(--bs-body-bg); }

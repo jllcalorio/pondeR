@@ -17,10 +17,13 @@ ALLOW_RDS <- !isFALSE(getShinyOption("pondeR.allow_rds", TRUE))
 
 ui <- page_navbar(
   title = tags$span(class = "app-brand", icon("chart-simple"), "pondeR"),
-  id = "nav", window_title = "pondeR", theme = app_theme(), fillable = FALSE,
+  id = "nav", window_title = "pondeR", theme = app_theme(),
+  # pages with a sidebar fill the window, so the sidebar and the main area scroll separately
+  fillable = c("data", "dims", "analyze", "results"),
   header = tagList(
     useBusyIndicators(),
-    tags$head(tags$link(rel = "stylesheet", href = "app.css"), tags$script(src = "app.js"))),
+    tags$head(tags$link(rel = "icon", type = "image/svg+xml", href = "favicon.svg"),
+              tags$link(rel = "stylesheet", href = "app.css"), tags$script(src = "app.js"))),
   nav_panel("Home", value = "home", icon = icon("house"), home_page()),
   nav_panel("Data", value = "data", icon = icon("table"), data_page()),
   nav_panel("DIMS preprocessing", value = "dims", icon = icon("flask"), dims_page()),
@@ -271,7 +274,8 @@ server <- function(input, output, session) {
     sel <- input$di_comb
     rec <- tryCatch(di_record(run, sel), error = function(e) e)
     if (inherits(rec, "error")) return(fail("The combination could not be used", rec))
-    full <- utils::modifyList(rv$di_rec, rec[c("tables", "plots", "code", "warnings", "selected")])
+    full <- utils::modifyList(rv$di_rec, rec[c("tables", "plots", "code", "warnings", "selected", "steps", "plot_src", "code_head")])
+    full$env <- rec$env
     full$notes <- rec$notes
     rv$di_rec <- full
     if (!is.null(rv$results[[full$id]])) rv$results[[full$id]] <- full
@@ -310,7 +314,7 @@ server <- function(input, output, session) {
                 "Analyses use this result when 'Analyse' is set to 'DIMS preprocessing result'."),
             downloadButton("di_download", "Save the result (.rds)", class = "btn-outline-primary"),
             actionButton("di_analyze", "Analyse it", icon = icon("arrow-right"), class = "btn-primary"))),
-          result_ui(rv$di_rec, "dm", session))
+          result_ui(rv$di_rec, "dm", session, fig))
       })
   })
 
@@ -360,7 +364,7 @@ server <- function(input, output, session) {
       if (!is.null(err)) div(class = "alert alert-danger", strong("The analysis could not run: "), err,
                              if (!is.null(h <- error_hint(err))) div(class = "small mt-1", h)),
       if (is.null(res)) analysis_intro(sp, !is.null(rv$data), !is.null(rv$di))
-      else result_ui(res, "an", session))
+      else result_ui(res, "an", session, fig))
   })
   observeEvent(input$an_load_example, load_template(SPECS[[input$analysis]]$template))
 
@@ -397,7 +401,7 @@ server <- function(input, output, session) {
     req(id)
     res <- rv$results[[id]]
     tagList(h2(class = "h5 mt-2", res$id, "-", res$title, span(class = "small text-muted ms-2", res$data_label)),
-            result_ui(res, "rs", session))
+            result_ui(res, "rs", session, fig))
   })
   observeEvent(input$res_remove, {
     id <- sel_res()
@@ -429,9 +433,77 @@ server <- function(input, output, session) {
         write_workbook(file, rv$results, script = script(), log = rv$log, check = check(),
                        overview = if (!is.null(rv$data)) data_overview(rv$data, rv$md5),
                        data = if (isTRUE(input$xl_data)) rv$data, about = about,
-                       dpi = as.numeric(input$xl_dpi), width = input$xl_w %||% 7, height = input$xl_h %||% 5)
+                       dpi = as.numeric(fig()$dpi), width = fig()$width, height = fig()$height)
       })
       add_log("Excel saved", sprintf("%d result(s)", length(rv$results)))
+    })
+
+  # ---- Figures: settings shared by Analyze and Results, Customize, downloads -----------------------------
+  fig <- reactive(list(format = input$fig_fmt_rs %||% "png", dpi = as.numeric(input$fig_dpi_rs %||% 600),
+                       width = input$fig_w_rs, height = input$fig_h_rs))
+  for (k in c("fmt", "dpi", "w", "h")) local({
+    k <- k
+    for (pair in list(c("an", "rs"), c("rs", "an"))) local({
+      from <- paste0("fig_", k, "_", pair[1])
+      to <- paste0("fig_", k, "_", pair[2])
+      observeEvent(input[[from]], {
+        val <- input[[from]]
+        if (identical(val, input[[to]]) || (length(val) && length(input[[to]]) && is.na(val) && is.na(input[[to]]))) return()
+        if (k %in% c("w", "h")) updateNumericInput(session, to, value = val) else updateSelectInput(session, to, selected = val)
+      }, ignoreInit = TRUE, ignoreNULL = FALSE)
+    })
+  })
+
+  find_rec <- function(id) rv$results[[id]] %||% (if (identical(rv$di_rec$id, id)) rv$di_rec)
+  cz <- reactiveVal(NULL)
+  observeEvent(input$plot_customize, {
+    e <- input$plot_customize
+    rec <- find_rec(e$res)
+    req(rec)
+    plot <- e$plot %||% (if (!is.null(e$sel)) input[[e$sel]]) %||% names(rec$plots)[1]
+    if (is.null(rec$plot_src[[plot]])) return(showNotification("This plot cannot be customized.", type = "warning"))
+    cz(list(id = e$res, plot = plot))
+    showModal(plot_customize_ui(rec, plot))
+  })
+  observeEvent(input$cz_apply, {
+    ctx <- cz()
+    rec <- find_rec(ctx$id)
+    req(rec)
+    args <- customize_args(rec, ctx$plot, function(a) input[[paste0("cz__", a)]])
+    size <- if (!is.na(input$cz_w %||% NA) && !is.na(input$cz_h %||% NA)) c(input$cz_w, input$cz_h)
+    new <- tryCatch(withProgress(message = "Redrawing the plot...", value = 0.4, replot(rec, ctx$plot, args, size)),
+                    error = function(e) e)
+    if (inherits(new, "error")) return(showNotification(paste("The plot could not be redrawn:", conditionMessage(new)),
+                                                        type = "error", duration = 10))
+    if (!is.null(rv$results[[ctx$id]])) rv$results[[ctx$id]] <- new
+    if (identical(rv$di_rec$id, ctx$id)) rv$di_rec <- new
+    obj <- rec$plot_src[[ctx$plot]]$obj
+    if (length(args)) {
+      if (identical(new$spec, "dims")) {
+        # later steps may rely on the preprocessing as it was: add the new plot call to the script
+        add_block(new_block("dims", paste0(ctx$id, "-plot"), paste("Plot customized:", ctx$plot),
+                            fmt_call(new$steps[[obj]], obj)))
+      } else {
+        b <- rv$blocks
+        k <- which(vapply(b, function(x) identical(x$id, ctx$id), TRUE))
+        if (length(k)) { b[[k]]$code <- new$code; rv$blocks <- b }
+      }
+    }
+    what <- c(if (length(args)) paste(names(args), collapse = ", "), if (!identical(size, attr(rec$plots[[ctx$plot]], "user_size"))) "size")
+    add_log("Plot customized", sprintf("%s %s: %s", ctx$id, ctx$plot, if (length(what)) paste(what, collapse = ", ") else "no change"))
+    removeModal()
+  })
+
+  output$plots_all <- downloadHandler(
+    filename = function() sprintf("pondeR_plots_%s.zip", stamp()),
+    content = function(file) {
+      items <- unlist(lapply(rv$results, function(r) lapply(names(r$plots), function(nm)
+        list(name = paste(r$id, nm), plot = r$plots[[nm]]))), recursive = FALSE)
+      if (!length(items)) stop("There are no plots yet.")
+      f <- fig()
+      withProgress(message = sprintf("Saving %d plot(s)...", length(items)), value = 0.3,
+                   zip_plots(items, file, f$format, f$width, f$height, f$dpi))
+      add_log("Plots saved", sprintf("%d plot(s), %s at %g dpi", length(items), toupper(f$format), f$dpi))
     })
 
   # ---- Log ---------------------------------------------------------------------------------------------

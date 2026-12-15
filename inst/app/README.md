@@ -31,10 +31,10 @@ others only define functions.
 | File | Contents | Needs Shiny |
 |:--|:--|:--|
 | `app.R` | UI (`page_navbar`) and server: state (`rv`), data loading, data changes, DIMS, analyses, results, Excel, log, script | yes |
-| `R/helpers.R` | reading data (CSV, Excel, Google Sheets), fingerprint (`FINGERPRINT_SRC`), data check, templates (`TEMPLATES`), R code generation (`mk()`, `fmt_call()`), running code (`run_steps()`), result tables, plots, Excel workbook (`write_workbook()`), `run_analysis()` | no |
+| `R/helpers.R` | reading data (CSV, Excel, Google Sheets), fingerprint (`FINGERPRINT_SRC`), data check, templates (`TEMPLATES`), R code generation (`mk()`, `fmt_call()`), running code (`run_steps()`), result tables, plot options (`plot_options()`, `apply_plot_opts()`), figure files (`save_plot()`, `zip_plots()`), Excel workbook (`write_workbook()`), `run_analysis()` | no |
 | `R/specs.R` | one `spec()` per analysis (`SPECS`) and the DIMS preprocessing spec (`DI_SPEC`) | no |
-| `R/workflow.R` | DIMS runs (`run_dims()`, `di_record()`), data changes (`prep_call()`), script blocks, `build_script()`, `log_text()` | no |
-| `R/widgets.R` | input widgets from a spec, the analysis module (`spec_options_ui()`, `spec_server()`), the result view (`result_ui()`) | yes |
+| `R/workflow.R` | DIMS runs (`run_dims()`, `di_record()`), data changes (`prep_call()`), re-making one plot (`replot()`, `customize_args()`), script blocks, `build_script()`, `log_text()` | no |
+| `R/widgets.R` | input widgets from a spec, plot option widgets, the analysis module (`spec_options_ui()`, `spec_server()`), figure settings, the Customize dialog, the result view (`result_ui()`) | yes |
 | `R/pages.R` | page layouts and help text; `strong()`, `code()` and `ext_link()` here keep punctuation next to them | yes |
 | `www/app.css`, `www/app.js` | styles; copy-to-clipboard |
 
@@ -68,6 +68,32 @@ the code, tables, plots, messages, warnings and a settings table.
    and a `make()` function with a fixed seed).
 3. Run `devtools::test(filter = "app")`: every spec is run on its template and
    its code must parse.
+
+## Plots
+
+* **Plot options** come from the plot functions themselves: `plot_calls_of()`
+  finds the plot functions a `build()` calls through `mk()` (and the
+  arguments it already sets), and `plot_options()` turns each remaining
+  argument into a widget (type from its default, label from `OPT_LABELS`,
+  tooltip from the help page). Arguments about the data or the analysis are
+  in `PLOT_SKIP`; for analyses that draw their own plots (`STYLED_FUNS`, e.g.
+  `run_auc()`) only styling arguments are offered. Changed options are added
+  to the plot calls by `apply_plot_opts()`, so they are in the R code.
+  A new plot function in a spec gets its options automatically.
+* **Customize**: `run_analysis()` keeps the calls (`steps`), their objects
+  (`env`) and where each shown plot comes from (`plot_src`, found by
+  `plot_paths()`). `replot()` re-runs the call that made a plot with new
+  arguments (from the seed for random analyses) and updates the plots, the
+  code and the settings. Analyses rewrite their script block; a customized
+  DIMS plot adds a block, because later steps may use the preprocessing as
+  it was.
+* **Figures**: `save_plot()` writes PNG, TIFF, JPEG, PDF or SVG; a plot's size
+  is its Customize size, else the size set for all figures, else its own
+  (`plot_size()`). The figure settings exist twice (Analyze and Results) and
+  the server keeps them in step.
+* **Layout**: pages with a sidebar fill the window (`page_navbar(fillable =)`),
+  so the sidebar and the main area scroll separately; on phones the page
+  scrolls as usual.
 
 ## Replication
 
@@ -117,6 +143,8 @@ In Positron or RStudio: `devtools::test(filter = "app")` (or
   significant; the app then says so. Setting 1 forces one component.
 * Mixed models need repeated measures (a subject on several rows); the DIMS
   example data have none, so the app explains instead of fitting.
+* Plot options are text boxes for arguments whose default is a fixed value
+  (e.g. `plot_type = "boxplot"`): the tooltip gives the allowed values.
 * Not in the app yet: `plot_multi_y()`, `run_reduce()`, `run_relabel()`,
   `run_randomize()`, `run_subset()`, `render_metabolomics()`.
 * dimsprepr: the app follows dimsprepr 1.0.0.9000 (conditioning QCs and

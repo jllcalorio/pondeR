@@ -218,14 +218,12 @@ SPECS <- list(
                              within = if (design == "rm") v$within, subject_id = if (design != "indep") v$subject,
                              paired = design == "paired", test_type = v$test, p_adjust_method = v$padj,
                              group_order = v$order, test_alpha = v$alpha, summary_table = if (multi) TRUE))
-      if (!identical(v$plots, "none") && design != "rm") {
-        popt <- list(plot_type = v$ptype, hide_ns = v$hide_ns, show_p_numeric = v$p_num,
-                     show_global_p = v$global_p, test_alpha = v$alpha)
-        steps$plt <- if (multi) do.call(mk, c(list("plot_diff", quote(res)), popt), quote = TRUE)
-          else do.call(mk, c(list("plot_diff", quote(data), outcome = v$feat, group = v$group,
-                                  test_type = v$test, p_adjust_method = v$padj, paired = design == "paired",
-                                  group_order = v$order), popt), quote = TRUE)
-      }
+      if (!identical(v$plots, "none") && design != "rm")
+        steps$plt <- if (multi) mk("plot_diff", quote(res), plot_type = v$ptype, hide_ns = v$hide_ns,
+                                   show_p_numeric = v$p_num, show_global_p = v$global_p, test_alpha = v$alpha)
+          else mk("plot_diff", quote(data), outcome = feat, group = v$group, test_type = v$test,
+                  p_adjust_method = v$padj, paired = design == "paired", group_order = v$order, plot_type = v$ptype,
+                  hide_ns = v$hide_ns, show_p_numeric = v$p_num, show_global_p = v$global_p, test_alpha = v$alpha)
       steps
     },
     show = function(R, v) {

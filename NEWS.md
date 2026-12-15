@@ -40,9 +40,12 @@
 * `run_app()` opens a point-and-click app for the pondeR analyses. Load a CSV
   or Excel file, a Google Sheets link or a template; preprocess DIMS data with
   dimsprepr; run 27 analyses with sensible defaults; and export every result
-  to one Excel workbook. A log and an R script with a data fingerprint
-  (`check_data()`) reproduce the session and confirm that the same data are
-  used.
+  to one Excel workbook. Every plot can be customized with all the arguments
+  of its plot function, in the analysis options or plot by plot, and
+  downloaded on its own or all together as PNG, TIFF, JPEG, PDF or SVG
+  (600 dpi by default). A log and an R script with a data fingerprint
+  (`check_data()`) reproduce the session, plot customizations included, and
+  confirm that the same data are used.
 
 * `render_metabolomics()` adds dimsprepr's diagnostic plots to the report,
   each with its callouts: missing values by sample, group and batch

@@ -146,9 +146,67 @@ for (id in names(load_app()$SPECS)) local({
     expect_gt(length(r$tables) + length(r$plots) + length(r$gt), 0)
     for (t in r$tables) expect_s3_class(t, "data.frame")
     expect_true(all(vapply(r$plots, a$is_drawable, TRUE)))
+    # every plot can be customized: the call that made it is known
+    expect_false(any(vapply(r$plot_src, is.null, TRUE)))
     expect_silent(parse(text = paste(r$code, collapse = "\n")))
     expect_s3_class(r$settings, "data.frame")
   })
+})
+
+# ---- Plot options, Customize and figure files ---------------------------------------------
+
+test_that("untouched plot options change nothing", {
+  a <- app()
+  shown <- function(o) if (o$type %in% c("txt", "strs", "nums")) paste(o$default %||% "", collapse = ", ")
+                       else if (o$type == "num" && is.null(o$default)) NA else o$default
+  for (sp in c(a$SPECS, list(a$DI_SPEC))) {
+    if (identical(sp$id, "dims")) skip_if_not_installed("dimsprepr")
+    specs <- a$plot_opt_specs(a$spec_plot_calls(sp))
+    ids <- unlist(lapply(names(specs), function(f) lapply(specs[[f]], function(o) a$opt_id(f, o$arg))))
+    vals <- stats::setNames(unlist(lapply(specs, function(s) lapply(s, shown)), recursive = FALSE), ids)
+    expect_length(a$plot_opt_values(specs, function(id) vals[[id]]), 0)
+  }
+})
+
+test_that("plot options reach the code, and one plot can be re-made with other options", {
+  skip_on_cran()
+  a <- app()
+  sp <- a$SPECS$diff
+  ctx <- list(data = tpl_data(a, "clinical"))
+  v <- test_values(a, sp, ctx)
+  v$plot_opts <- list(.all = list(base_size = 13), plot_diff = list(plot_title = "Groups"))
+  r <- a$run_analysis(sp, v, ctx, 1)
+  expect_true(any(grepl("base_size = 13", r$code)) && any(grepl('plot_title = "Groups"', r$code)))
+  expect_true(any(grepl("Plot option", r$settings$Setting)))
+  nm <- names(r$plots)[1]
+  args <- a$customize_args(r, nm, function(arg) if (arg == "plot_type") "violin" else NULL)
+  expect_identical(args, list(plot_type = "violin"))
+  r2 <- a$replot(r, nm, args, size = c(6, 4))
+  expect_true(any(grepl('plot_type = "violin"', r2$code)) && any(grepl("base_size = 13", r2$code)))
+  expect_identical(attr(r2$plots[[nm]], "user_size"), c(6, 4))
+  expect_true("Customized (plot_diff): Plot type" %in% r2$settings$Setting)
+  expect_false(any(grepl("violin", r$code)))                       # the original is unchanged
+  # back to the default: the argument leaves the call
+  r3 <- a$replot(r2, nm, a$customize_args(r2, nm, function(arg) if (arg == "plot_type") "boxplot" else NULL))
+  expect_false(any(grepl("plot_type", r3$code)))
+})
+
+test_that("figures save in every format, and a zip holds every plot", {
+  a <- app()
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point()
+  for (fmt in a$FIG_FORMATS) {
+    f <- withr::local_tempfile(fileext = paste0(".", fmt))
+    a$save_plot(p, f, fmt, 3, 2, 100)
+    expect_gt(file.size(f), 0)
+  }
+  z <- a$zip_plots(list(list(name = "A01 plot", plot = p), list(name = "A01 plot", plot = p)),
+                   withr::local_tempfile(fileext = ".zip"), dpi = 72)
+  expect_identical(zip::zip_list(z)$filename, c("A01_plot.png", "A01_plot_1.png"))
+  attr(p, "size") <- c(9, 6)
+  expect_identical(a$plot_size(p), c(9, 6))
+  expect_identical(a$plot_size(p, 5, 4), c(5, 4))
+  attr(p, "user_size") <- c(3, 3)
+  expect_identical(a$plot_size(p, 5, 4), c(3, 3))
 })
 
 test_that("an analysis that cannot run says why", {
@@ -187,6 +245,8 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
   expect_true(any(grepl('qc_types = "QC"', run$code)))
   rec <- a$di_record(run)
   expect_gt(length(rec$tables), 0)
+  expect_false(any(grepl("Distributions", rec$warnings)))   # every DIMS plot was drawn
+  expect_length(rec$plots, 2)
   ctx <- list(data = data, di = run$obj, qc = "QC")
   # every analysis that accepts a dimsprepr result, with its defaults
   # (mixed models need repeated subjects, which the example does not have)

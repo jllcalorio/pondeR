@@ -50,7 +50,9 @@ run_dims <- function(v, data) {
     stop("DIMS preprocessing needs the dimsprepr package: ",
          'remotes::install_github("jllcalorio/dimsprepr")', call. = FALSE)
   if (is.null(data)) stop("Load data first (Data page).", call. = FALSE)
-  v <- resolve_values(DI_SPEC, v)
+  po <- v$plot_opts
+  v <- resolve_values(DI_SPEC, v[names(v) != "plot_opts"])
+  v$plot_opts <- po
   for (i in DI_SPEC$inputs)
     if (isTRUE(i$required) && is.null(v[[i$id]])) stop("Please choose: ", i$label, call. = FALSE)
   steps <- DI_SPEC$build(v, list(data = data))
@@ -104,19 +106,16 @@ di_tables <- function(di) {
 
 #' Before/after plots of the preprocessing result `di`, with their code (only
 #' the plots that could be drawn are kept)
-di_plots <- function(di) {
+di_plots <- function(di, opts = NULL) {
   calls <- list(
     di_plot_drift = if (!identical(di$parameters$drift_method, "none")) mk("dimsprepr::plot_beforeafter", quote(di)),
-    di_plot_samples = call("$", mk("dimsprepr::plot_dist_beforeafter", quote(di)), quote(plot_combined)),
-    di_plot_features = call("$", mk("dimsprepr::plot_dist_beforeafter", quote(di), group_by = "feature"),
-                            quote(plot_combined)))
+    di_plot_dist = call("$", mk("dimsprepr::plot_dist_beforeafter", quote(di)), quote(plot_combined)))
   titles <- c(di_plot_drift = "Drift and batch correction: before and after",
-              di_plot_samples = "Distributions per sample: before and after",
-              di_plot_features = "Distributions per feature: before and after")
-  calls <- Filter(Negate(is.null), calls)
+              di_plot_dist = "Distributions per sample and feature: before and after")
+  calls <- apply_plot_opts(Filter(Negate(is.null), calls), opts)
   env <- new.env(parent = globalenv())
   env$di <- di
-  out <- list(plots = list(), code = character(), warnings = character())
+  out <- list(plots = list(), steps = list(), warnings = character(), env = env)
   for (nm in names(calls)) {
     r <- tryCatch(run_steps(calls[nm], env), error = function(e) e)
     p <- if (!inherits(r, "error")) get(nm, envir = env)
@@ -127,23 +126,88 @@ di_plots <- function(di) {
     }
     attr(p, "size") <- c(9, 6)
     out$plots[[titles[[nm]]]] <- p
-    out$code <- c(out$code, fmt_call(calls[[nm]], nm))
+    out$steps[[nm]] <- calls[[nm]]
   }
+  out$plot_src <- lapply(stats::setNames(names(out$steps), titles[names(out$steps)]), function(nm) list(obj = nm, path = list()))
   out
 }
 
-#' What the app shows (and exports) for a preprocessing run, for the
-#' combination `sel` of a multi result
 di_record <- function(run, sel = NULL) {
   if (run$multi) sel <- sel %||% di_ok(run$obj)[1]
   di <- di_select(run$obj, sel)
-  pl <- di_plots(di)
+  pl <- di_plots(di, run$values$plot_opts)
+  head <- c(run$code, if (run$multi) sprintf('di <- di_all[["%s"]]', sel))
   list(tables = c(if (run$multi) list(`Method combinations` = di_overview(run$obj)), di_tables(di)),
-       plots = pl$plots,
-       code = c(run$code, if (run$multi) sprintf('di <- di_all[["%s"]]', sel), pl$code),
+       plots = pl$plots, code = c(head, fmt_steps(pl$steps)),
        notes = if (run$multi) sprintf("Combination analysed: %s (set under 'Combination to analyse' on the DIMS page).", sel),
        messages = run$messages, warnings = c(run$warnings, pl$warnings), settings = run$settings,
-       selected = sel)
+       selected = sel, steps = pl$steps, env = pl$env, plot_src = pl$plot_src, code_head = head)
+}
+
+#' The call that made plot `plot` of a result, its function and its options
+plot_call <- function(rec, plot) {
+  src <- rec$plot_src[[plot]]
+  if (is.null(src)) return(NULL)
+  cl <- rec$steps[[src$obj]]
+  f <- step_fun(cl)
+  list(obj = src$obj, call = cl, fun = f, options = plot_options(f), values = call_values(cl),
+       shared = sum(vapply(rec$plot_src, function(s) identical(s$obj, src$obj), TRUE)))
+}
+
+#' The arguments changed in the Customize dialog: get(arg) returns a
+#' widget's value. An argument set back to its default is removed (NULL).
+customize_args <- function(rec, plot, get) {
+  pc <- plot_call(rec, plot)
+  args <- list()
+  for (o in pc$options) {
+    raw <- get(o$arg)
+    if (is.null(raw)) next
+    x <- opt_parse(o, raw)
+    old <- if (o$arg %in% names(pc$values)) pc$values[[o$arg]] else o$default
+    if (opt_same(x, old)) next
+    args[o$arg] <- list(if (opt_same(x, o$default)) NULL else x)
+  }
+  args
+}
+
+#' Re-makes plot `plot` of a result with other arguments for the call that
+#' made it (NULL removes an argument), then refreshes every plot that call
+#' makes and the R code. `size` (inches, or NULL for automatic) is the
+#' plot's own size. Returns the updated result; it is unchanged on error.
+replot <- function(rec, plot, args = list(), size = attr(rec$plots[[plot]], "user_size")) {
+  src <- rec$plot_src[[plot]]
+  if (is.null(src)) stop("This plot cannot be customized.", call. = FALSE)
+  if (length(args)) {
+    steps <- rec$steps
+    i <- match(src$obj, names(steps))
+    steps[[i]] <- set_args(steps[[i]], args)
+    # a copy, so a failed call leaves the result as it was
+    env <- list2env(as.list(rec$env, all.names = TRUE), parent = parent.env(rec$env))
+    # after set.seed(): run again from the seed, so the app and the script agree
+    from <- if (any(!nzchar(names(steps)[seq_len(i)]))) 1 else i
+    run_steps(steps[from:length(steps)], env)
+    new_plots <- rec$plots
+    for (nm in names(rec$plot_src)) {
+      s <- rec$plot_src[[nm]]
+      if (is.null(s) || !identical(s$obj, src$obj)) next
+      p <- get_in(env[[s$obj]], s$path)
+      if (!is_drawable(p)) stop("The new call did not return the same kind of plot.", call. = FALSE)
+      for (a in c("size", "user_size")) attr(p, a) <- attr(rec$plots[[nm]], a)
+      new_plots[[nm]] <- p
+    }
+    rec$plots <- new_plots
+    rec$steps <- steps
+    rec$env <- env
+    rec$code <- c(rec$code_head, fmt_steps(steps))
+    # the settings table (shown, and written to Excel and the log) records the change
+    lab <- sprintf("Customized (%s): %s", sub(".*::", "", step_fun(steps[[i]])), vapply(names(args), opt_label, ""))
+    val <- vapply(args, function(x) if (is.null(x)) "(default)" else paste(x, collapse = ", "), "")
+    set <- rec$settings %||% data.frame(Setting = character(), Value = character())
+    rec$settings <- rbind(set[!set$Setting %in% lab, , drop = FALSE],
+                          data.frame(Setting = lab, Value = unname(val), stringsAsFactors = FALSE))
+  }
+  attr(rec$plots[[plot]], "user_size") <- size
+  rec
 }
 
 # ---- Replication script and log -----------------------------------------------------------

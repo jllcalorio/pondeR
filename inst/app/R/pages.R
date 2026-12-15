@@ -99,7 +99,7 @@ templates_ui <- function() {
 
 data_page <- function() {
   tpl <- stats::setNames(names(TEMPLATES), vapply(TEMPLATES, `[[`, "", "title"))
-  bslib::layout_sidebar(
+  bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 330, title = "Load data",
       radioButtons("src_type", NULL, c("Upload a file" = "file", "Paste a link" = "url", "Use a template" = "tpl")),
       conditionalPanel("input.src_type == 'file'",
@@ -140,7 +140,7 @@ data_page <- function() {
 # ---- DIMS preprocessing ---------------------------------------------------------------------------
 
 dims_page <- function() {
-  bslib::layout_sidebar(
+  bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 360, title = "DIMS preprocessing",
       radioButtons("di_src", NULL, c("Preprocess the loaded data" = "run", "Open a saved result (.rds)" = "rds")),
       conditionalPanel("input.di_src == 'run'", spec_options_ui(DI_SPEC, "Run preprocessing")),
@@ -170,11 +170,13 @@ dims_intro <- function(has_data) {
 # ---- Analyze -------------------------------------------------------------------------------------
 
 analyze_page <- function() {
-  bslib::layout_sidebar(
+  bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 380, title = NULL, class = "analysis-sidebar",
       selectizeInput("analysis", "Analysis", choices = spec_choices(), selected = names(SPECS)[1], width = "100%"),
       do.call(bslib::navset_hidden, c(list(id = "opts"),
-        unname(lapply(SPECS, function(sp) bslib::nav_panel_hidden(sp$id, spec_options_ui(sp))))))),
+        unname(lapply(SPECS, function(sp) bslib::nav_panel_hidden(sp$id, spec_options_ui(sp)))))),
+      bslib::accordion(open = FALSE, class = "mt-2",
+        bslib::accordion_panel("Figure downloads", icon = icon("image"), fig_settings_ui("an")))),
     uiOutput("an_main"))
 }
 
@@ -216,15 +218,17 @@ analysis_intro <- function(sp, has_data, has_di) {
 # ---- Results ---------------------------------------------------------------------------------------
 
 results_page <- function() {
-  bslib::layout_sidebar(
-    sidebar = bslib::sidebar(width = 310, title = "Excel workbook",
+  bslib::layout_sidebar(fillable = FALSE,
+    sidebar = bslib::sidebar(width = 320, title = "Downloads",
+      h6(icon("image"), " Figures"),
+      fig_settings_ui("rs"),
+      downloadButton("plots_all", "All plots of every result (.zip)", class = "btn-outline-primary w-100", icon = icon("file-zipper")),
+      hr(),
+      h6(icon("file-excel"), " Excel workbook"),
       p(class = "small", "One workbook with every result: a contents sheet, one sheet per analysis (settings, tables, ",
-        "plots and R code), the data check, the R script and the log."),
+        "plots and R code), the data check, the R script and the log. Its plots use the figure resolution and size above; ",
+        "at 600 dpi a workbook with many plots is large and takes longer."),
       bslib::input_switch("xl_data", "Include the data as a sheet", TRUE),
-      selectInput("xl_dpi", "Plot resolution", c("Screen (150 dpi)" = 150, "Standard (200 dpi)" = 200, "Print (300 dpi)" = 300), selected = 200),
-      bslib::layout_columns(col_widths = c(6, 6),
-        numericInput("xl_w", "Plot width (in)", 7, 3, 20, 0.5),
-        numericInput("xl_h", "Height (in)", 5, 2, 20, 0.5)),
       downloadButton("xl_download", "Download Excel workbook", class = "btn-primary w-100"),
       hr(),
       actionButton("res_clear", "Remove all results", icon = icon("trash"), class = "btn-sm btn-outline-danger w-100")),
@@ -356,8 +360,19 @@ help_page <- function() {
         tags$li(strong("One sheet per analysis: "), "the settings in plain words, every table with its notes, messages and warnings, the plots, and the R code."),
         tags$li(strong("Data check: "), "a summary of each column of the data and the fingerprint."),
         tags$li(strong("Data "), "(optional), ", strong("R script "), "and ", strong("Log"), ".")),
-      p("Plots are inserted as images; choose their resolution and size on the Results page. Tables keep full precision ",
-        "(the app shows 4 significant digits)."))),
+      p("Plots are inserted as images at the figure resolution and size (below). Tables keep full precision ",
+        "(the app shows 4 significant digits)."),
+      h4("Figures"),
+      tags$ul(
+        tags$li(strong("Plot options "), "(in the options of each analysis, and on the DIMS page): every setting of the plot ",
+                "functions, such as titles, labels, font sizes, colours, theme and legend. Hover over the info icon of an option ",
+                "for its help text. They apply when you run the analysis."),
+        tags$li(strong("Customize "), "(above each plot): change one plot afterwards, including its size. When one call makes ",
+                "several plots (e.g. one per outcome), its options change all of them."),
+        tags$li(strong("Downloads: "), "each plot, all plots of a result, or all plots of the session (zip), as PNG, TIFF, ",
+                "JPEG, PDF or SVG. Resolution (600 dpi unless changed) and size are set on the Analyze and Results pages; ",
+                "both show the same settings."),
+        tags$li("Plot options and customizations are part of the R code, so the replication script draws the same plots.")))),
     bslib::nav_panel("Replication and the log", value = "replicate", replicate_help()),
     bslib::nav_panel("Troubleshooting", value = "trouble", div(class = "help-content",
       h3("Troubleshooting"),

@@ -738,12 +738,275 @@ draw_plot <- function(p) {
   invisible(NULL)
 }
 
-save_png <- function(p, file, width = 7, height = 5, dpi = 200) {
-  grDevices::png(file, width = width, height = height, units = "in", res = dpi)
+FIG_FORMATS <- c("PNG" = "png", "TIFF" = "tiff", "PDF" = "pdf", "SVG" = "svg", "JPEG" = "jpeg")
+
+save_plot <- function(p, file, format = "png", width = 7, height = 5, dpi = 600) {
+  cairo <- isTRUE(capabilities("cairo"))
+  bitmap <- function(dev, ...) dev(file, width = width, height = height, units = "in", res = dpi,
+                                   type = if (cairo) "cairo" else getOption("bitmapType"), ...)
+  switch(format,
+    png = bitmap(grDevices::png),
+    tiff = bitmap(grDevices::tiff, compression = "lzw"),
+    jpeg = bitmap(grDevices::jpeg, quality = 95),
+    pdf = if (cairo) grDevices::cairo_pdf(file, width, height) else grDevices::pdf(file, width, height),
+    svg = grDevices::svg(file, width, height),
+    stop("Unknown figure format: ", format, call. = FALSE))
   on.exit(grDevices::dev.off())
   draw_plot(p)
   file
 }
+
+# Size of a plot in inches: set by the user for this plot, else the size
+# chosen for all figures, else the plot's own size
+plot_size <- function(p, width = NULL, height = NULL) {
+  attr(p, "user_size") %||% (if (length(width) && length(height) && !is.na(width) && !is.na(height)) c(width, height)) %||%
+    attr(p, "size") %||% c(7, 5)
+}
+
+file_safe <- function(x) gsub("_+", "_", gsub("[^A-Za-z0-9._-]+", "_", x))
+
+#' Saves plots (a list of list(file name without extension, plot)) into a zip file
+zip_plots <- function(items, zipfile, format = "png", width = NULL, height = NULL, dpi = 600) {
+  dir <- tempfile("plots_")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  files <- paste0(make.unique(file_safe(vapply(items, `[[`, "", "name")), sep = "_"), ".", format)
+  for (k in seq_along(items)) {
+    sz <- plot_size(items[[k]]$plot, width, height)
+    save_plot(items[[k]]$plot, file.path(dir, files[k]), format, sz[1], sz[2], dpi)
+  }
+  zip::zip(zipfile, files = files, root = dir, mode = "mirror")
+  zipfile
+}
+
+# ---- Plot options: the arguments of the plot functions --------------------------------
+
+# Arguments that choose the data or the analysis, not the look of the plot
+PLOT_SKIP <- c("x", "y", "z", "res", "pca_result", "data", "metadata", "group", "outcome", "subgroup", "features",
+               "sample_id", "label_points", "model", "term", "pairs", "plot_what", "verbose", "seed", "...",
+               "arrange_levels", "arrange_x", "arrange_group", "order", "sort", "group_brackets", "annotate",
+               "annotate2", "label_features", "show_groups", "minmax", "cluster_labels", "leaf_labels", "sig_vars",
+               "col_injection", "col_batch", "col_group", "col_qc_label", "col_sample", "global_p_x",
+               # the analysis behind the plot: set by the analysis options, so tables and plots agree
+               "test_type", "p_adjust_method", "paired", "test_alpha")
+# Analyses that draw their plots themselves: only their styling arguments are plot options
+STYLED_FUNS <- "run_auc"
+STYLE_RX <- "theme|base_size|font|colou?r|title|subtitle|caption|lab$|legend|_size$|linewidth|ncol|nrow"
+COMMON_OPTS <- c("theme", "base_size", "font_family")
+OPT_LABELS <- c(theme = "Theme", base_size = "Base font size", font_family = "Font family", title = "Title",
+                plot_title = "Title", subtitle = "Subtitle", plot_subtitle = "Subtitle", caption = "Caption",
+                xlab = "X-axis label", x_label = "X-axis label", x_axis_label = "X-axis label",
+                ylab = "Y-axis label", y_label = "Y-axis label", y_axis_label = "Y-axis label",
+                title_size = "Title size", subtitle_size = "Subtitle size", caption_size = "Caption size",
+                xlab_size = "X-axis label size", ylab_size = "Y-axis label size", axis_text_size = "Axis text size",
+                legend_size = "Legend text size", label_size = "Label size", legend_position = "Legend position",
+                legend_title = "Legend title", colors = "Colours", color = "Colours", point_size = "Point size",
+                point_alpha = "Point opacity", alpha = "Opacity", linewidth = "Line width", line_width = "Line width",
+                pvalue_size = "P-value size", plot_legend = "Legend title", plot_type = "Plot type",
+                hide_ns = "Hide non-significant comparisons", show_p_numeric = "Show p-values as numbers",
+                show_global_p = "Show the overall p-value", global_p_position = "Overall p-value position",
+                global_p_label = "Overall p-value label", gate_posthoc = "Pairs only after a significant overall test",
+                format_p_numeric = "P-value format", show_mean = "Show the mean", show_agg_val = "Show group values",
+                horizontal = "Horizontal", bracket_spacing = "Bracket spacing", show_values = "Show values",
+                show_coef = "Show coefficients", legend_nrow = "Legend rows", legend_ncol = "Legend columns",
+                flip = "Flip axes", ellipse = "Ellipses", show_outliers = "Show outliers")
+opt_label <- function(a) {
+  if (!is.na(OPT_LABELS[a])) return(OPT_LABELS[[a]])
+  s <- gsub("_", " ", a)
+  paste0(toupper(substr(s, 1, 1)), substring(s, 2))
+}
+
+# plot_score() dispatches on the result; its PCA method has the full set of
+# arguments (the PLS and PCoA methods pass them on)
+plot_formals <- function(fun) {
+  if (identical(fun, "plot_score")) return(formals(utils::getS3method("plot_score", "run_pca", envir = asNamespace("pondeR"))))
+  formals(fun_object(fun) %||% function() NULL)
+}
+
+# The \arguments of a function's help page, as plain text: the tooltips
+rd_args <- local({
+  cache <- new.env(parent = emptyenv())
+  tag <- function(x) attr(x, "Rd_tag") %||% ""
+  flat <- function(x) trimws(gsub("\\s+", " ", paste(unlist(x), collapse = "")))
+  function(fun) {
+    if (!is.null(cache[[fun]])) return(cache[[fun]])
+    pkg <- if (grepl("::", fun, fixed = TRUE)) sub("::.*", "", fun) else "pondeR"
+    name <- sub(".*::", "", fun)
+    out <- tryCatch({
+      key <- paste0(".db_", pkg)
+      if (is.null(cache[[key]])) {
+        man <- system.file("man", package = pkg)   # the source package under devtools::load_all()
+        assign(key, if (nzchar(man)) lapply(list.files(man, "[.]Rd$", full.names = TRUE), tools::parse_Rd)
+                    else tools::Rd_db(pkg), cache)
+      }
+      rd <- Find(function(r) name %in% vapply(r[vapply(r, tag, "") == "\\alias"], flat, ""), cache[[key]])
+      res <- list()
+      for (it in Filter(function(e) tag(e) == "\\item", rd[[which(vapply(rd, tag, "") == "\\arguments")]]))
+        for (n in trimws(strsplit(flat(it[[1]]), ",")[[1]])) res[[n]] <- flat(it[[2]])
+      res
+    }, error = function(e) list())
+    assign(fun, out, cache)
+    out
+  }
+})
+
+#' The plot options of a function: one descriptor per argument that changes
+#' the look of the plot (type of widget, default, label, help text)
+plot_options <- local({
+  cache <- new.env(parent = emptyenv())
+  function(fun) {
+    if (!is.null(cache[[fun]])) return(cache[[fun]])
+    fm <- plot_formals(fun)
+    styled_only <- fun %in% STYLED_FUNS
+    docs <- rd_args(fun)
+    out <- list()
+    for (a in setdiff(names(fm), PLOT_SKIP)) {
+      if (styled_only && !grepl(STYLE_RX, a)) next
+      if (is.symbol(fm[[a]]) && !nzchar(as.character(fm[[a]]))) next   # no default: a required argument
+      val <- tryCatch(eval(fm[[a]], baseenv()), error = function(e) structure(list(), class = "no_default"))
+      numeric_name <- grepl("size|width|height|angle|alpha|nrow|ncol|spacing|margin|digits|^n_|_n$|level|threshold", a)
+      colour_name <- grepl("colou?rs?$|fill$", a)
+      type <- if (inherits(val, "no_default")) { if (numeric_name) "num" }
+        else if (is.null(val)) { if (colour_name) "strs" else if (numeric_name) "num" else "txt" }
+        else if (is.logical(val) && length(val) == 1) "chk"
+        else if (is.numeric(val)) { if (length(val) == 1) "num" else "nums" }
+        else if (is.character(val) && a == "theme") "theme"
+        else if (is.character(val) && length(val) > 1 && uses_match_arg(fun, a)) "sel"
+        else if (is.character(val) && (length(val) > 1 || colour_name)) "strs"
+        else if (is.character(val)) "txt"
+      if (is.null(type)) next
+      if (inherits(val, "no_default")) val <- NULL
+      tip <- c(docs[[a]], if (type %in% c("strs", "nums")) "Several values: separate them with commas.",
+               if (is.null(val) && type != "chk") "Empty = automatic.")
+      out[[a]] <- list(arg = a, type = type, label = opt_label(a), default = if (type == "sel") val[1] else val,
+                       choices = if (type == "sel") val, tip = if (length(tip)) paste(tip, collapse = " "))
+    }
+    assign(fun, out, cache)
+    out
+  }
+})
+
+#' The plot functions a build() (or di_plots()) calls through mk(), with the
+#' arguments it already sets from the analysis' own inputs
+plot_calls_of <- function(fn) {
+  out <- list()
+  walk <- function(e) {
+    if (!is.call(e)) return(invisible())
+    if (identical(e[[1]], as.name("mk")) && length(e) > 1 && is.character(e[[2]]) &&
+        (grepl("(^|::)plot_", e[[2]]) || e[[2]] %in% STYLED_FUNS))
+      out[[e[[2]]]] <<- union(out[[e[[2]]]], as.character(setdiff(names(e)[-(1:2)], "")))
+    for (k in seq_along(e)[-1]) if (is.call(e[[k]])) walk(e[[k]])
+  }
+  walk(body(fn))
+  out
+}
+
+# The plot functions an analysis calls (the DIMS page's come from di_plots())
+spec_plot_calls <- function(sp) plot_calls_of(if (identical(sp$id, "dims")) di_plots else sp$build)
+
+#' The options offered in an analysis' sidebar: ".all" (theme, font size and
+#' family, for every plot) and, per plot function, its remaining options
+plot_opt_specs <- function(calls) {
+  per <- lapply(names(calls), function(f) {
+    o <- plot_options(f)
+    o[!names(o) %in% c(calls[[f]], COMMON_OPTS)]
+  })
+  all <- list()
+  for (f in names(calls)) for (a in setdiff(COMMON_OPTS, calls[[f]]))
+    if (is.null(all[[a]]) && !is.null(plot_options(f)[[a]])) all[[a]] <- plot_options(f)[[a]]
+  out <- c(list(.all = all), stats::setNames(per, names(calls)))
+  out[lengths(out) > 0]
+}
+opt_key <- function(f) if (identical(f, ".all")) "all" else gsub("[^A-Za-z0-9]", "_", f)
+opt_id <- function(f, a) paste0("po__", opt_key(f), "__", a)
+
+# A widget value as an R value for the call
+opt_parse <- function(o, x) {
+  split <- function(s) trimws(strsplit(paste(s, collapse = ","), ",")[[1]])
+  switch(o$type,
+    chk = isTRUE(x),
+    num = if (length(x) && !is.na(suppressWarnings(as.numeric(x)))) as.numeric(x),
+    nums = { v <- suppressWarnings(as.numeric(split(x))); if (any(!is.na(v))) v[!is.na(v)] },
+    strs = { v <- split(x); if (any(nzchar(v))) v[nzchar(v)] },
+    txt = if (length(x) && nzchar(x)) x else if (!is.null(o$default)) "",   # emptied: no text
+    if (length(x) && nzchar(x)) x)
+}
+opt_same <- function(x, y) {
+  if (is.numeric(x) && is.numeric(y)) length(x) == length(y) && isTRUE(all.equal(as.numeric(x), as.numeric(y)))
+  else identical(x, y)
+}
+
+#' The options changed from their defaults, as list(.all = list(theme = ...),
+#' plot_diff = list(colors = ...)). get(id) returns a widget's value.
+plot_opt_values <- function(specs, get) {
+  out <- lapply(names(specs), function(f) {
+    vals <- list()
+    for (o in specs[[f]]) {
+      raw <- get(opt_id(f, o$arg))
+      if (is.null(raw)) next   # not drawn yet: unchanged
+      x <- opt_parse(o, raw)
+      if (!opt_same(x, o$default)) vals[o$arg] <- list(x)
+    }
+    vals
+  })
+  names(out) <- names(specs)
+  out[lengths(out) > 0]
+}
+
+# The function a step calls ("plot_diff"), looking inside `call$element`
+step_fun <- function(cl) {
+  if (!is.call(cl)) return(NA_character_)
+  if (identical(cl[[1]], as.name("$"))) return(step_fun(cl[[2]]))
+  paste(deparse(cl[[1]]), collapse = "")
+}
+# Sets arguments of a step's call; NULL removes one
+set_args <- function(cl, args) {
+  if (identical(cl[[1]], as.name("$"))) { cl[[2]] <- set_args(cl[[2]], args); return(cl) }
+  for (a in names(args)) cl[[a]] <- args[[a]]
+  cl
+}
+# The constant arguments of a step's call, as values
+call_values <- function(cl) {
+  if (identical(cl[[1]], as.name("$"))) return(call_values(cl[[2]]))
+  args <- as.list(cl)[-1]
+  args <- args[nzchar(names(args) %||% rep("", length(args)))]
+  vals <- lapply(args, function(e) if (is.atomic(e)) e else if (is.call(e) && identical(e[[1]], as.name("c")))
+    tryCatch(eval(e, baseenv()), error = function(err) NULL))
+  vals[!vapply(vals, is.null, TRUE)]
+}
+
+#' Adds the chosen plot options to the plot calls among `steps`
+apply_plot_opts <- function(steps, opts) {
+  if (!length(opts)) return(steps)
+  lapply(steps, function(cl) {
+    f <- step_fun(cl)
+    if (is.na(f) || !(f %in% names(opts) || length(opts$.all))) return(cl)
+    have <- names(plot_formals(f))
+    if (!length(have) || !(grepl("(^|::)plot_", f) || f %in% STYLED_FUNS)) return(cl)
+    set_args(cl, c(opts$.all[intersect(names(opts$.all), have)], opts[[f]]))
+  })
+}
+
+#' Where each shown plot sits among the results: list(obj = object name,
+#' path = list of element names or positions), or NULL when not found
+plot_paths <- function(plots, objs) {
+  strip <- function(p) { attr(p, "size") <- NULL; attr(p, "user_size") <- NULL; p }
+  find <- function(o, target, depth) {
+    if (identical(strip(o), target)) return(list())
+    if (depth == 0 || !is.list(o) || is_drawable(o)) return(NULL)
+    for (k in seq_along(o)) {
+      r <- find(o[[k]], target, depth - 1)
+      if (!is.null(r)) return(c(list(if (nzchar(names(o)[k] %||% "")) names(o)[k] else k), r))
+    }
+    NULL
+  }
+  lapply(plots, function(p) {
+    t <- strip(p)
+    for (nm in names(objs)) { r <- find(objs[[nm]], t, 3); if (!is.null(r)) return(list(obj = nm, path = r)) }
+    NULL
+  })
+}
+get_in <- function(o, path) { for (k in path) o <- o[[k]]; o }
 
 # ---- Excel workbook --------------------------------------------------------------------
 
@@ -812,7 +1075,7 @@ xl_code <- function(wb, sh, code, row, st = xl_styles()) {
 #' per analysis (settings, tables, plots, R code), Data check, Data (optional),
 #' R script and Log.
 write_workbook <- function(file, results, script, log, check = NULL, overview = NULL,
-                           data = NULL, about = NULL, dpi = 200, width = 7, height = 5) {
+                           data = NULL, about = NULL, dpi = 600, width = NULL, height = NULL) {
   st <- xl_styles()
   wb <- openxlsx::createWorkbook(creator = "pondeR app")
   used <- "Contents"
@@ -836,8 +1099,8 @@ write_workbook <- function(file, results, script, log, check = NULL, overview = 
     if (length(msgs)) row <- xl_table(wb, sh, data.frame(Message = msgs), row, "Messages and warnings", st)
     for (nm in names(r$plots)) {
       p <- r$plots[[nm]]
-      sz <- attr(p, "size") %||% c(width, height)
-      f <- save_png(p, tempfile(fileext = ".png"), sz[1], sz[2], dpi)
+      sz <- plot_size(p, width, height)
+      f <- save_plot(p, tempfile(fileext = ".png"), "png", sz[1], sz[2], dpi)
       openxlsx::writeData(wb, sh, nm, startRow = row)
       openxlsx::addStyle(wb, sh, st$sub, rows = row, cols = 1)
       openxlsx::insertImage(wb, sh, f, startRow = row + 1, startCol = 1,
@@ -1009,14 +1272,21 @@ settings_table <- function(spec, v) {
   src <- if (isTRUE(spec$di)) data.frame(Setting = "Analyse",
                                           Value = if (identical(v$src, "di")) "DIMS preprocessing result" else "Data table")
   seed <- if (isTRUE(spec$seed) && !is.null(v$seed)) data.frame(Setting = "Random seed", Value = as.character(v$seed))
-  do.call(rbind, c(list(src), rows, list(seed)))
+  po <- unlist(lapply(names(v$plot_opts), function(f) lapply(names(v$plot_opts[[f]]), function(a) {
+    x <- v$plot_opts[[f]][[a]]
+    data.frame(Setting = sprintf("Plot option%s: %s", if (f == ".all") "" else paste0(" (", f, ")"), opt_label(a)),
+               Value = if (is.null(x)) "(automatic)" else paste(x, collapse = ", "))
+  })), recursive = FALSE)
+  do.call(rbind, c(list(src), rows, list(seed), po))
 }
 
 #' Build, rename and run the calls of a spec; returns the code and what to show.
 #' `n` numbers the objects (diff_3, diff_3_plt) so analyses never overwrite
 #' each other in the replication script.
 run_analysis <- function(spec, v, ctx, n = 1) {
-  v <- resolve_values(spec, v)
+  po <- v$plot_opts
+  v <- resolve_values(spec, v[names(v) != "plot_opts"])
+  v$plot_opts <- po
   if (!isTRUE(spec$di) || is.null(v$src)) v$src <- "data"
   if (identical(v$src, "di") && is.null(ctx$di)) stop("There is no DIMS preprocessing result yet.", call. = FALSE)
   if (identical(v$src, "data") && is.null(ctx$data)) stop("Load data first (Data page).", call. = FALSE)
@@ -1026,7 +1296,7 @@ run_analysis <- function(spec, v, ctx, n = 1) {
   miss <- spec$needs[!vapply(spec$needs, requireNamespace, logical(1), quietly = TRUE)]
   if (length(miss)) stop("This analysis needs the package(s) ", paste(miss, collapse = ", "),
                          ": install.packages(c(", paste0('"', miss, '"', collapse = ", "), "))", call. = FALSE)
-  steps <- spec$build(v, ctx)
+  steps <- apply_plot_opts(spec$build(v, ctx), v$plot_opts)
   roles <- names(steps)
   prefix <- paste0(spec$id, "_", n)
   new <- ifelse(roles == "res", prefix, paste0(prefix, "_", roles))
@@ -1038,11 +1308,14 @@ run_analysis <- function(spec, v, ctx, n = 1) {
   env$data <- ctx$data
   env$di <- ctx$di
   out <- run_steps(steps, env)
-  R <- stats::setNames(mget(new, envir = env), roles)
-  shown <- spec$show(R, v)
-  list(code = fmt_steps(steps), tables = shown$tables %||% list(), plots = Filter(is_drawable, shown$plots %||% list()),
+  objs <- mget(new, envir = env)
+  shown <- spec$show(stats::setNames(objs, roles), v)
+  plots <- Filter(is_drawable, shown$plots %||% list())
+  # steps, env and plot_src let a single plot be re-made with other options (replot())
+  list(code = fmt_steps(steps), tables = shown$tables %||% list(), plots = plots,
        gt = shown$gt, notes = shown$notes, messages = out$messages, warnings = out$warnings,
-       settings = settings_table(spec, v), objects = stats::setNames(new, roles), values = v)
+       settings = settings_table(spec, v), objects = stats::setNames(new, roles), values = v,
+       steps = steps, env = env, plot_src = plot_paths(plots, objs), code_head = character())
 }
 
 # Values offered by a level picker; with a dimsprepr result the QC labels are
