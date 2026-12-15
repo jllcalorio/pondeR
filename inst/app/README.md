@@ -112,8 +112,6 @@ In Positron or RStudio: `devtools::test(filter = "app")` (or
 * Google Sheets links are turned into CSV export links
   (`data_url()`); this was not tried against a live sheet. The sheet must be
   shared as "Anyone with the link".
-* `run_assoc()` reports Cramer's V as NA when Fisher's exact test is used,
-  which may be a pondeR issue.
 * OPLS-DA: with "Orthogonal components" left empty, ropls chooses the number
   and builds no model when the first orthogonal component is not
   significant; the app then says so. Setting 1 forces one component.
@@ -121,6 +119,9 @@ In Positron or RStudio: `devtools::test(filter = "app")` (or
   example data have none, so the app explains instead of fitting.
 * Not in the app yet: `plot_multi_y()`, `run_reduce()`, `run_relabel()`,
   `run_randomize()`, `run_subset()`, `render_metabolomics()`.
-* dimsprepr: the app follows dimsprepr 1.0.0 as on GitHub. If
+* dimsprepr: the app follows dimsprepr 1.0.0.9000 (conditioning QCs and
+  ComBat batch alignment need it; everything else also runs on 1.0.0). If
   `run_DIpreprocess()` arguments or result fields change, update `DI_SPEC`
-  (`specs.R`) and `di_tables()` / `di_plots()` (`workflow.R`).
+  (`specs.R`) and `di_tables()` / `di_plots()` (`workflow.R`). dimsprepr's
+  new diagnostic plots (`plot_missing()`, `plot_qc_rsd()`, ...) are shown by
+  `render_metabolomics()`, not by the app.

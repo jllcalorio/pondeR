@@ -39,7 +39,7 @@
 
 * `run_app()` opens a point-and-click app for the pondeR analyses. Load a CSV
   or Excel file, a Google Sheets link or a template; preprocess DIMS data with
-  dimsprepr; run 22 analyses with sensible defaults; and export every result
+  dimsprepr; run 27 analyses with sensible defaults; and export every result
   to one Excel workbook. A log and an R script with a data fingerprint
   (`check_data()`) reproduce the session and confirm that the same data are
   used.

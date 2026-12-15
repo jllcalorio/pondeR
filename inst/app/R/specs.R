@@ -357,6 +357,40 @@ SPECS <- list(
       list(tables = tables(Correlations = as_df(R$res)), plots = if (!is.null(p)) list(Heatmap = p))
     }),
 
+  spec("correldiff", "Correlation & clustering", "Compare correlations between two groups",
+    "Tests whether a correlation differs between two groups (Fisher's z), with Cohen's q and its confidence interval, for one pair or many pairs of variables.",
+    c("run_correldiff", "plot_correldiff"), "clinical", icon = "code-compare",
+    data_note = "One row per observation: numeric variables and a column with two groups (or more, leaving out the others).",
+    inputs = list(
+      pick("feat", "Variables", "num", multiple = TRUE, placeholder = "All numeric columns"),
+      pick("z", "Only correlations with", "num", tip = "Optional: correlate each variable with this one instead of every pair."),
+      pick("group", "Group (two groups)", "cat", required = TRUE, default = c("Sex", "Group")),
+      lvls("exclude", "Leave out these groups", of = "group", tip = "To keep exactly two groups."),
+      sel("method", "Method", c("Pearson" = "pearson", "Spearman" = "spearman")),
+      sel("padj", "P-value adjustment (several pairs)", P_ADJ),
+      num("alpha", "Significance level", 0.05, 0.001, 0.2, 0.01),
+      sel("plot", "Plot", c("Correlations with 95% CI (forest)" = "forest", "Scatter plots" = "scatter", "None" = "none"))),
+    build = function(v, ctx) {
+      cols <- setdiff(v$feat %||% all_numeric(ctx$data, v$.used), v$z)
+      need(length(cols) + length(v$z) >= 2, "Choose at least two numeric variables.")
+      lv <- setdiff(unique(as.character(stats::na.omit(ctx$data[[v$group]]))), v$exclude)
+      need(length(lv) == 2, sprintf("'%s' has %d groups (%s): leave out all but two.", v$group, length(lv),
+                                    paste(utils::head(lv, 5), collapse = ", ")))
+      steps <- list(res = mk("run_correldiff", cols_of(quote(data), c(cols, v$z)), y = if (!is.null(v$z)) cols, z = v$z,
+                             group = v$group, metadata = quote(data),
+                             remove = if (length(v$exclude)) call("list", call("~", v$group, v$exclude)),
+                             method = v$method, p_adjust_method = v$padj, sig_threshold = v$alpha))
+      if (!identical(v$plot, "none")) steps$plt <- mk("plot_correldiff", quote(res), type = v$plot)
+      steps
+    },
+    show = function(R, v) {
+      p <- R$plt
+      n <- NROW(R$res$comparisons)
+      if (!is.null(p)) attr(p, "size") <- if (identical(v$plot, "scatter")) c(9, min(16, 3 * ceiling(n / 3))) else c(7, min(14, 2 + 0.3 * n))
+      list(tables = tables(Comparisons = as_df(R$res$comparisons), `Correlations per group` = as_df(R$res$correlations)),
+           plots = if (!is.null(p)) list(Correlations = p))
+    }),
+
   spec("dend", "Correlation & clustering", "Hierarchical clustering (dendrogram)",
     "Clusters observations (rows) or variables (columns) by their distances and draws the dendrogram.",
     "plot_dend", "clinical", icon = "sitemap",
@@ -421,6 +455,42 @@ SPECS <- list(
     }),
 
   # ---- Regression & prediction --------------------------------------------------------------
+  spec("linreg", "Regression & prediction", "Linear regression",
+    "Linear regression for a numeric outcome: coefficients with standardized betas and partial f², VIF, model fit, and checks of normality, constant variance and influential observations; robust (HC3) errors on request.",
+    c("run_linreg", "plot_linreg"), "clinical", icon = "chart-line",
+    data_note = "One row per participant: a numeric outcome and predictor columns (numeric or categorical).",
+    inputs = list(
+      pick("y", "Outcome (numeric)", "num", required = TRUE, default = c("SBP", "Outcome", "Score")),
+      pick("feat", "Predictors", "any", multiple = TRUE, required = TRUE, default = c("Age", "BMI", "Sex")),
+      pick("conf", "Adjust for", "any", multiple = TRUE, tip = "Confounders kept in every model."),
+      sel("mode", "Models", c("One model with all predictors" = "joint",
+                              "Crude: one unadjusted model per predictor" = "crude",
+                              "Every combination of the predictors" = "iterate")),
+      chk("robust", "Robust (HC3) standard errors", adv = TRUE),
+      chk("vif", "Variance inflation factors", TRUE, adv = TRUE),
+      chk("stepwise", "Remove high-VIF predictors stepwise", adv = TRUE, when = list(mode = "joint")),
+      chk("plot", "Plots: diagnostics and coefficients", TRUE)),
+    build = function(v, ctx) {
+      need(!identical(v$mode, "crude") || is.null(v$conf), "Crude models cannot be adjusted: clear 'Adjust for' or choose another model type.")
+      need(!v$y %in% c(v$feat, v$conf), "The outcome cannot also be a predictor.")
+      steps <- list(res = mk("run_linreg", quote(data), y = v$y, confounders = v$conf, indep = v$feat,
+                             iterate = identical(v$mode, "iterate"), crude = identical(v$mode, "crude"),
+                             add_vif = v$vif, robust = v$robust, stepwise = v$stepwise))
+      if (isTRUE(v$plot)) {
+        steps$plt <- mk("plot_linreg", quote(res))
+        steps$coef <- mk("plot_linreg", quote(res), type = "coefficients")
+      }
+      steps
+    },
+    show = function(R, v) {
+      p <- R$plt
+      if (!is.null(p)) attr(p, "size") <- c(9, 7)
+      list(tables = tables(Coefficients = as_df(R$res$coefficients), `Model fit` = as_df(R$res$fit),
+                           `Assumption checks` = as_df(R$res$assumptions),
+                           `Removed for high VIF` = as_df(R$res$stepwise_removed)),
+           plots = if (!is.null(p)) list(`Diagnostics (first model)` = p, Coefficients = R$coef))
+    }),
+
   spec("logreg", "Regression & prediction", "Logistic regression",
     "Binary logistic regression with odds ratios, 95% CIs, VIF and model fit; Firth's correction when there is separation; crude or adjusted models.",
     c("run_logreg", "plot_oddsratio"), "clinical", di = TRUE, icon = "chart-line",
@@ -473,7 +543,8 @@ SPECS <- list(
       txt("alpha", "Alpha (0 = ridge, 1 = LASSO; several allowed)", "0, 0.5, 1",
           tip = "Separate values with commas; the best alpha is kept."),
       sel("lambda", "Lambda", c("1-SE rule (simpler model)" = "1se", "Minimum CV error" = "min")),
-      num("train", "Training proportion", 0.8, 0.5, 0.95, 0.05),
+      num("train", "Training proportion", 0.8, 0.5, 1, 0.05,
+          tip = "1 = no test set: performance comes from cross-validation (for small data sets)."),
       num("folds", "Cross-validation folds", 10, 3, 20, 1),
       chk("std", "Standardise predictors", TRUE, tip = "Turn off when the data are already scaled (e.g. dimsprepr results)."),
       pick("notpen", "Always keep (not penalised)", "any", multiple = TRUE, adv = TRUE),
@@ -493,13 +564,16 @@ SPECS <- list(
     show = function(R, v) {
       b <- R$res$BestModel
       cm <- b$ConfusionMatrix
-      list(tables = tables(`Models compared` = as_df(R$res$modelsummary),
-                           `Training and test samples` = as_df(R$res$sampledistribution),
-                           `Best model: performance` = as_df(b$Performance),
-                           `Best model: coefficients` = as_df(b$Coefficients),
-                           `Confusion matrix (test set)` = if (!is.null(cm$table)) as_df(cm$table, rn = "Prediction"),
-                           `Classification metrics` = if (!is.null(cm$overall)) as_df(c(cm$overall, if (is.null(dim(cm$byClass))) cm$byClass)),
-                           `Test-set predictions` = as_df(b$Predictions)))
+      on <- if (identical(b$Validation, "cross-validation")) "cross-validation" else "test set"
+      tb <- list(as_df(R$res$modelsummary), as_df(R$res$sampledistribution), as_df(b$Performance),
+                 if (on == "test set") as_df(b$CVPerformance), as_df(b$Coefficients),
+                 if (!is.null(cm$table)) as_df(cm$table, rn = "Prediction"),
+                 if (!is.null(cm$overall)) as_df(c(cm$overall, if (is.null(dim(cm$byClass))) cm$byClass)),
+                 as_df(b$Predictions))
+      names(tb) <- c("Models compared", "Training and test samples", sprintf("Best model: performance (%s)", on),
+                     "Best model: cross-validated performance (training samples)", "Best model: coefficients",
+                     sprintf("Confusion matrix (%s)", on), "Classification metrics", sprintf("Predictions (%s)", on))
+      list(tables = do.call(tables, tb))
     }),
 
   spec("mixed", "Regression & prediction", "Linear mixed-effects models",
@@ -537,6 +611,85 @@ SPECS <- list(
                       `Models fitted` = as_df(R$res$processing_summary)),
       plots = if (!is.null(R$plt)) list(`Fixed effects (volcano)` = R$plt))),
 
+  spec("gee", "Regression & prediction", "Repeated counts over time (GEE)",
+    "Generalized estimating equations for counts, proportions or measurements taken repeatedly on the same units: group differences over time with robust, small-sample corrected tests.",
+    c("run_gee", "plot_gee"), "experiment_time", icon = "chart-column",
+    data_note = "Long format: one row per unit and time, with a unit ID, a group (treatment) column, a numeric time and the outcome (a count, 0/1, or a measurement).",
+    inputs = list(
+      pick("y", "Outcome", "num", required = TRUE, default = c("Inside", "Count", "Events", "Score")),
+      sel("family", "Outcome type", c("Count out of a known number, or 0/1 (binomial)" = "binomial",
+                                      "Count (Poisson)" = "poisson", "Measurement (Gaussian)" = "gaussian")),
+      pick("trials", "Number of trials (column)", "num", default = c("Released", "Trials", "Total"),
+           when = list(family = "binomial"), tip = "The number per unit that the count is out of. Leave empty for a 0/1 outcome."),
+      pick("group", "Group", "cat", required = TRUE, default = c("Condition", "Group", "Treatment")),
+      lvls("ref", "Reference group", of = "group", multiple = FALSE, first = TRUE),
+      pick("time", "Time (numeric)", "num", required = TRUE, default = c("Minutes", "Time", "Week", "Day", "Hour")),
+      pick("unit", "Unit ID (measured repeatedly)", "any", required = TRUE, default = c("Arena", "Unit", "SubjectID", "Subject", "ID")),
+      pick("cov", "Adjust for", "any", multiple = TRUE, default = c("Colony", "Block")),
+      sel("time_effect", "Time as", c("One mean per time point" = "factor", "log(time): one slope per group" = "log",
+                                      "Linear: one slope per group" = "linear"),
+          tip = "Slopes need fewer parameters: use them when there are few units."),
+      chk("inter", "Groups may change differently over time (interaction)", TRUE),
+      sel("comp", "Compare groups", c("Each with the reference" = "reference", "All pairs" = "all")),
+      sel("corstr", "Working correlation", c("Exchangeable" = "exchangeable", "AR(1)" = "ar1", "Independence" = "independence"), adv = TRUE),
+      chk("small", "Small-sample correction (Mancl-DeRouen)", TRUE, adv = TRUE),
+      lvls("reduction", "Also report the % reduction relative to", of = "group", multiple = FALSE, adv = TRUE),
+      sel("padj", "P-value adjustment", P_ADJ, selected = "bonferroni", adv = TRUE),
+      num("sig", "Significance level", 0.05, 0.001, 0.2, 0.01, adv = TRUE),
+      chk("plot", "Plots: trajectories and group comparisons", TRUE)),
+    build = function(v, ctx) {
+      steps <- list(res = mk("run_gee", quote(data), y = v$y, group = v$group, time = v$time, id = v$unit,
+                             trials = v$trials, covariates = v$cov, family = v$family, corstr = v$corstr,
+                             time_effect = v$time_effect, interaction = v$inter, ref = v$ref, comparisons = v$comp,
+                             small_sample = v$small, reduction = v$reduction, p_adjust_method = v$padj, sig = v$sig))
+      if (isTRUE(v$plot)) {
+        steps$plt <- mk("plot_gee", quote(res))
+        steps$cmp <- mk("plot_gee", quote(res), type = "contrasts")
+      }
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(Tests = as_df(R$res$tests), `Group comparisons` = as_df(R$res$contrasts),
+                      `Model estimates` = as_df(R$res$estimates), `Observed data` = as_df(R$res$descriptives),
+                      Coefficients = as_df(R$res$coefficients), Model = as_df(R$res$model)),
+      plots = if (!is.null(R$plt)) list(Trajectories = R$plt, `Group comparisons` = R$cmp))),
+
+  spec("glmm", "Regression & prediction", "Blocked experiment: counts (GLMM)",
+    "Generalized linear mixed model per outcome for counts or proportions from a blocked experiment: overall group test, pairwise odds or rate ratios, with random effects for blocks and for overdispersion.",
+    c("run_glmm", "plot_glmm"), "experiment", needs = "lme4", icon = "cubes",
+    data_note = "One row per experimental unit: a treatment column, block column(s) and count outcomes (with the number of trials for proportions).",
+    inputs = list(
+      pick("y", "Outcome(s)", "num", multiple = TRUE, required = TRUE, default = c("Inside", "Immobile", "Count")),
+      sel("family", "Outcome type", c("Count out of a known number, or 0/1 (binomial)" = "binomial", "Count (Poisson)" = "poisson")),
+      pick("trials", "Number of trials (column)", "num", default = c("Released", "Trials", "Total"),
+           when = list(family = "binomial"), tip = "The number per unit that the count is out of. Leave empty for a 0/1 outcome."),
+      pick("group", "Group", "cat", required = TRUE, default = c("Condition", "Group", "Treatment")),
+      lvls("ref", "Reference group", of = "group", multiple = FALSE, first = TRUE),
+      pick("random", "Blocks (random effects)", "cat", multiple = TRUE, default = c("Colony", "Block")),
+      pick("cov", "Adjust for", "any", multiple = TRUE, adv = TRUE),
+      sel("comp", "Compare groups", c("All pairs" = "all", "Each with the reference" = "reference")),
+      chk("overdisp", "Allow for overdispersion (a random effect per unit)", TRUE, adv = TRUE),
+      sel("test", "P-values of the comparisons from", c("Likelihood ratio test" = "lrt", "Wald test" = "wald"), adv = TRUE),
+      lvls("reduction", "Also report the % reduction relative to", of = "group", multiple = FALSE, adv = TRUE),
+      sel("padj", "P-value adjustment", P_ADJ, selected = "bonferroni", adv = TRUE),
+      num("sig", "Significance level", 0.05, 0.001, 0.2, 0.01, adv = TRUE),
+      chk("plot", "Estimates plot (first outcome)", TRUE),
+      chk("plot_cmp", "Comparisons (forest) plot (first outcome)", TRUE)),
+    build = function(v, ctx) {
+      steps <- list(res = mk("run_glmm", quote(data), y = v$y, group = v$group, trials = v$trials, random = v$random,
+                             covariates = v$cov, family = v$family, ref = v$ref, comparisons = v$comp,
+                             overdispersion = v$overdisp, reduction = v$reduction, test = v$test,
+                             p_adjust_method = v$padj, sig = v$sig))
+      if (isTRUE(v$plot)) steps$plt <- mk("plot_glmm", quote(res))
+      if (isTRUE(v$plot_cmp)) steps$cmp <- mk("plot_glmm", quote(res), type = "comparisons")
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(Tests = as_df(R$res$tests), `Group comparisons` = as_df(R$res$comparisons),
+                      `Model estimates` = as_df(R$res$estimates), `Observed data` = as_df(R$res$descriptives),
+                      Models = as_df(R$res$models)),
+      plots = Filter(Negate(is.null), list(Estimates = R$plt, `Group comparisons` = R$cmp)))),
+
   spec("apim", "Regression & prediction", "Dyadic data (APIM)",
     "Actor-partner interdependence model for dyads (couples, patient-caregiver pairs) fitted with generalized estimating equations: actor and partner effects for binary, count or continuous outcomes.",
     c("run_apim", "plot_apim"), "dyadic", icon = "people-arrows",
@@ -562,6 +715,35 @@ SPECS <- list(
       tables = tables(Effects = as_df(R$res$effects), Interaction = as_df(R$res$interaction),
                       Distinguishability = as_df(R$res$distinguishability)),
       plots = if (!is.null(R$plt)) list(`Actor and partner effects` = R$plt))),
+
+  spec("survival", "Regression & prediction", "Time to event (survival)",
+    "Kaplan-Meier curves with median and restricted mean times, the log-rank test, and Cox hazard ratios between groups, optionally stratified by block.",
+    c("run_survival", "plot_survival"), "experiment", needs = "survival", icon = "hourglass-half",
+    data_note = "One row per unit or participant: the follow-up time, an event column (1 = event, 0 = censored) and a group column.",
+    inputs = list(
+      pick("time", "Time", "num", required = TRUE, default = c("Latency", "Time", "FollowUp", "Months", "Days")),
+      pick("event", "Event (1 = event, 0 = censored)", "any", required = TRUE, default = c("Crossed", "Event", "Status", "Died")),
+      pick("group", "Group", "cat", required = TRUE, default = c("Condition", "Group", "Treatment")),
+      lvls("ref", "Reference group", of = "group", multiple = FALSE, first = TRUE),
+      pick("strata", "Stratify by (block)", "cat", default = c("Colony", "Block", "Site", "Center")),
+      sel("comp", "Compare groups", c("Each with the reference" = "reference", "All pairs" = "all")),
+      num("tau", "Restricted mean up to time (empty = automatic)", NA, 0, NA, NA, adv = TRUE),
+      sel("padj", "P-value adjustment", P_ADJ, selected = "bonferroni", adv = TRUE),
+      num("sig", "Significance level", 0.05, 0.001, 0.2, 0.01, adv = TRUE),
+      chk("plot", "Kaplan-Meier curves", TRUE),
+      chk("forest", "Hazard ratio (forest) plot", TRUE)),
+    build = function(v, ctx) {
+      steps <- list(res = mk("run_survival", quote(data), time = v$time, event = v$event, group = v$group,
+                             strata = v$strata, ref = v$ref, comparisons = v$comp, tau = v$tau,
+                             p_adjust_method = v$padj, sig = v$sig))
+      if (isTRUE(v$plot)) steps$plt <- mk("plot_survival", quote(res))
+      if (isTRUE(v$forest)) steps$hr <- mk("plot_survival", quote(res), type = "forest")
+      steps
+    },
+    show = function(R, v) list(
+      tables = tables(`Kaplan-Meier` = as_df(R$res$km), `Log-rank test` = as_df(R$res$logrank),
+                      `Hazard ratios` = as_df(R$res$hazard_ratios), Model = as_df(R$res$model)),
+      plots = Filter(Negate(is.null), list(`Kaplan-Meier curves` = R$plt, `Hazard ratios` = R$hr)))),
 
   spec("auc", "Regression & prediction", "ROC curves (AUC)",
     "Area under the ROC curve for each numeric predictor of a two-group outcome, with confidence intervals, the optimal cut-off (Youden), sensitivity, specificity, PPV and NPV.",
@@ -890,7 +1072,7 @@ SPEC_GROUPS <- unique(vapply(SPECS, `[[`, "", "group"))
 
 # ---- DIMS preprocessing (the DIMS page uses the same input machinery) ---------------------
 DI_SPEC <- spec("dims", "DIMS preprocessing", "DIMS preprocessing",
-  "Missing-value filtering, drift and batch correction, imputation, normalization, transformation, QC-RSD and variance filtering, and scaling, in one call to dimsprepr::run_DIpreprocess().",
+  "Removal of failed injections, missing-value filtering, drift and batch correction, QC-RSD filtering, normalization, imputation, transformation, variance filtering and scaling, in one call to dimsprepr::run_DIpreprocess().",
   "dimsprepr::run_DIpreprocess", "omics", needs = "dimsprepr", icon = "flask",
   data_note = "One row per injection: sample information (sample ID, group with QC labels, batch, injection order, subject ID) and one numeric column per feature with raw intensities.",
   inputs = list(
@@ -912,6 +1094,11 @@ DI_SPEC <- spec("dims", "DIMS preprocessing", "DIMS preprocessing",
         tip = "Samples with far more missing values than the rest of their group are removed."),
     sel("drift", "Drift and batch correction", c("QC-RSC (QC-based smoothing spline)" = "QCRSC", "tGAM" = "tGAM", "rGAM" = "rGAM",
                                                  "rLOESS" = "rLOESS", "ComBat (batch only)" = "ComBat", "None" = "none")),
+    chk("combat", "Then align the batches of the study samples with ComBat", adv = TRUE,
+        when = list(drift = c("QCRSC", "tGAM", "rGAM", "rLOESS")),
+        tip = "When the QCs are aligned but the batches of study samples stay apart. Assumes the groups are spread similarly over the batches."),
+    num("cond_qc", "Conditioning QCs: remove the first n QC injections of each batch", NA, 1, 20, 1, adv = TRUE,
+        tip = "QC injections run first to equilibrate the instrument; they take no part in drift correction or the QC filters. Empty = keep all."),
     sel("impute", "Imputation of missing values", c("1/5 of the feature minimum" = "0.2", "Half of the feature minimum" = "0.5",
                                                      "Quantile regression (QRILC)" = "quantileregression", "None" = "none")),
     sel("norm", "Normalization (choose several to compare)", c("Median" = "median", "Sum (total signal)" = "sum",
@@ -942,12 +1129,16 @@ DI_SPEC <- spec("dims", "DIMS preprocessing", "DIMS preprocessing",
     need(!v$drift %in% c("QCRSC", "tGAM", "rGAM", "rLOESS") || (length(v$inj) && length(v$qc)),
          "QC-based drift correction needs the injection order column and the QC labels.")
     need(length(v$norm) && length(v$trans), "Choose a normalization and a transformation (or None).")
+    need(!(isTRUE(v$combat) || length(v$cond_qc)) || "batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)),
+         "ComBat batch alignment and conditioning QCs need dimsprepr 1.0.0.9000 or later.")
     imp <- if (v$impute %in% c("0.2", "0.5")) as.numeric(v$impute) else v$impute
     res <- mk("dimsprepr::run_DIpreprocess", x = quote(data[, setdiff(names(data), meta_cols), drop = FALSE]),
               metadata = quote(data[, meta_cols, drop = FALSE]), sample_id_col = v$sample, group_col = v$group,
               qc_types = v$qc, batch_col = v$batch, injection_col = v$inj, subject_id_col = v$subject,
               blank_types = v$blank, missing_threshold = v$miss, missing_by_group = v$miss_grp,
-              missing_sample_iqr = v$miss_iqr, drift_method = v$drift, impute_method = imp,
+              missing_sample_iqr = v$miss_iqr, drift_method = v$drift,
+              batch_method = if (isTRUE(v$combat)) "ComBat", conditioning_qc = if (length(v$cond_qc)) as.integer(v$cond_qc),
+              impute_method = imp,
               normalize_method = v$norm, transform_method = v$trans, rsd_threshold = v$rsd,
               variance_percentile = v$varp, scale_nonpls = v$scale_np, scale_pls = v$scale_p,
               merge_replicates = v$merge)

@@ -258,6 +258,32 @@ dict <- function(...) {
   data.frame(Column = x[, 1], Type = x[, 2], Description = x[, 3], stringsAsFactors = FALSE)
 }
 
+# A blocked barrier assay: 6 colonies (blocks) x 4 conditions = 24 arenas, 20
+# workers released per arena. One row per arena, or with `times` one row per
+# arena and time (workers inside the protected zone at each time).
+assay_data <- function(times = NULL) with_seed(55, {
+  a <- expand.grid(Condition = c("Untreated", "Blank", "Product", "Positive"), Colony = paste0("C", 1:6),
+                   stringsAsFactors = FALSE)
+  a$Arena <- sprintf("A%02d", seq_len(nrow(a)))
+  shift <- c(Untreated = 0, Blank = -0.2, Product = -1.2, Positive = -2.5)[a$Condition]
+  u <- stats::rnorm(6, 0, 0.3)[as.integer(factor(a$Colony))] + stats::rnorm(nrow(a), 0, 0.3)
+  a$Released <- 20L
+  if (!is.null(times)) {
+    d <- merge(a, data.frame(Minutes = times))
+    d <- d[order(d$Arena, d$Minutes), ]
+    i <- match(d$Arena, a$Arena)
+    d$Inside <- stats::rbinom(nrow(d), 20, stats::plogis(-0.5 + shift[i] + u[i] + 0.35 * log(d$Minutes / 30)))
+    rownames(d) <- NULL
+    return(d[c("Arena", "Colony", "Condition", "Minutes", "Released", "Inside")])
+  }
+  a$Inside <- stats::rbinom(nrow(a), 20, stats::plogis(-0.5 + shift + u))
+  a$Immobile <- stats::rbinom(nrow(a), 20, ifelse(a$Condition == "Positive", 0.3, 0.03))
+  t <- stats::rexp(nrow(a), c(Untreated = 0.5, Blank = 0.3, Product = 0.02, Positive = 0.005)[a$Condition])
+  a$Latency <- round(pmin(t, 120), 1)
+  a$Crossed <- as.integer(t <= 120)
+  a[c("Arena", "Colony", "Condition", "Released", "Inside", "Immobile", "Latency", "Crossed")]
+})
+
 TEMPLATES <- list(
   clinical = list(
     title = "Participants (one row per person)",
@@ -338,6 +364,30 @@ TEMPLATES <- list(
       d$Arguments <- stats::rnbinom(2 * n, size = 1.5, mu = exp(1 - 0.15 * (d$Satisfaction - 6) - 0.1 * (partner - 6) + 0.1 * (d$Stress - 5)))
       d
     })),
+  experiment = list(
+    title = "Blocked experiment (one row per experimental unit)",
+    desc = "Units (arenas, cages, plots) within blocks (colonies, litters, fields), one treatment each: counts out of a known number, and the time until an event.",
+    dict = dict(
+      "Arena", "text", "Experimental unit.",
+      "Colony", "categorical", "Block: units of the same colony share it (random effect or strata).",
+      "Condition", "categorical", "Treatment (Untreated / Blank / Product / Positive).",
+      "Released", "numeric", "Number of individuals per unit (the trials of a binomial count).",
+      "Inside", "numeric", "Count of individuals inside the protected zone, out of Released.",
+      "Immobile", "numeric", "Second count outcome, out of Released.",
+      "Latency", "numeric", "Minutes until the first individual crossed; 120 when none crossed (censored).",
+      "Crossed", "numeric", "1 = crossed (event), 0 = never crossed in 120 minutes (censored)."),
+    make = function() assay_data()),
+  experiment_time = list(
+    title = "Blocked experiment over time (long format: one row per unit and time)",
+    desc = "The same units counted at several times: each unit appears once per time point.",
+    dict = dict(
+      "Arena", "text", "Experimental unit, repeated on every row of the same unit.",
+      "Colony", "categorical", "Block (adjusted for as a covariate).",
+      "Condition", "categorical", "Treatment (Untreated / Blank / Product / Positive).",
+      "Minutes", "numeric", "Time of the count.",
+      "Released", "numeric", "Number of individuals per unit (the trials of a binomial count).",
+      "Inside", "numeric", "Count of individuals inside the protected zone, out of Released."),
+    make = function() assay_data(c(30, 60, 120))),
   omics = list(
     title = "Metabolomics / DIMS (one row per injection; features as columns)",
     desc = "Sample information first, then one column per feature with raw intensities. QC injections are labelled QC in Group. Ready for DIMS preprocessing.",

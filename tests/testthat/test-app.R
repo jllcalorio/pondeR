@@ -172,6 +172,19 @@ test_that("an analysis that cannot run says why", {
   expect_error(a$run_analysis(sp, list(src = "di"), ctx), "no DIMS preprocessing result")
 })
 
+test_that("penalized regression without a test set reports cross-validated performance", {
+  skip_on_cran()
+  for (p in c("glmnet", "caret")) skip_if_not_installed(p)
+  a <- app()
+  sp <- a$SPECS$regreg
+  ctx <- list(data = tpl_data(a, "clinical"))
+  v <- utils::modifyList(test_values(a, sp, ctx), list(feat = c("Age", "BMI", "Glucose"), train = 1))
+  r <- a$run_analysis(sp, v, ctx, 1)
+  expect_true(any(grepl("train_percent = 1", r$code)))
+  expect_true(all(c("Best model: performance (cross-validation)", "Predictions (cross-validation)") %in% names(r$tables)))
+  expect_false(any(grepl("test set", names(r$tables))))
+})
+
 # ---- DIMS preprocessing -------------------------------------------------------------------
 
 test_that("DIMS preprocessing runs, its result feeds the analyses, and combinations can be chosen", {
@@ -201,6 +214,12 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
   rec2 <- a$di_record(run2, "pqn_global_log10")
   expect_identical(rec2$selected, "pqn_global_log10")
   expect_true('di <- di_all[["pqn_global_log10"]]' %in% rec2$code)
+  # dimsprepr 1.0.0.9000: conditioning QCs and ComBat batch alignment
+  skip_if_not("batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)), "dimsprepr is older than 1.0.0.9000")
+  v$norm <- "median"
+  run3 <- a$run_dims(utils::modifyList(v, list(combat = TRUE, cond_qc = 1)), data)
+  expect_true(a$is_di(run3$obj))
+  expect_true(any(grepl('batch_method = "ComBat"', run3$code)) && any(grepl("conditioning_qc = 1L", run3$code)))
 })
 
 # ---- Replication: script, Excel workbook and log ------------------------------------------------
