@@ -27,6 +27,9 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` when the counts plot
+#'   shows more than 20 counts, else `0`; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Effects.} Each curve varies one score over its observed range and
@@ -115,7 +118,8 @@
 #' @export
 plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
                       colors = c("#0072B2", "#D55E00"),
-                      theme = "nature", base_size = 11, font_family = "") {
+                      theme = "nature", base_size = 11, font_family = "",
+                      x_angle = NULL, y_angle = 0) {
   if (!inherits(x, "run_apim"))
     stop("'x' must be a run_apim() result.", call. = FALSE)
   type <- match.arg(type)
@@ -126,7 +130,7 @@ plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
   if (!is.character(y) || length(y) != 1L || !y %in% fitted)
     stop("'y' must name one fitted outcome, such as: ",
          paste(utils::head(fitted, 5L), collapse = ", "), ".", call. = FALSE)
-  thm  <- .ponder_theme(theme, .text_sizes(base_size), font_family)
+  thm  <- .ponder_theme(theme, .text_sizes(base_size), font_family, x_angle, y_angle)
   pa   <- x$parameters
   d    <- x$data
   keep <- !is.na(d[[y]])                     # the rows analysed for this outcome
@@ -172,7 +176,7 @@ plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
       ggplot2::scale_colour_manual(values = colors[1:2]) +
       ggplot2::labs(x = y, y = "Number of individuals", colour = "Expected") +
       thm
-    if (hi > 20) p <- p + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+    if (hi > 20 && is.null(x_angle)) p <- p + ggplot2::theme(axis.text.x = .angle_text(45))
     return(p)
   }
 

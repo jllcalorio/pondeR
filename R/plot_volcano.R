@@ -130,6 +130,10 @@
 #'   \code{NULL} (no legend title shown).
 #' @param legend_nrow A single positive integer controlling the number of rows
 #'   in the bottom legend. Default \code{NULL} (automatic).
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param ... Additional arguments forwarded to
 #'   \code{ggrepel::geom_text_repel()} or \code{ggplot2::geom_text()}.
 #'
@@ -260,6 +264,9 @@ plot_volcano <- function(
     legend_size      = NULL,
     legend_title     = NULL,
     legend_nrow      = NULL,
+    font_family      = "",
+    x_angle          = 0,
+    y_angle          = 0,
     ...
 ) {
 
@@ -690,7 +697,7 @@ plot_volcano <- function(
   # 17.  Theme builder
   # ---------------------------------------------------------------------------
   # Legend always at bottom-centre, horizontal layout
-  plot_theme <- .ponder_theme(theme, sizes) + ggplot2::theme(
+  plot_theme <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     legend.position      = "bottom",
     legend.justification = "center",
     legend.direction     = "horizontal"

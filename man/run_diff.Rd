@@ -50,7 +50,9 @@ grouping, subgroups, subject IDs). When \code{NULL} (default),
 single data frame holds all columns (see Examples).}
 
 \item{outcome}{A character string or character vector naming the numeric
-outcome variable(s) found in \code{x}.}
+outcome variable(s) found in \code{x}. Missing or \code{NULL}: every
+numeric column of \code{x} except \code{group}, \code{within} and
+\code{subject_id}.}
 
 \item{group}{A character string naming the grouping variable found in
 \code{metadata}. May be \code{NULL} for pure within-subjects designs.}

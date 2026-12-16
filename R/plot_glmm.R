@@ -20,6 +20,10 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the group names of
+#'   `type = "estimates"`, `0` for the ratios of `type = "comparisons"`;
+#'   `y_angle = 0`.
 #'
 #' @details
 #' The model estimate is for a typical block and unit (random effects at
@@ -56,7 +60,8 @@
 #' @export
 plot_glmm <- function(x, y = NULL, type = c("estimates", "comparisons"),
                       colors = c("#0072B2", "grey55"),
-                      theme = "nature", base_size = 11, font_family = "") {
+                      theme = "nature", base_size = 11, font_family = "",
+                      x_angle = NULL, y_angle = 0) {
   if (!inherits(x, "run_glmm")) stop("'x' must be a run_glmm() result.", call. = FALSE)
   type <- match.arg(type)
   if (!is.character(colors) || length(colors) < 2L)
@@ -67,7 +72,8 @@ plot_glmm <- function(x, y = NULL, type = c("estimates", "comparisons"),
   if (!is.character(y) || length(y) != 1L || !y %in% fitted)
     stop("'y' must name one fitted outcome: ", paste(fitted, collapse = ", "), ".", call. = FALSE)
   sizes <- .text_sizes(base_size)
-  thm <- .ponder_theme(theme, sizes, font_family)
+  thm <- .ponder_theme(theme, sizes, font_family,
+                       x_angle %||% if (type == "estimates") 45 else 0, y_angle)
   binom <- pa$family == "binomial"
 
   if (type == "comparisons") {

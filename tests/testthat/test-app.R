@@ -157,10 +157,12 @@ for (id in names(load_app()$SPECS)) local({
 
 test_that("untouched plot options change nothing", {
   a <- app()
+  # what each widget shows untouched
   shown <- function(o) if (o$type %in% c("txt", "strs", "nums")) paste(o$default %||% "", collapse = ", ")
-                       else if (o$type == "num" && is.null(o$default)) NA else o$default
-  for (sp in c(a$SPECS, list(a$DI_SPEC))) {
-    if (identical(sp$id, "dims")) skip_if_not_installed("dimsprepr")
+                       else if (o$type == "num" && is.null(o$default)) NA
+                       else if (o$type == "theme" && is.null(o$default)) "" else o$default
+  dims <- c(list(a$DI_SPEC), a$DIMS_SPECS)
+  for (sp in c(a$SPECS, if (requireNamespace("dimsprepr", quietly = TRUE)) dims)) {
     specs <- a$plot_opt_specs(a$spec_plot_calls(sp))
     ids <- unlist(lapply(names(specs), function(f) lapply(specs[[f]], function(o) a$opt_id(f, o$arg))))
     vals <- stats::setNames(unlist(lapply(specs, function(s) lapply(s, shown)), recursive = FALSE), ids)
@@ -209,6 +211,23 @@ test_that("figures save in every format, and a zip holds every plot", {
   expect_identical(a$plot_size(p, 5, 4), c(3, 3))
 })
 
+test_that("the angles of all plots start empty when the plots start from different angles", {
+  a <- app()
+  all <- a$plot_opt_specs(a$spec_plot_calls(a$SPECS$diff))$.all
+  expect_null(all$x_angle$default)           # plot_diff: 45, or 0 when horizontal
+  expect_identical(all$y_angle$default, 0)
+})
+
+test_that("pickers that cannot share a column are real column pickers of their analysis", {
+  a <- app()
+  for (sp in Filter(function(s) length(s$excl), a$SPECS)) {
+    cols <- vapply(Filter(function(i) i$type == "col", sp$inputs), `[[`, "", "id")
+    expect_true(all(sp$excl %in% cols), info = sp$id)
+    expect_true(all(c(names(sp$swap), sp$swap) %in% sp$excl), info = sp$id)
+  }
+  expect_identical(a$SPECS$linreg$swap, c(feat = "conf", conf = "feat"))
+})
+
 test_that("an analysis that cannot run says why", {
   a <- app()
   sp <- a$SPECS$summary
@@ -237,12 +256,15 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
   skip_if_not_installed("dimsprepr")
   a <- app()
   data <- tpl_data(a, "omics")
+  mv <- a$input_defaults(a$MAP_SPEC, list(data = data))
+  m <- a$map_values(function(id) mv[[id]])
+  expect_identical(c(m$sample, m$group, m$qc, m$inj), c("Sample", "Group", "QC", "InjectionSequence"))
   v <- a$input_defaults(a$DI_SPEC, list(data = data))
-  expect_identical(c(v$sample, v$group, v$qc, v$inj), c("Sample", "Group", "QC", "InjectionSequence"))
-  run <- a$run_dims(v, data)
+  run <- a$run_dims(v, data, m)
   expect_true(a$is_di(run$obj))
   expect_false(run$multi)
   expect_true(any(grepl('qc_types = "QC"', run$code)))
+  expect_true("Group" %in% run$settings$Setting)            # the sample information is recorded
   rec <- a$di_record(run)
   expect_gt(length(rec$tables), 0)
   expect_false(any(grepl("Distributions", rec$warnings)))   # every DIMS plot was drawn
@@ -256,8 +278,26 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
     expect_gt(length(r$tables) + length(r$plots), 0, label = sp$id)
   }
   # two normalizations to compare: one result per combination
+  # every quality check: the raw data (sample information from the Data page) and the result
+  dctx <- c(ctx, list(map = m))
+  for (sp in a$DIMS_SPECS) {
+    r <- a$run_analysis(sp, test_values(a, sp, dctx), dctx, 1)
+    expect_gt(length(r$plots), 0, label = sp$id)
+    expect_false(any(vapply(r$plot_src, is.null, TRUE)), label = sp$id)   # each plot can be customized
+  }
+  qv <- utils::modifyList(test_values(a, a$DIMS_SPECS$qc_pca, dctx), list(stage = "data_imputed"))
+  expect_true(any(grepl("di$data_imputed", a$run_analysis(a$DIMS_SPECS$qc_pca, qv, dctx, 2)$code, fixed = TRUE)))
+  expect_error(a$run_analysis(a$DIMS_SPECS$ba_rsd, list(), list(data = data, map = m)), "Preprocess the data first")
+  # the processed data of every stage, with the sample information
+  st <- a$di_stage(run$obj, "data_nonpls")
+  expect_identical(names(st)[1:2], c("Sample", "Group"))
+  expect_identical(nrow(st), nrow(run$obj$data_nonpls))
+  xl <- withr::local_tempfile(fileext = ".xlsx")
+  a$stages_workbook(xl, run$obj)
+  expect_identical(openxlsx::getSheetNames(xl), names(a$di_stages(run$obj)))
+  # two normalizations to compare: one result per combination
   v$norm <- c("median", "pqn_global")
-  run2 <- a$run_dims(v, data)
+  run2 <- a$run_dims(v, data, m)
   expect_true(run2$multi)
   expect_setequal(a$di_ok(run2$obj), c("median_log10", "pqn_global_log10"))
   rec2 <- a$di_record(run2, "pqn_global_log10")
@@ -266,7 +306,7 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
   # dimsprepr 1.0.0.9000: conditioning QCs and ComBat batch alignment
   skip_if_not("batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)), "dimsprepr is older than 1.0.0.9000")
   v$norm <- "median"
-  run3 <- a$run_dims(utils::modifyList(v, list(combat = TRUE, cond_qc = 1)), data)
+  run3 <- a$run_dims(utils::modifyList(v, list(combat = TRUE, cond_qc = 1)), data, m)
   expect_true(a$is_di(run3$obj))
   expect_true(any(grepl('batch_method = "ComBat"', run3$code)) && any(grepl("conditioning_qc = 1L", run3$code)))
 })
@@ -347,6 +387,15 @@ test_that("the R script replicates the session, and the workbook and log hold it
     expect_true(all(vapply(targets, function(t) a$part_path(dirname(dirname(rf)), t) %in% files, TRUE)), info = rf)
   }
 
+  # Report: one page with every result kept, its plots embedded
+  rep <- file.path(dir, "report.html")
+  a$write_report(rep, results[keep], about = data.frame(Item = "Data", Value = nm), script = script, dpi = 50)
+  html <- paste(readLines(rep, encoding = "UTF-8"), collapse = "
+")
+  expect_identical(lengths(regmatches(html, gregexpr("data:image/png;base64", html, fixed = TRUE))),
+                   sum(vapply(results[keep], function(r) length(r$plots), 0L)))
+  expect_true(grepl("A03 - ", html, fixed = TRUE) && !grepl("A02 - ", html, fixed = TRUE))
+
   # Log: how to replicate, the data with their fingerprint, the results
   txt <- a$log_text(log, blocks, results[keep])
   expect_true(all(c("HOW TO REPLICATE", "DATA AND PREPROCESSING", "RESULTS", "ACTIVITY") %in% txt))
@@ -374,7 +423,38 @@ test_that("the app's server loads data, changes it, runs analyses and keeps the 
     expect_named(rv$results, "A01")
     expect_gt(length(rv$results$A01$tables), 0)
     expect_identical(vapply(rv$blocks, `[[`, "", "type"), c("data", "prep", "analysis"))
-    expect_true(any(grepl("run_summarytable", script())))
+    expect_true(grepl("run_summarytable", output$script_text))
     expect_true(all(c("Data loaded", "Data changed", "Analysis") %in% rv$log$Event))
+    # "Run again with these settings" sends the result's settings back to its analysis
+    session$setInputs(res_edit = "A01")
+    expect_identical(rv$restore$spec, "summary")
+    expect_identical(rv$restore$values, rv$results$A01$values)
+  })
+})
+
+test_that("the DIMS app's server loads data, finds the sample information, checks and preprocesses", {
+  skip_on_cran()
+  for (p in c("shiny", "bslib", "DT", "readxl", "dimsprepr")) skip_if_not_installed(p)
+  dims_dir <- file.path(dirname(app_dir()), "dimsapp")
+  skip_if_not(dir.exists(dims_dir))
+  a <- app()   # the server sees its own variables only, not the app's functions
+  shiny::testServer(shiny::shinyAppDir(dims_dir), {
+    session$setInputs(src_type = "tpl", tpl = "omics", sep = "auto", dec = "auto", na = "")
+    session$setInputs(load_tpl = 1)
+    session$setInputs(`map-sample` = "Sample", `map-group` = "Group", `map-qc` = "QC", `map-batch` = "Batch",
+                      `map-inj` = "InjectionSequence", `map-subject` = "SubjectID")
+    expect_identical(map()$group, "Group")
+    session$setInputs(analysis = "qc_missing")
+    session$setInputs(`qc_missing-thr` = 0.2, `qc_missing-iqr` = 3, `qc_missing-incl_qc` = FALSE)
+    session$setInputs(`qc_missing-run` = 1)
+    expect_named(rv$results, "A01")
+    expect_true("Sample ID" %in% rv$results$A01$settings$Setting)
+    dv <- a$input_defaults(a$DI_SPEC, list(data = rv$data))
+    dv <- dv[!vapply(dv, is.null, TRUE) & names(dv) != "src"]
+    do.call(session$setInputs, stats::setNames(dv, paste0("dims-", names(dv))))
+    session$setInputs(`dims-run` = 1)
+    expect_null(rv$errors$dims)
+    expect_true(a$is_di(rv$di))
+    expect_identical(vapply(rv$blocks, `[[`, "", "type"), c("data", "analysis", "dims"))
   })
 })

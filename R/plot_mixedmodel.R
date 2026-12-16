@@ -83,6 +83,8 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #'
 #' @details
 #' \strong{Significance classes}: Each feature is assigned one of three classes
@@ -177,7 +179,9 @@ plot_mixedmodel <- function(
     facet_ncol         = NULL,
     theme              = "nature",
     base_size          = 11,
-    font_family        = ""
+    font_family        = "",
+    x_angle            = 0,
+    y_angle            = 0
 ) {
 
   # ---- input class ---------------------------------------------------------
@@ -352,7 +356,7 @@ plot_mixedmodel <- function(
   }
 
   # ---- theme -------------------------------------------------------------
-  thm <- .ponder_theme(theme, sizes, font_family) +
+  thm <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) +
     ggplot2::theme(
       legend.position = "none",
       plot.caption    = ggplot2::element_text(hjust = 0, margin = ggplot2::margin(t = 6))

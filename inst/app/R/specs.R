@@ -36,11 +36,15 @@ chk <- function(id, label, value = FALSE, ...) inp("chk", id, label, value = val
 txt <- function(id, label, value = "", placeholder = NULL, ...)
   inp("txt", id, label, value = value, placeholder = placeholder, ...)
 
+# excl: column pickers that cannot share a column (a column chosen in one is
+# greyed out in the others); swap: c(from = "to") puts a button on the chosen
+# columns of picker `from` that moves them to picker `to`
 spec <- function(id, group, title, desc, funs, template, inputs, build, show,
-                 di = FALSE, seed = FALSE, needs = NULL, data_note = NULL, icon = "chart-simple")
+                 di = FALSE, seed = FALSE, needs = NULL, data_note = NULL, icon = "chart-simple",
+                 excl = NULL, swap = NULL)
   list(id = id, group = group, title = title, desc = desc, funs = funs, template = template,
        inputs = inputs, build = build, show = show, di = di, seed = seed, needs = needs,
-       data_note = data_note, icon = icon)
+       data_note = data_note, icon = icon, excl = excl, swap = swap)
 
 # ---- Shared choices ------------------------------------------------------------------
 P_ADJ <- c("Benjamini-Hochberg (FDR)" = "BH", "Bonferroni" = "bonferroni", "Holm" = "holm",
@@ -141,6 +145,7 @@ SPECS <- list(
     "Descriptive statistics of many variables at once, optionally split by group with p-values (tests chosen automatically, with post hoc letters).",
     "run_summarytable", "clinical", di = TRUE, icon = "table-list",
     data_note = "One row per participant. Any mix of numeric and categorical columns; a categorical column to split by.",
+    excl = c("feat", "split_by", "strata"),
     inputs = list(
       pick("feat", "Variables to summarise", "any", multiple = TRUE, from = "feat",
            placeholder = "All columns (all features)", tip = "Leave empty to summarise every column except the split column."),
@@ -185,6 +190,7 @@ SPECS <- list(
     "Group differences in one or more numeric outcomes: t test, ANOVA, Welch, Mann-Whitney, Kruskal-Wallis, paired and repeated-measures tests, chosen from normality and variance checks, with effect sizes and post hoc tests.",
     c("run_diff", "plot_diff"), "clinical", di = TRUE, icon = "chart-column",
     data_note = "One row per observation: numeric outcome columns and a group column. Paired or repeated data in long format with a subject ID (see the repeated-measures template).",
+    excl = c("feat", "group", "subject", "within"),
     inputs = list(
       pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", placeholder = "All numeric columns"),
       pick("group", "Group", "cat", default = c("Group", "group", "Treatment", "Time"),
@@ -460,6 +466,7 @@ SPECS <- list(
     "Linear regression for a numeric outcome: coefficients with standardized betas and partial f², VIF, model fit, and checks of normality, constant variance and influential observations; robust (HC3) errors on request.",
     c("run_linreg", "plot_linreg"), "clinical", icon = "chart-line",
     data_note = "One row per participant: a numeric outcome and predictor columns (numeric or categorical).",
+    excl = c("y", "feat", "conf"), swap = c(feat = "conf", conf = "feat"),
     inputs = list(
       pick("y", "Outcome (numeric)", "num", required = TRUE, default = c("SBP", "Outcome", "Score")),
       pick("feat", "Predictors", "any", multiple = TRUE, required = TRUE, default = c("Age", "BMI", "Sex")),
@@ -496,6 +503,7 @@ SPECS <- list(
     "Binary logistic regression with odds ratios, 95% CIs, VIF and model fit; Firth's correction when there is separation; crude or adjusted models.",
     c("run_logreg", "plot_oddsratio"), "clinical", di = TRUE, icon = "chart-line",
     data_note = "One row per participant: a categorical outcome (e.g. Yes/No) and predictor columns.",
+    excl = c("y", "feat", "conf"), swap = c(feat = "conf", conf = "feat"),
     inputs = list(
       pick("y", "Outcome", "cat", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
       lvls("ref", "Reference (no event) category", of = "y", multiple = FALSE, required = TRUE, first = TRUE),
@@ -536,6 +544,7 @@ SPECS <- list(
     "Ridge, LASSO or elastic-net regression with cross-validation and a train/test split: selected predictors, coefficients and test-set performance.",
     "run_regreg", "clinical", di = TRUE, seed = FALSE, needs = c("glmnet", "caret"), icon = "filter",
     data_note = "One row per participant: an outcome (categorical or numeric) and many numeric predictors.",
+    excl = c("pred", "feat"),
     inputs = list(
       pick("pred", "Outcome", "any", required = TRUE, default = c("Diabetes", "Outcome", "Group")),
       lvls("ref", "Reference category (categorical outcome)", of = "pred", multiple = FALSE, first = TRUE,
@@ -582,6 +591,7 @@ SPECS <- list(
     "One linear mixed model per outcome (e.g. per biomarker) with a random intercept per subject; fixed effects with adjusted p-values and a volcano plot.",
     c("run_mixedmodel", "plot_mixedmodel"), "longitudinal", di = TRUE, needs = c("lme4", "lmerTest"), icon = "layer-group",
     data_note = "Long format: one row per subject and time point, a subject ID, time and group columns, numeric outcomes.",
+    excl = c("feat", "fixed", "subject"),
     inputs = list(
       pick("feat", "Outcome(s)", "num", multiple = TRUE, from = "feat", when = list(src = "data"), placeholder = "All numeric columns",
            default = c("Score", "Biomarker_A", "Biomarker_B", "Biomarker_C")),
@@ -619,6 +629,7 @@ SPECS <- list(
     "Generalized estimating equations for counts, proportions or measurements taken repeatedly on the same units: group differences over time with robust, small-sample corrected tests.",
     c("run_gee", "plot_gee"), "experiment_time", icon = "chart-column",
     data_note = "Long format: one row per unit and time, with a unit ID, a group (treatment) column, a numeric time and the outcome (a count, 0/1, or a measurement).",
+    excl = c("y", "trials", "group", "time", "unit", "cov"),
     inputs = list(
       pick("y", "Outcome", "num", required = TRUE, default = c("Inside", "Count", "Events", "Score")),
       sel("family", "Outcome type", c("Count out of a known number, or 0/1 (binomial)" = "binomial",
@@ -662,6 +673,7 @@ SPECS <- list(
     "Generalized linear mixed model per outcome for counts or proportions from a blocked experiment: overall group test, pairwise odds or rate ratios, with random effects for blocks and for overdispersion.",
     c("run_glmm", "plot_glmm"), "experiment", needs = "lme4", icon = "cubes",
     data_note = "One row per experimental unit: a treatment column, block column(s) and count outcomes (with the number of trials for proportions).",
+    excl = c("y", "trials", "group", "random", "cov"), swap = c(random = "cov", cov = "random"),
     inputs = list(
       pick("y", "Outcome(s)", "num", multiple = TRUE, required = TRUE, default = c("Inside", "Immobile", "Count")),
       sel("family", "Outcome type", c("Count out of a known number, or 0/1 (binomial)" = "binomial", "Count (Poisson)" = "poisson")),
@@ -698,6 +710,7 @@ SPECS <- list(
     "Actor-partner interdependence model for dyads (couples, patient-caregiver pairs) fitted with generalized estimating equations: actor and partner effects for binary, count or continuous outcomes.",
     c("run_apim", "plot_apim"), "dyadic", icon = "people-arrows",
     data_note = "One row per person; both members of a dyad share the dyad ID. Optional role column (e.g. Woman / Man).",
+    excl = c("y", "indep", "dyad", "role"),
     inputs = list(
       pick("y", "Outcome(s)", "num", multiple = TRUE, required = TRUE, default = c("Argued")),
       pick("indep", "Predictor(s) (numeric)", "num", multiple = TRUE, required = TRUE, default = c("Satisfaction")),
@@ -724,6 +737,7 @@ SPECS <- list(
     "Kaplan-Meier curves with median and restricted mean times, the log-rank test, and Cox hazard ratios between groups, optionally stratified by block.",
     c("run_survival", "plot_survival"), "experiment", needs = "survival", icon = "hourglass-half",
     data_note = "One row per unit or participant: the follow-up time, an event column (1 = event, 0 = censored) and a group column.",
+    excl = c("time", "event", "group", "strata"),
     inputs = list(
       pick("time", "Time", "num", required = TRUE, default = c("Latency", "Time", "FollowUp", "Months", "Days")),
       pick("event", "Event (1 = event, 0 = censored)", "any", required = TRUE, default = c("Crossed", "Event", "Status", "Died")),
@@ -753,6 +767,7 @@ SPECS <- list(
     "Area under the ROC curve for each numeric predictor of a two-group outcome, with confidence intervals, the optimal cut-off (Youden), sensitivity, specificity, PPV and NPV.",
     "run_auc", "clinical", di = TRUE, seed = TRUE, icon = "chart-area",
     data_note = "One row per participant: a two-group outcome and numeric predictors.",
+    excl = c("y", "feat"),
     inputs = list(
       pick("y", "Outcome (two groups)", "cat", required = TRUE, default = c("Diabetes", "Group", "Outcome")),
       lvls("control", "Control (negative) group", of = "y", multiple = FALSE),
@@ -1074,79 +1089,317 @@ names(SPECS) <- vapply(SPECS, `[[`, "", "id")
 
 SPEC_GROUPS <- unique(vapply(SPECS, `[[`, "", "group"))
 
-# ---- DIMS preprocessing (the DIMS page uses the same input machinery) ---------------------
-DI_SPEC <- spec("dims", "DIMS preprocessing", "DIMS preprocessing",
-  "Removal of failed injections, missing-value filtering, drift and batch correction, QC-RSD filtering, normalization, imputation, transformation, variance filtering and scaling, in one call to dimsprepr::run_DIpreprocess().",
-  "dimsprepr::run_DIpreprocess", "omics", needs = "dimsprepr", icon = "flask",
-  data_note = "One row per injection: sample information (sample ID, group with QC labels, batch, injection order, subject ID) and one numeric column per feature with raw intensities.",
+# ---- DIMS app: sample information, preprocessing and quality checks -----------------------
+# The DIMS app (pondeR::run_dims_app()) asks for the sample information once, on its Data
+# page (MAP_SPEC); ctx$map holds it for the preprocessing (DI_SPEC) and the checks (DIMS_SPECS).
+
+MAP_SPEC <- spec("map", "DIMS", "Sample information", "The columns holding the sample information.",
+  character(), "omics", icon = "tags",
   inputs = list(
     pick("sample", "Sample ID", "any", required = TRUE, default = c("Sample", "SampleID", "sample", "Sample_ID")),
     pick("group", "Group", "cat", required = TRUE, default = c("Group", "group", "Class", "SampleType")),
     lvls("qc", "QC labels", of = "group", default = c("QC", "SQC", "EQC"),
          tip = "Labels of the pooled quality-control injections in the group column."),
+    lvls("blank", "Blank labels (optional)", of = "group", default = c("Blank", "blank", "BLANK"),
+         tip = "Procedural blanks: contaminant features are removed, then the blanks are dropped."),
     pick("batch", "Batch", "any", default = c("Batch", "batch")),
     pick("inj", "Injection order", "num", default = c("InjectionSequence", "InjectionOrder", "Injection", "RunOrder", "Order")),
     pick("subject", "Subject ID", "any", default = c("SubjectID", "Subject", "subject"),
          tip = "Technical replicates of the same subject share it; QC rows can be empty."),
     pick("other", "Other sample information", "any", multiple = TRUE, placeholder = "None",
-         tip = "Columns that are neither features nor one of the above (e.g. age, sex). They are left out of the feature table and are not kept in the result."),
-    lvls("blank", "Blank labels (optional)", of = "group", default = c("Blank", "blank", "BLANK"), adv = TRUE,
-         tip = "Procedural blanks: contaminant features are removed, then the blanks are dropped."),
+         tip = "Columns that are neither features nor one of the above (e.g. age, sex, a normalization factor). They are left out of the feature table.")),
+  build = function(v, ctx) list(), show = function(R, v) list())
+
+# The sample information from the Data page: get(id) returns a picker's value
+map_values <- function(get) {
+  ids <- vapply(MAP_SPEC$inputs, `[[`, "", "id")
+  stats::setNames(lapply(ids, function(id) clean_val(get(id))), ids)
+}
+map_cols <- function(m) unique(c(m$sample, m$group, m$batch, m$inj, m$subject, m$other))
+map_settings <- function(m) settings_table(MAP_SPEC, m)
+c_call <- function(x) as.call(c(list(as.name("c")), as.list(x)))
+
+# Every column that is not sample information must be a numeric feature
+check_features <- function(d, meta) {
+  feats <- setdiff(names(d), meta)
+  bad <- feats[!vapply(d[feats], is.numeric, TRUE)]
+  need(!length(bad), paste0("These columns are not numeric: ", paste(utils::head(bad, 5), collapse = ", "),
+                            if (length(bad) > 5) ", ...", ". Add them to 'Other sample information' (Data > Sample information), ",
+                            "or check the numbers on the Data page (decimal mark)."))
+  need(length(feats) >= 2, "No feature columns are left: every column is sample information.")
+}
+
+QC_DRIFT <- c("QCRSC", "tGAM", "rGAM", "rLOESS")
+DI_SPEC <- spec("dims", "Preprocessing", "DIMS preprocessing",
+  "Removal of failed injections, missing-value filtering, drift and batch correction, QC-RSD filtering, normalization, imputation, transformation, variance filtering and scaling, in one call to dimsprepr::run_DIpreprocess().",
+  "dimsprepr::run_DIpreprocess", "omics", needs = "dimsprepr", icon = "flask",
+  data_note = "One row per injection: sample information (sample ID, group with QC labels, batch, injection order, subject ID) and one numeric column per feature with raw intensities.",
+  inputs = list(
     num("miss", "Maximum proportion of missing values per feature", 0.2, 0, 1, 0.05),
-    chk("miss_grp", "Judge missingness within each group (80% rule)", TRUE, adv = TRUE),
-    num("miss_iqr", "Remove failed injections: IQR multiplier (empty = off)", 3, 0, 10, 0.5, adv = TRUE,
-        tip = "Samples with far more missing values than the rest of their group are removed."),
     sel("drift", "Drift and batch correction", c("QC-RSC (QC-based smoothing spline)" = "QCRSC", "tGAM" = "tGAM", "rGAM" = "rGAM",
                                                  "rLOESS" = "rLOESS", "ComBat (batch only)" = "ComBat", "None" = "none")),
-    chk("combat", "Then align the batches of the study samples with ComBat", adv = TRUE,
-        when = list(drift = c("QCRSC", "tGAM", "rGAM", "rLOESS")),
-        tip = "When the QCs are aligned but the batches of study samples stay apart. Assumes the groups are spread similarly over the batches."),
-    num("cond_qc", "Conditioning QCs: remove the first n QC injections of each batch", NA, 1, 20, 1, adv = TRUE,
-        tip = "QC injections run first to equilibrate the instrument; they take no part in drift correction or the QC filters. Empty = keep all."),
+    num("rsd", "Remove features with QC RSD at or above", 0.3, 0, 1, 0.05),
+    sel("norm", "Normalization (choose several to compare)", c("Median" = "median", "Sum (total signal)" = "sum",
+                                                               "PQN, all samples" = "pqn_global", "PQN, pooled QC" = "pqn_group",
+                                                               "PQN, one reference sample" = "pqn_reference", "None" = "none"),
+        selected = "median", multiple = TRUE),
     sel("impute", "Imputation of missing values", c("1/5 of the feature minimum" = "0.2", "Half of the feature minimum" = "0.5",
                                                      "Quantile regression (QRILC)" = "quantileregression", "None" = "none")),
-    sel("norm", "Normalization (choose several to compare)", c("Median" = "median", "Sum (total signal)" = "sum",
-                                                               "PQN, all samples" = "pqn_global", "PQN, pooled QC" = "pqn_group", "None" = "none"),
-        selected = "median", multiple = TRUE),
     sel("trans", "Transformation (choose several to compare)", c("log10" = "log10", "log2" = "log2", "Natural log" = "ln",
-                                                                 "Square root" = "sqrt", "Cube root" = "cbrt", "None" = "none"),
+                                                                 "Generalized log (glog)" = "glog", "Square root" = "sqrt",
+                                                                 "Cube root" = "cbrt", "Centred log-ratio (CLR)" = "clr",
+                                                                 "Arcsine square root" = "arcsin_sqrt", "VSN" = "vsn", "None" = "none"),
         selected = "log10", multiple = TRUE),
-    num("rsd", "Remove features with QC RSD at or above", 0.3, 0, 1, 0.05),
     num("varp", "Remove the lowest-variance features (percentile)", 10, 0, 100, 5),
+    # samples
+    txt("outliers", "Remove these samples (outliers)", placeholder = "Sample IDs, separated by commas", adv = TRUE,
+        tip = "Samples with a confirmed analytical problem, e.g. flagged by the QC PCA (Quality checks)."),
+    num("cond_qc", "Conditioning QCs: remove the first n QC injections of each batch", NA, 1, 20, 1, adv = TRUE,
+        tip = "QC injections run first to equilibrate the instrument; they take no part in drift correction or the QC filters. Empty = keep all."),
+    num("miss_iqr", "Remove failed injections: IQR multiplier (empty = off)", 3, 0, 10, 0.5, adv = TRUE,
+        tip = "Samples with far more missing values than the rest of their group are removed."),
+    chk("merge", "Average technical replicates (same subject ID)", adv = TRUE),
+    # missing values
+    chk("miss_grp", "Judge missingness within each group", TRUE, adv = TRUE),
+    chk("miss_any", "Keep a feature that passes in at least one group (80% rule)", TRUE, adv = TRUE, when = list(miss_grp = TRUE)),
+    chk("miss_qc", "Count the QC samples when judging missingness", adv = TRUE),
+    num("absent", "Truly absent: missing in more than this proportion of a group (empty = off)", NA, 0, 1, 0.05, adv = TRUE,
+        tip = "Such features are kept as zeros in that group instead of being filtered. QComics uses 0.7."),
+    # drift, batch and precision
+    chk("combat", "Then align the batches of the study samples with ComBat", adv = TRUE, when = list(drift = QC_DRIFT),
+        tip = "When the QCs are aligned but the batches of study samples stay apart. Assumes the groups are spread similarly over the batches."),
+    chk("keep_unc", "Keep features drift correction could not correct (original values)", adv = TRUE, when = list(drift = QC_DRIFT)),
+    txt("rsd_qc", "QC samples for the RSD filter", "QC", adv = TRUE, tip = "'QC' uses every QC label; or give one label, such as EQC."),
+    # normalization and imputation
+    pick("factor", "Normalization factor column (replaces the normalization)", "num", adv = TRUE, placeholder = "None",
+         tip = "Sample-specific factors such as creatinine or osmolality; QC rows may be empty. Choosing it overrides the normalization above."),
+    txt("ref_sample", "Reference sample (PQN, one reference sample)", adv = TRUE, placeholder = "Sample ID"),
+    txt("ref_group", "Reference group (PQN, pooled QC)", "QC", adv = TRUE, tip = "'QC' uses every QC label; or a group such as the controls."),
+    chk("pqn_int", "Scale each sample to a total of 100 before PQN", adv = TRUE),
+    sel("qc_norm", "QC samples with sample factors", c("Left as they are" = "none", "Mean factor" = "mean", "Median factor" = "median"), adv = TRUE),
+    chk("pos_only", "Imputation: feature minimum from positive values only", TRUE, adv = TRUE),
     sel("scale_np", "Scaling for PCA, tests and clustering", c("Auto (unit variance)" = "auto", "Pareto" = "pareto",
                                                                "Mean-centre" = "mean", "VAST" = "vast", "None" = "none"),
         selected = "auto", multiple = TRUE, adv = TRUE),
     sel("scale_p", "Scaling for PLS-DA / OPLS-DA", c("Pareto" = "pareto", "Auto (unit variance)" = "auto",
                                                      "Mean-centre" = "mean", "None" = "none"),
         selected = "pareto", multiple = TRUE, adv = TRUE),
-    chk("merge", "Average technical replicates (same subject ID)", adv = TRUE)),
+    pick("track", "Track these features through the steps", "num", multiple = TRUE, from = "feat", adv = TRUE, placeholder = "None",
+         tip = "The result lists the step at which each tracked feature was removed, if it was.")),
   build = function(v, ctx) {
-    d <- ctx$data
-    meta <- unique(c(v$sample, v$group, v$batch, v$inj, v$subject, v$other))
-    feats <- setdiff(names(d), meta)
-    bad <- feats[!vapply(d[feats], is.numeric, TRUE)]
-    need(!length(bad), paste0("These columns are not numeric: ", paste(utils::head(bad, 5), collapse = ", "),
-                              if (length(bad) > 5) ", ...", ". Add sample information to 'Other sample information', ",
-                              "or check the numbers on the Data page (decimal mark)."))
-    need(length(feats) >= 2, "No feature columns are left: every column is sample information.")
-    need(identical(v$drift, "none") || length(v$batch), "Drift and batch correction need the batch column (or choose None).")
-    need(!v$drift %in% c("QCRSC", "tGAM", "rGAM", "rLOESS") || (length(v$inj) && length(v$qc)),
-         "QC-based drift correction needs the injection order column and the QC labels.")
+    m <- ctx$map
+    need(length(m$sample) && length(m$group), "Set the sample ID and group columns first (Data > Sample information).")
+    meta <- unique(c(map_cols(m), v$factor))
+    check_features(ctx$data, meta)
+    need(identical(v$drift, "none") || length(m$batch), "Drift and batch correction need the batch column (or choose None).")
+    need(!v$drift %in% QC_DRIFT || (length(m$inj) && length(m$qc)),
+         "QC-based drift correction needs the injection order column and the QC labels (Data > Sample information).")
     need(length(v$norm) && length(v$trans), "Choose a normalization and a transformation (or None).")
+    need(!"pqn_reference" %in% v$norm || length(v$ref_sample), "PQN with one reference sample needs the reference sample (More options).")
     need(!(isTRUE(v$combat) || length(v$cond_qc)) || "batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)),
          "ComBat batch alignment and conditioning QCs need dimsprepr 1.0.0.9000 or later.")
     imp <- if (v$impute %in% c("0.2", "0.5")) as.numeric(v$impute) else v$impute
+    out <- if (length(v$outliers)) trimws(strsplit(v$outliers, ",")[[1]])
     res <- mk("dimsprepr::run_DIpreprocess", x = quote(data[, setdiff(names(data), meta_cols), drop = FALSE]),
-              metadata = quote(data[, meta_cols, drop = FALSE]), sample_id_col = v$sample, group_col = v$group,
-              qc_types = v$qc, batch_col = v$batch, injection_col = v$inj, subject_id_col = v$subject,
-              blank_types = v$blank, missing_threshold = v$miss, missing_by_group = v$miss_grp,
-              missing_sample_iqr = v$miss_iqr, drift_method = v$drift,
-              batch_method = if (isTRUE(v$combat)) "ComBat", conditioning_qc = if (length(v$cond_qc)) as.integer(v$cond_qc),
-              impute_method = imp,
-              normalize_method = v$norm, transform_method = v$trans, rsd_threshold = v$rsd,
+              metadata = quote(data[, meta_cols, drop = FALSE]), sample_id_col = m$sample, group_col = m$group,
+              qc_types = m$qc, batch_col = m$batch, injection_col = m$inj, subject_id_col = m$subject,
+              blank_types = m$blank, outliers = if (length(out[nzchar(out)])) out[nzchar(out)],
+              conditioning_qc = if (length(v$cond_qc)) as.integer(v$cond_qc),
+              missing_threshold = v$miss, missing_by_group = v$miss_grp, missing_any_group = v$miss_any,
+              missing_include_qc = v$miss_qc, missing_absent_threshold = v$absent, missing_sample_iqr = v$miss_iqr,
+              drift_method = v$drift, batch_method = if (isTRUE(v$combat)) "ComBat",
+              remove_uncorrected = if (isTRUE(v$keep_unc)) FALSE, rsd_threshold = v$rsd, rsd_qc_type = v$rsd_qc,
+              normalize_method = v$norm, norm_factor_col = v$factor, normalize_ref_sample = v$ref_sample,
+              normalize_ref_group = v$ref_group, normalize_pqn_integral = v$pqn_int, normalize_qc_method = v$qc_norm,
+              impute_method = imp, positive_only = v$pos_only, transform_method = v$trans,
               variance_percentile = v$varp, scale_nonpls = v$scale_np, scale_pls = v$scale_p,
-              merge_replicates = v$merge)
+              merge_replicates = v$merge, track = v$track)
     if (is.null(v$miss_iqr)) res["missing_sample_iqr"] <- list(NULL)  # empty: check off
-    list(meta_cols = as.call(c(list(as.name("c")), as.list(meta))), res = res)
+    list(meta_cols = c_call(meta), res = res)
   },
   show = function(R, v) list())
+
+# x, metadata and column arguments of a quality check: the raw data split by the sample
+# information, or one stage of the preprocessing result (whose sample information has
+# dimsprepr's standard column names, the defaults of its plots)
+STAGES <- c("Raw data" = "raw", "Drift-corrected" = "data_corrected", "Normalized and imputed" = "data_imputed",
+            "Transformed" = "data_transformed", "Final (scaled)" = "data_nonpls")
+qc_input <- function(v, ctx) {
+  stage <- v$stage %||% "raw"
+  if (stage == "raw") {
+    m <- ctx$map
+    need(length(m$group), "Set the group column first (Data > Sample information).")
+    check_features(ctx$data, map_cols(m))
+    return(list(steps = list(meta_cols = c_call(map_cols(m)),
+                             feat = quote(data[, setdiff(names(data), meta_cols), drop = FALSE]),
+                             meta = quote(data[, meta_cols, drop = FALSE])),
+                x = quote(feat), meta = quote(meta), group = m$group, batch = m$batch, inj = m$inj,
+                sample = m$sample, qc = m$qc))
+  }
+  need(!is.null(ctx$di), "Preprocess the data first (Preprocess page), or choose the raw data.")
+  list(steps = list(), x = call("$", quote(di), as.name(stage)), meta = quote(di$metadata), qc = ctx$qc)
+}
+need_di <- function(ctx) need(!is.null(ctx$di), "Preprocess the data first (Preprocess page).")
+stage_inp <- function(...) sel("stage", "Data", STAGES, ...)
+sized <- function(p, w, h) { if (!is.null(p)) attr(p, "size") <- c(w, h); p }
+qc_note <- "One row per injection: the sample information set on the Data page, and one numeric column per feature."
+
+DIMS_SPECS <- list(
+  spec("qc_missing", "Raw data", "Missing values",
+    "Missing rate of every sample along the run (failed injections flagged), of the features per group with the filter threshold, and per batch.",
+    "dimsprepr::plot_missing", "omics", needs = "dimsprepr", icon = "circle-half-stroke", data_note = qc_note,
+    inputs = list(
+      num("thr", "Maximum proportion of missing values per feature", 0.2, 0, 1, 0.05),
+      num("iqr", "Flag failed injections: IQR multiplier", 3, 0, 10, 0.5),
+      chk("incl_qc", "Count the QC samples")),
+    build = function(v, ctx) {
+      q <- qc_input(v, ctx)
+      c(q$steps, list(res = mk("dimsprepr::plot_missing", x = q$x, metadata = q$meta, threshold = v$thr,
+                               sample_iqr = v$iqr, include_qc = v$incl_qc, col_group = q$group, col_batch = q$batch,
+                               col_injection = q$inj, col_sample = q$sample, col_qc_label = q$qc)))
+    },
+    show = function(R, v) {
+      s <- R$res$sample_missing
+      bad <- if (!is.null(s)) s[s$Flagged %in% TRUE, , drop = FALSE]
+      list(plots = list(`Missing values` = sized(R$res$plot_combined, 11, 8)),
+           notes = if (!NROW(bad)) "No sample was flagged as a failed injection.",
+           tables = tables(`Samples flagged as failed injections` = if (NROW(bad)) bad,
+                           `Missing rate per sample` = s, `Missing rate per feature` = as_df(R$res$feature_missing)))
+    }),
+  spec("qc_trend", "Raw data", "QC control charts",
+    "Shewhart control charts of QC intensities along the injection order, with the 1, 2 and 3 SD limits; QC injections breaking the Westgard rules are flagged.",
+    "dimsprepr::plot_qc_trend", "omics", needs = "dimsprepr", icon = "chart-line", data_note = qc_note,
+    inputs = list(
+      stage_inp(),
+      pick("feat", "Features to chart", "num", multiple = TRUE, from = "feat", placeholder = "4 at random",
+           tip = "Chemical descriptors: metabolites detected in every QC."),
+      chk("log", "Chart log10 intensities"),
+      sel("label", "Label points", c("Flagged" = "flagged", "All" = "all", "None" = "none"))),
+    build = function(v, ctx) {
+      q <- qc_input(v, ctx)
+      c(q$steps, list(res = mk("dimsprepr::plot_qc_trend", x = q$x, metadata = q$meta, plot_what = v$feat,
+                               log_transform = v$log, label = v$label, col_group = q$group, col_batch = q$batch,
+                               col_injection = q$inj, col_sample = q$sample, col_qc_label = q$qc)))
+    },
+    show = function(R, v) list(plots = list(`QC control charts` = sized(R$res$plot_combined, 11, 8)),
+                               tables = tables(`Westgard rule violations` = R$res$violations, `Control limits` = as_df(R$res$limits)))),
+  spec("qc_markers", "Raw data", "Quality markers",
+    "Box plots of chosen features per group with whiskers at 3 IQR: samples beyond them may have been collected, processed or stored improperly.",
+    "dimsprepr::plot_qc_markers", "omics", needs = "dimsprepr", icon = "box", data_note = qc_note,
+    inputs = list(
+      stage_inp(),
+      pick("feat", "Marker features", "num", multiple = TRUE, from = "feat", placeholder = "4 at random",
+           tip = "Metabolites known to change with pre-analytical errors, e.g. hypoxanthine or lactate after delayed processing."),
+      num("iqr", "Flag beyond this many IQR", 3, 0.5, 10, 0.5),
+      chk("incl_qc", "Include the QC samples"),
+      chk("log", "Plot log10 values")),
+    build = function(v, ctx) {
+      q <- qc_input(v, ctx)
+      c(q$steps, list(res = mk("dimsprepr::plot_qc_markers", x = q$x, metadata = q$meta, plot_what = v$feat,
+                               iqr_mult = v$iqr, include_qc = v$incl_qc, log_transform = v$log,
+                               col_group = q$group, col_sample = q$sample, col_qc_label = q$qc)))
+    },
+    show = function(R, v) list(plots = list(`Quality markers` = sized(R$res$plot_combined, 10, 7)),
+                               tables = tables(`Flagged values` = R$res$flagged))),
+  spec("qc_pca", "Raw data", "QC PCA and outliers",
+    "PCA score plot with the Hotelling T² ellipse, and T² and DModX charts: QCs should cluster in the centre; samples beyond the limits are potential outliers.",
+    "dimsprepr::plot_qc_pca", "omics", needs = "dimsprepr", icon = "braille", data_note = qc_note,
+    inputs = list(
+      stage_inp(),
+      chk("log", "log10 before the PCA", TRUE),
+      sel("scaling", "Scaling", c("Auto (unit variance)" = "auto", "Pareto" = "pareto", "Mean-centre" = "mean", "None" = "none")),
+      chk("qc_in", "Fit the PCA with the QCs (otherwise projected)", adv = TRUE),
+      num("ncomp", "Components", 5, 2, 20, 1, adv = TRUE),
+      sel("label", "Label points", c("Flagged" = "flagged", "All" = "all", "None" = "none"), adv = TRUE)),
+    build = function(v, ctx) {
+      q <- qc_input(v, ctx)
+      c(q$steps, list(res = mk("dimsprepr::plot_qc_pca", x = q$x, metadata = q$meta, ncomp = v$ncomp,
+                               log_transform = v$log, scaling = v$scaling, qc_in_model = v$qc_in, label = v$label,
+                               col_group = q$group, col_batch = q$batch, col_injection = q$inj,
+                               col_sample = q$sample, col_qc_label = q$qc)))
+    },
+    show = function(R, v) {
+      r <- R$res
+      out <- r$potential_outliers
+      list(plots = list(`QC PCA` = sized(r$plot_combined, 11, 8)),
+           notes = sprintf("Potential outliers: %s. Remove only samples with a known analytical problem (Preprocess > More options).",
+                           if (length(out)) paste(out, collapse = ", ") else "none"),
+           tables = tables(`Potential outliers` = if (length(out)) r$scores[r$scores$Sample %in% out, , drop = FALSE],
+                           `Variance explained` = data.frame(Component = paste0("PC", seq_along(r$variance_explained)),
+                                                             `Variance (%)` = as.numeric(r$variance_explained), check.names = FALSE),
+                           Scores = r$scores))
+    }),
+  spec("ba_drift", "Before and after preprocessing", "Drift and batch correction",
+    "Intensities of chosen features along the injection order, before and after drift and batch correction.",
+    "dimsprepr::plot_beforeafter", "omics", needs = "dimsprepr", icon = "wave-square",
+    inputs = list(
+      pick("feat", "Features", "num", multiple = TRUE, from = "feat", placeholder = "4 at random"),
+      chk("log", "log10 intensities")),
+    build = function(v, ctx) {
+      need_di(ctx)
+      list(res = mk("dimsprepr::plot_beforeafter", quote(di), plot_what = v$feat, log_transform = v$log))
+    },
+    show = function(R, v) list(plots = list(`Drift and batch correction` = sized(R$res, 10, 7)))),
+  spec("ba_rsd", "Before and after preprocessing", "QC precision (RSD, D-ratio)",
+    "Cumulative QC-RSD before and after correction with the 20% and 30% limits, and the D-ratio against the QC-RSD.",
+    "dimsprepr::plot_qc_rsd", "omics", needs = "dimsprepr", icon = "bullseye",
+    inputs = list(
+      txt("limits", "RSD limits", "0.2, 0.3"),
+      num("dratio", "D-ratio limit", 0.5, 0, 2, 0.05)),
+    build = function(v, ctx) {
+      need_di(ctx)
+      list(res = mk("dimsprepr::plot_qc_rsd", quote(di), rsd_limits = if (length(num_list(v$limits))) num_list(v$limits),
+                    dratio_limit = v$dratio))
+    },
+    show = function(R, v) {
+      pr <- R$res$precision
+      lim <- num_list(v$limits)
+      if (!length(lim)) lim <- c(0.2, 0.3)
+      smry <- if (!is.null(pr)) data.frame(Limit = paste0("RSD < ", 100 * lim, "%"),
+        Before = vapply(lim, function(l) sum(pr$RSD_before < l, na.rm = TRUE), 0),
+        After = vapply(lim, function(l) sum(pr$RSD_after < l, na.rm = TRUE), 0), Features = nrow(pr))
+      list(plots = list(`QC precision` = sized(R$res$plot_combined, 10, 5.5)),
+           tables = tables(`Features within the limits` = smry, `Precision per feature` = pr))
+    }),
+  spec("ba_pca", "Before and after preprocessing", "PCA before and after correction",
+    "PCA score plots before and after drift and batch correction, coloured by batch or injection order: the QCs should tighten and the batches overlap.",
+    "dimsprepr::plot_pca_beforeafter", "omics", needs = "dimsprepr", icon = "object-group",
+    inputs = list(
+      sel("colour", "Colour by", c("Batch" = "batch", "Injection order" = "injection")),
+      chk("log", "log10 before the PCA", TRUE)),
+    build = function(v, ctx) {
+      need_di(ctx)
+      list(res = mk("dimsprepr::plot_pca_beforeafter", quote(di), colour_by = v$colour, log_transform = v$log))
+    },
+    show = function(R, v) list(plots = list(`PCA before and after` = sized(R$res$plot_combined, 11, 5.5)),
+                               tables = tables(Summary = R$res$summary))),
+  spec("ba_meansd", "Before and after preprocessing", "Mean-SD (variance stabilization)",
+    "Standard deviation of each feature against the rank of its mean, before and after the transformation: a flat trend means the variance is stabilized.",
+    "dimsprepr::plot_meansd_beforeafter", "omics", needs = "dimsprepr", icon = "chart-area",
+    inputs = list(sel("samples", "Samples", c("Pooled QCs (technical SD)" = "qc", "Study samples" = "study", "All" = "all"))),
+    build = function(v, ctx) {
+      need_di(ctx)
+      list(res = mk("dimsprepr::plot_meansd_beforeafter", quote(di), samples = v$samples))
+    },
+    show = function(R, v) {
+      sp <- R$res$spearman
+      list(plots = list(`Mean-SD` = sized(R$res$plot_combined, 10, 5)),
+           tables = tables(`Mean-SD correlation (Spearman)` = if (length(sp)) data.frame(Data = names(sp), rho = as.numeric(sp))))
+    }),
+  spec("ba_dist", "Before and after preprocessing", "Distributions before and after",
+    "Density and box plots of the samples and features before and after transformation and scaling.",
+    "dimsprepr::plot_dist_beforeafter", "omics", needs = "dimsprepr", icon = "chart-simple",
+    inputs = list(num("n", "Samples and features shown in the box plots (at random)", 10, 2, 100, 1)),
+    build = function(v, ctx) {
+      need_di(ctx)
+      list(res = mk("dimsprepr::plot_dist_beforeafter", quote(di), n_random = v$n))
+    },
+    show = function(R, v) {
+      r <- R$res
+      list(plots = list(`Distributions: all` = sized(r$plot_combined, 11, 8),
+                        `Density before` = r$plot_density_before, `Density after` = r$plot_density_after,
+                        `Samples before` = r$plot_box_sample_before, `Samples after` = r$plot_box_sample_after,
+                        `Features before` = r$plot_box_feature_before, `Features after` = r$plot_box_feature_after))
+    })
+)
+names(DIMS_SPECS) <- vapply(DIMS_SPECS, `[[`, "", "id")

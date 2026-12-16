@@ -286,7 +286,7 @@
 #' @param width Numeric. Output width in inches. Default \code{7}.
 #' @param height Numeric. Output height in inches. Default \code{5}.
 #' @param dpi Numeric.  Resolution in dots per inch for raster formats.
-#'   Default \code{300}.  Ignored for vector formats.
+#'   Default \code{600}.  Ignored for vector formats.
 #' @param folder A single character string for the target directory.
 #'   Supports nested folders (e.g., \code{"Main folder/sub folder"}).
 #'   Created recursively if absent. With the default \code{NULL}, files go to
@@ -357,7 +357,7 @@ save_plots <- function(
     format        = NULL,
     width         = 7,
     height        = 5,
-    dpi           = 300,
+    dpi           = 600,
     folder        = NULL,
     transparent   = FALSE,
     overwrite     = FALSE,

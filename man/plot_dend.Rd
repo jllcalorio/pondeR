@@ -17,10 +17,13 @@ plot_dend(
   title_size = NULL,
   subtitle_size = NULL,
   label_size = NULL,
-  leaf_label_angle = NULL,
+  x_angle = 90,
+  y_angle = 0,
   leaf_labels = NULL,
   line_width = 0.5,
   line_color = "black",
+  font_family = "",
+  leaf_label_angle = NULL,
   ...
 )
 }
@@ -65,10 +68,10 @@ it. Default \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 title, subtitle and leaf labels. Default \code{NULL} derives each from
 \code{base_size}.}
 
-\item{leaf_label_angle}{A single numeric specifying the rotation angle (in
-degrees) for leaf label text. Default \code{NULL}. When \code{NULL}, the
-angle defaults to 0 if \code{orientation = "rows"} (horizontal labels) or
-90 if \code{orientation = "cols"} (vertical labels).}
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. The leaf labels are on the y axis
+for \code{orientation = "rows"} and on the x axis for \code{"cols"}. Default:
+\code{90} (vertical) on the x axis and \code{0} on the y axis.}
 
 \item{leaf_labels}{A character vector of custom leaf names. Default
 \code{NULL}. Must have one name per row for \code{orientation = "rows"} and
@@ -80,6 +83,11 @@ Default \code{0.5}.}
 
 \item{line_color}{A single character string for branch colour.
 Default \code{"black"}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{leaf_label_angle}{Deprecated; use \code{x_angle} or \code{y_angle}.}
 
 \item{...}{Additional arguments passed to \code{\link[stats]{dist}} or
 \code{\link[stats]{hclust}}.}

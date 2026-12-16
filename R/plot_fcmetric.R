@@ -52,7 +52,7 @@
 #'   \code{\link{run_foldchange}()} object when missing; otherwise \code{1.5}/\code{0.5}.
 #' @param annotate Optional (named) character vector of feature identifiers
 #'   to label; see \code{\link{plot_volcano}}. Default \code{NULL}.
-#' @param use_ggrepel,up_color,down_color,ns_color,h_color,v_color,size,alpha,theme,plot_title,plot_subtitle,xlab,ylab,base_size,title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size,legend_size,legend_title,legend_nrow,...
+#' @param use_ggrepel,up_color,down_color,ns_color,h_color,v_color,size,alpha,theme,plot_title,plot_subtitle,xlab,ylab,base_size,title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size,legend_size,legend_title,legend_nrow,font_family,x_angle,y_angle,...
 #'   As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
 #'   horizontal \code{up}/\code{down} fold-change lines and \code{v_color} the
 #'   vertical \code{x_cut} lines. \code{plot_title = NULL} gives a title naming
@@ -147,6 +147,9 @@ plot_fcmetric <- function(
     legend_size      = NULL,
     legend_title     = NULL,
     legend_nrow      = NULL,
+    font_family      = "",
+    x_angle          = 0,
+    y_angle          = 0,
     ...
 ) {
 
@@ -326,7 +329,7 @@ plot_fcmetric <- function(
   v_col <- if (!is.null(v_color)) v_color else ns_color
   res_title <- if (is.null(legend_title)) "" else legend_title
 
-  th <- .ponder_theme(theme, sizes) + ggplot2::theme(
+  th <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     legend.position   = "bottom",
     legend.justification = "center",
     legend.direction  = "horizontal"

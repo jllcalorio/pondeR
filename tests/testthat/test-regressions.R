@@ -27,6 +27,32 @@ test_that("no plot function keeps the old size arguments", {
   expect_equal(formals(plot_score.run_pca)$base_size, 11)
 })
 
+test_that("every plot function takes the same style arguments, and the angles turn the tick labels", {
+  plots <- c("plot_apim", "plot_bar", "plot_correldiff", "plot_dend", "plot_diff",
+             "plot_fcmetric", "plot_gee", "plot_glmm", "plot_heatmap", "plot_linreg",
+             "plot_meanmap", "plot_mixedmodel", "plot_multi_y", "plot_oddsratio",
+             "plot_relabund", "plot_score.run_pca", "plot_scree", "plot_survival",
+             "plot_volcano", "run_auc")
+  for (fn in plots) {
+    a <- names(formals(get(fn)))
+    expect_true(all(c("base_size", "font_family", "x_angle", "y_angle") %in% a), info = fn)
+    if (fn != "plot_meanmap") expect_true("theme" %in% a, info = fn)
+  }
+  expect_equal(plot_bar(mtcars, x_axis = "cyl")$theme$axis.text.x$angle, 45)   # names: 45
+  expect_equal(plot_bar(mtcars, x_axis = "cyl", flip = TRUE)$theme$axis.text.x$angle, 0)
+  th <- plot_bar(mtcars, x_axis = "cyl", x_angle = 90, y_angle = 30)$theme
+  expect_equal(c(th$axis.text.x$angle, th$axis.text.x$hjust, th$axis.text.y$angle), c(90, 1, 30))
+  expect_equal(plot_heatmap(mtcars[, 1:4], clab_angle = 30)$theme$axis.text.x$angle, 30)  # old name
+  expect_error(.ponder_theme(x_angle = "a"), "x_angle")
+})
+
+test_that("run_diff without outcome takes the numeric columns; a confounder also in indep stays a predictor", {
+  expect_named(run_diff(iv, group = "Species"), names(iv)[1:4])
+  expect_warning(f <- run_linreg(mtcars, "mpg", confounders = c("wt", "hp"), indep = c("hp", "qsec")),
+                 "left out of 'confounders': hp")
+  expect_equal(f$parameters$confounders, "wt")
+})
+
 test_that("point labels are sized in points, not millimetres", {
   d <- data.frame(f = c("a", "b"), fc = c(4, 0.2), p = c(0.001, 0.001))
   v <- plot_volcano(d, y = "fc", z = "p", features = "f", annotate = "a", use_ggrepel = FALSE)

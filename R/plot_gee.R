@@ -20,6 +20,8 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (time and estimates are numbers).
 #'
 #' @details
 #' Time is drawn on a log scale when the model uses log time, with breaks at
@@ -58,14 +60,15 @@
 #'
 #' @export
 plot_gee <- function(x, type = c("trajectories", "contrasts"), colors = NULL,
-                     theme = "nature", base_size = 11, font_family = "") {
+                     theme = "nature", base_size = 11, font_family = "",
+                     x_angle = 0, y_angle = 0) {
   if (!inherits(x, "run_gee")) stop("'x' must be a run_gee() result.", call. = FALSE)
   type <- match.arg(type)
   pa  <- x$parameters
   ft  <- x$fit
   lv  <- pa$groups
   cols <- .group_colors(lv, colors)
-  thm <- .ponder_theme(theme, .text_sizes(base_size), font_family)
+  thm <- .ponder_theme(theme, .text_sizes(base_size), font_family, x_angle, y_angle)
   log_x <- pa$time_effect == "log"
   xscale <- if (log_x) ggplot2::scale_x_log10(breaks = ft$times) else ggplot2::scale_x_continuous(breaks = ft$times)
   ratio <- switch(pa$family, binomial = "Odds ratio", poisson = "Rate ratio", gaussian = NULL)

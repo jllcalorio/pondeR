@@ -31,7 +31,10 @@ plot_bar(
   ylab_size = NULL,
   axis_text_size = NULL,
   label_size = NULL,
-  theme = "nature"
+  theme = "nature",
+  font_family = "",
+  x_angle = NULL,
+  y_angle = NULL
 )
 }
 \arguments{
@@ -116,6 +119,12 @@ Supported options are:
 \item \code{"dark"}
 }
 Default is \code{"nature"}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{NULL}: \code{45} for the category names on
+the x axis, \code{0} otherwise (with \code{flip = TRUE} the names are on the y axis).}
 }
 \value{
 A \code{ggplot2} object representing the generated bar plot.

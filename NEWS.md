@@ -38,14 +38,49 @@
 ## New features
 
 * `run_app()` opens a point-and-click app for the pondeR analyses. Load a CSV
-  or Excel file, a Google Sheets link or a template; preprocess DIMS data with
-  dimsprepr; run 27 analyses with sensible defaults; and export every result
-  to one Excel workbook. Every plot can be customized with all the arguments
-  of its plot function, in the analysis options or plot by plot, and
-  downloaded on its own or all together as PNG, TIFF, JPEG, PDF or SVG
-  (600 dpi by default). A log and an R script with a data fingerprint
-  (`check_data()`) reproduce the session, plot customizations included, and
-  confirm that the same data are used.
+  or Excel file, a Google Sheets link or a template (or a DIMS preprocessing
+  result from `run_dims_app()`); run 27 analyses with sensible defaults; and
+  export every result to one Excel workbook and one HTML report. Every plot
+  can be customized with all the arguments of its plot function, in the
+  analysis options or plot by plot, and downloaded on its own or all
+  together as PNG, TIFF, JPEG, PDF or SVG (600 dpi by default). Pickers that
+  cannot share a column (e.g. predictors and "Adjust for") grey out the
+  columns the other holds, and a button moves a column between them. A
+  result's settings can be sent back to its analysis to run it again. A log
+  and an R script with a data fingerprint (`check_data()`) reproduce the
+  session, plot customizations included, and confirm that the same data are
+  used.
+
+* `run_dims_app()` opens a point-and-click app for DIMS metabolomics data:
+  set the sample information once; check the raw data with dimsprepr's
+  missing-value plots, QC control charts (Westgard rules), quality markers
+  and QC PCA (Hotelling T², DModX); preprocess with every option of
+  `dimsprepr::run_DIpreprocess()`, comparing method combinations; check the
+  result before and after (drift correction, QC-RSD and D-ratio, PCA,
+  mean-SD trend, distributions); and save the processed data of any stage
+  (CSV, or every stage in one Excel file), the result for `run_app()`
+  (`.rds`), an Excel workbook, an HTML report and the R script.
+
+* Every plot function takes the same style arguments: `theme`, `base_size`,
+  `font_family` and the new `x_angle` and `y_angle`, the angles of the tick
+  labels in degrees (45 for category names on the x axis by default, 0 for
+  numbers). `plot_diff()` gains `theme` (default `"classic"`, its look so
+  far); `plot_bar()`, `plot_dend()`, `plot_diff()`, `plot_fcmetric()`,
+  `plot_heatmap()`, `plot_meanmap()`, `plot_multi_y()`, `plot_volcano()` and
+  `run_auc()` gain `font_family`. `plot_heatmap(clab_angle)`,
+  `plot_dend(leaf_label_angle)` and `plot_relabund(angle)` still work but are
+  replaced by `x_angle` and `y_angle`.
+
+* `run_diff()` without `outcome` analyses every numeric column of `x` except
+  `group`, `within` and `subject_id` (before, every column, so a data frame
+  with a text column stopped with an error).
+
+* `run_linreg()` and `run_logreg()`: a column given both in `indep` and in
+  `confounders` stays a predictor only, with a warning, instead of entering
+  the model twice.
+
+* `save_plots()` saves raster files at 600 dpi by default (was 300), as the
+  apps do.
 
 * `render_metabolomics()` adds dimsprepr's diagnostic plots to the report,
   each with its callouts: missing values by sample, group and batch

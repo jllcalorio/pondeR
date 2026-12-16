@@ -39,6 +39,9 @@ plot_volcano(
   legend_size = NULL,
   legend_title = NULL,
   legend_nrow = NULL,
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   ...
 )
 }
@@ -186,6 +189,12 @@ from \code{base_size}.}
 
 \item{legend_nrow}{A single positive integer controlling the number of rows
 in the bottom legend. Default \code{NULL} (automatic).}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
 
 \item{...}{Additional arguments forwarded to
 \code{ggrepel::geom_text_repel()} or \code{ggplot2::geom_text()}.}

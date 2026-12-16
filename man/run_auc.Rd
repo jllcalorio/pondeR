@@ -32,6 +32,9 @@ run_auc(
   xlab_size = NULL,
   ylab_size = NULL,
   legend_size = NULL,
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   min_vip = 1,
   up = 1.5,
   down = 0.6,
@@ -149,6 +152,12 @@ it. Default \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 \item{title_size, subtitle_size, xlab_size, ylab_size, legend_size}{Font sizes in
 points for the title, subtitle, x-axis label, y-axis label and legend.
 Default \code{NULL} derives each from \code{base_size}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
 
 \item{min_vip}{A single numeric value specifying the minimum VIP score for features to be considered.
 Only applied if a \code{\link{run_pls}} object is provided in the \code{x} list. Default \code{1.0}.}

@@ -11,7 +11,9 @@ plot_correldiff(
   colors = c("#0072B2", "#D55E00"),
   theme = "nature",
   base_size = 11,
-  font_family = ""
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0
 )
 }
 \arguments{
@@ -35,6 +37,9 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 
 \item{font_family}{Character. Font family. Default: \code{""} (system
 default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (the pair names are on the y axis).}
 }
 \value{
 A \code{ggplot} object, which can be modified with \pkg{ggplot2}

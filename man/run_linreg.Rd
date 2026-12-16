@@ -33,7 +33,8 @@ binary outcome use \code{\link{run_logreg}}.}
 
 \item{confounders}{A character vector of column names of \code{x} adjusted
 for in every model, and never removed by \code{stepwise}. Ignored (with a
-warning) when \code{crude = TRUE}. Default \code{NULL}.}
+warning) when \code{crude = TRUE}. A column also in \code{indep} stays a
+predictor only (with a warning). Default \code{NULL}.}
 
 \item{indep}{A character vector of column names of \code{x} used as
 independent variables. Numeric columns enter as they are; factor,

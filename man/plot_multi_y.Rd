@@ -49,7 +49,10 @@ plot_multi_y(
   axis_text_size = NULL,
   legend_size = NULL,
   strip_size = NULL,
-  theme = "nature"
+  theme = "nature",
+  font_family = "",
+  x_angle = NULL,
+  y_angle = 0
 )
 }
 \arguments{
@@ -168,6 +171,13 @@ label, y-axis labels, tick labels, legend and facet strips. Default
 \item{theme}{Character. Visual theme. One of \code{"nature"} (default),
 \code{"classic"}, \code{"plos"}, \code{"minimal"}, \code{"bw"},
 \code{"light"}, \code{"dark"}, or \code{"gray"}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} when \code{x_axis}
+holds categories, \code{0} when it holds numbers or dates; \code{y_angle = 0}.}
 }
 \value{
 A \code{\link[ggplot2]{ggplot}} object.

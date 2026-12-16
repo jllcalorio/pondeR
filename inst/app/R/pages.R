@@ -30,9 +30,18 @@ fun_links <- function(funs) {
 note_box <- function(...) div(class = "note-box", ...)
 goto <- function(input_id, value) sprintf("Shiny.setInputValue('%s', '%s', {priority: 'event'}); return false;", input_id, value)
 
-spec_choices <- function() {
-  lapply(stats::setNames(SPEC_GROUPS, SPEC_GROUPS), function(g) {
-    s <- Filter(function(x) x$group == g, SPECS)
+# Styles, scripts and icon of the page; the DIMS app serves them under "www/"
+app_head <- function(prefix = "") tagList(
+  useBusyIndicators(),
+  tags$head(tags$link(rel = "icon", type = "image/svg+xml", href = paste0(prefix, "favicon.svg")),
+            tags$link(rel = "stylesheet", href = paste0(prefix, "app.css")), tags$script(src = paste0(prefix, "app.js"))))
+results_title <- function() tags$span("Results", textOutput("n_results", inline = TRUE,
+  container = function(...) tags$span(class = "badge rounded-pill text-bg-primary ms-1", ...)))
+
+spec_choices <- function(specs = SPECS) {
+  groups <- unique(vapply(specs, `[[`, "", "group"))
+  lapply(stats::setNames(groups, groups), function(g) {
+    s <- Filter(function(x) x$group == g, specs)
     stats::setNames(vapply(s, `[[`, "", "id"), vapply(s, `[[`, "", "title"))
   })
 }
@@ -61,7 +70,7 @@ home_page <- function() {
         "with a log and an R script that reproduce it.")),
     do.call(bslib::layout_column_wrap, c(list(width = "190px", fill = FALSE, class = "mb-3"), list(
       step_tile(1, "Load data", "CSV, Excel or a Google Sheets link, or a template.", "data"),
-      step_tile(2, "Preprocess", "Optional: DIMS metabolomics data (dimsprepr).", "dims"),
+      step_tile(2, "Preprocess", "Metabolomics: the DIMS app, then open its result here.", "data"),
       step_tile(3, "Analyse", paste(length(SPECS), "analyses with sensible defaults."), "analyze"),
       step_tile(4, "Export", "All results in one Excel workbook.", "results"),
       step_tile(5, "Replicate", "Log, R script and data fingerprint.", "log")))),
@@ -75,8 +84,8 @@ home_page <- function() {
 
 # ---- Data -----------------------------------------------------------------------------------
 
-templates_ui <- function() {
-  tiles <- lapply(names(TEMPLATES), function(id) {
+templates_ui <- function(ids = names(TEMPLATES)) {
+  tiles <- lapply(ids, function(id) {
     tp <- TEMPLATES[[id]]
     used <- vapply(Filter(function(s) identical(s$template, id), SPECS), `[[`, "", "title")
     bslib::card(
@@ -97,11 +106,14 @@ templates_ui <- function() {
     do.call(bslib::layout_column_wrap, c(list(width = "330px", fill = FALSE), tiles)))
 }
 
-data_page <- function() {
-  tpl <- stats::setNames(names(TEMPLATES), vapply(TEMPLATES, `[[`, "", "title"))
+#' The Data page. rds: offer opening a DIMS preprocessing result; templates:
+#' the templates offered; map: a "Sample information" tab (the DIMS app)
+data_page <- function(rds = FALSE, templates = names(TEMPLATES), map = NULL) {
+  tpl <- stats::setNames(templates, vapply(TEMPLATES[templates], `[[`, "", "title"))
   bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 330, title = "Load data",
-      radioButtons("src_type", NULL, c("Upload a file" = "file", "Paste a link" = "url", "Use a template" = "tpl")),
+      radioButtons("src_type", NULL, c("Upload a file" = "file", "Paste a link" = "url", "Use a template" = "tpl",
+                                       if (rds) c("Open a DIMS result (.rds)" = "rds"))),
       conditionalPanel("input.src_type == 'file'",
         fileInput("file", NULL, accept = c(".csv", ".tsv", ".txt", ".xlsx", ".xls"),
                   buttonLabel = "Browse...", placeholder = "CSV, TSV or Excel file"),
@@ -115,6 +127,7 @@ data_page <- function() {
       conditionalPanel("input.src_type == 'tpl'",
         selectInput("tpl", NULL, tpl),
         actionButton("load_tpl", "Load template", icon = icon("table"), class = "btn-primary w-100")),
+      if (rds) conditionalPanel("input.src_type == 'rds'", uiOutput("rds_ui")),
       bslib::accordion(open = FALSE, class = "mt-2",
         bslib::accordion_panel("Reading options", icon = icon("gear"),
           selectInput("sheet", "Excel sheet", choices = NULL),
@@ -123,8 +136,10 @@ data_page <- function() {
           textInput("na", tip_label("Also treat as missing", "Empty cells are always missing. Add other codes separated by commas, e.g. NA, -99, ."), "NA"),
           actionButton("reload", "Read again", icon = icon("rotate"), class = "btn-outline-primary w-100")))),
     uiOutput("data_boxes"),
-    bslib::navset_card_underline(id = "data_tabs",
+    if (rds) uiOutput("di_box"),
+    do.call(bslib::navset_card_underline, Filter(Negate(is.null), list(id = "data_tabs",
       bslib::nav_panel("Preview", value = "preview", icon = icon("table"), uiOutput("data_preview_ui")),
+      if (!is.null(map)) bslib::nav_panel("Sample information", value = "map", icon = icon("tags"), map),
       bslib::nav_panel("Variables & checks", value = "vars", icon = icon("list-check"),
         uiOutput("trim_ui"),
         div(class = "row g-2 align-items-end mb-2 conv-row",
@@ -134,47 +149,17 @@ data_page <- function() {
           div(class = "col-md-2", actionButton("conv_apply", "Apply", class = "btn-primary w-100 mb-3"))),
         p(class = "small text-muted", "One row per column. Rows with notes are highlighted. Type changes are logged and written to the R script."),
         DT::DTOutput("data_check")),
-      bslib::nav_panel("Templates", value = "templates", icon = icon("file-arrow-down"), templates_ui())))
-}
-
-# ---- DIMS preprocessing ---------------------------------------------------------------------------
-
-dims_page <- function() {
-  bslib::layout_sidebar(fillable = FALSE,
-    sidebar = bslib::sidebar(width = 360, title = "DIMS preprocessing",
-      radioButtons("di_src", NULL, c("Preprocess the loaded data" = "run", "Open a saved result (.rds)" = "rds")),
-      conditionalPanel("input.di_src == 'run'", spec_options_ui(DI_SPEC, "Run preprocessing")),
-      conditionalPanel("input.di_src == 'rds'", uiOutput("rds_ui"))),
-    uiOutput("dims_main"))
-}
-
-dims_intro <- function(has_data) {
-  bslib::card(
-    bslib::card_header(icon("flask"), " Preprocess direct-infusion MS (DIMS) metabolomics data"),
-    bslib::card_body(
-      p("Raw feature intensities are cleaned with ", ext_link(DIMS_REPO, "dimsprepr"), "'s ", code("run_DIpreprocess()"),
-        ": zeros become missing values, failed injections and features with too many missing values are removed, ",
-        "signal drift and batch effects are corrected with the QC injections, imprecise features are removed by their QC RSD, ",
-        "and the data are normalized, imputed, transformed, filtered by variance and scaled."),
-      p("The result can then be analysed on the Analyze page: choose ", strong("Analyse: DIMS preprocessing result"),
-        " in PCA, PLS-DA, fold change, group comparisons, ROC curves and more. QC samples are left out automatically."),
-      note_box(strong("Data layout. "), DI_SPEC$data_note,
-               " See the template ", nows(actionLink("dims_tpl", "Metabolomics / DIMS")), "."),
-      p(class = "small text-muted mb-0",
-        "Choosing several normalizations or transformations runs every combination, so you can compare them and pick one. ",
-        "Only the standard sample information is kept in the result (sample, group, batch, injection order, subject); ",
-        "to use other covariates (e.g. age), analyse the data table instead."),
-      if (!has_data) div(class = "alert alert-light border mt-3 mb-0", icon("circle-info"), " Load data on the Data page first.")))
+      bslib::nav_panel("Templates", value = "templates", icon = icon("file-arrow-down"), templates_ui(templates))))))
 }
 
 # ---- Analyze -------------------------------------------------------------------------------------
 
-analyze_page <- function() {
+analyze_page <- function(specs = SPECS, label = "Analysis", run_label = "Run analysis") {
   bslib::layout_sidebar(fillable = FALSE,
     sidebar = bslib::sidebar(width = 380, title = NULL, class = "analysis-sidebar",
-      selectizeInput("analysis", "Analysis", choices = spec_choices(), selected = names(SPECS)[1], width = "100%"),
+      selectizeInput("analysis", label, choices = spec_choices(specs), selected = names(specs)[1], width = "100%"),
       do.call(bslib::navset_hidden, c(list(id = "opts"),
-        unname(lapply(SPECS, function(sp) bslib::nav_panel_hidden(sp$id, spec_options_ui(sp)))))),
+        unname(lapply(specs, function(sp) bslib::nav_panel_hidden(sp$id, spec_options_ui(sp, run_label)))))),
       bslib::accordion(open = FALSE, class = "mt-2",
         bslib::accordion_panel("Figure downloads", icon = icon("image"), fig_settings_ui("an")))),
     uiOutput("an_main"))
@@ -196,19 +181,30 @@ analysis_header <- function(sp, res = NULL) {
           actionLink("goto_results", "In Results", icon = icon("arrow-right")))))
 }
 
-analysis_intro <- function(sp, has_data, has_di) {
+#' Shown before an analysis is run: its data layout, and the first rows of
+#' the loaded data (the example data when nothing is loaded)
+analysis_intro <- function(sp, data = NULL, data_label = NULL, di = NULL, di_label = NULL) {
   tp <- TEMPLATES[[sp$template]]
-  ex <- utils::head(tp$make(), 5)
-  if (ncol(ex) > 12) ex <- ex[, 1:12]
+  ex <- utils::head(data %||% tp$make(), 5)
+  wide <- ncol(ex) > 12
+  if (wide) ex <- ex[, 1:12]
   bslib::card(
     bslib::card_header(icon("circle-info"), " Before you run it"),
     bslib::card_body(
       note_box(strong("Data layout. "), sp$data_note),
-      if (!has_data && !(isTRUE(sp$di) && has_di))
+      if (is.null(data) && !(isTRUE(sp$di) && !is.null(di)))
         div(class = "alert alert-light border", icon("table"), " No data loaded. ",
             nows(actionLink("an_load_example", sprintf("Load the example data (%s)", tp$title))), " or go to the ",
             nows(actionLink("goto_data", "Data page")), "."),
-      h6("Example: ", tp$title),
+      if (isTRUE(sp$di) && !is.null(di))
+        div(class = "alert alert-info py-2", icon("flask"), " DIMS preprocessing result: ", strong(di_label),
+            sprintf(" (%d samples x %d features). Choose 'Analyse: DIMS preprocessing result' to use it.",
+                    nrow(di$data_nonpls), ncol(di$data_nonpls))),
+      if (!is.null(data))
+        h6(icon("table"), " Your data: ", data_label,
+           span(class = "small text-muted fw-normal", sprintf(" (%s rows x %s columns%s)", format(nrow(data), big.mark = ","),
+                                                             format(ncol(data), big.mark = ","), if (wide) "; first 12 shown" else "")))
+      else h6("Example: ", tp$title),
       html_table(ex),
       p(class = "small text-muted mt-2 mb-0",
         "Set the options on the left and press ", strong("Run analysis"), ". Each run is added to Results; ",
@@ -230,6 +226,11 @@ results_page <- function() {
         "at 600 dpi a workbook with many plots is large and takes longer."),
       bslib::input_switch("xl_data", "Include the data as a sheet", TRUE),
       downloadButton("xl_download", "Download Excel workbook", class = "btn-primary w-100"),
+      hr(),
+      h6(icon("file-lines"), " Report"),
+      p(class = "small", "One web page with every result: settings, tables, plots, notes and R code. ",
+        "It opens in any browser and prints to PDF."),
+      downloadButton("report_download", "Download report (.html)", class = "btn-outline-primary w-100"),
       hr(),
       actionButton("res_clear", "Remove all results", icon = icon("trash"), class = "btn-sm btn-outline-danger w-100")),
     bslib::card(fill = FALSE, bslib::card_header("Results of this session"),
@@ -297,7 +298,8 @@ help_page <- function() {
       tags$ol(
         tags$li(strong("Data: "), "upload a CSV or Excel file, paste a Google Sheets link, or load a template. Check the ",
                 strong("Variables & checks"), " tab: each column's type, missing values and likely problems."),
-        tags$li(strong("DIMS preprocessing "), "(metabolomics only): clean raw intensities with dimsprepr."),
+        tags$li(strong("Metabolomics (DIMS): "), "preprocess the raw intensities in the DIMS app (", code("pondeR::run_dims_app()"),
+                "), then open its result (.rds) on the Data page."),
         tags$li(strong("Analyze: "), "pick an analysis, choose the columns, press Run. Every run is kept in Results."),
         tags$li(strong("Results: "), "view any run again, remove what you don't need, and download one Excel workbook."),
         tags$li(strong("Log: "), "download the log and the R script that reproduces the session.")),
@@ -343,12 +345,15 @@ help_page <- function() {
         "the choice is reported in the results and can be overridden under the analysis options."))),
     bslib::nav_panel("DIMS / metabolomics", value = "dims", div(class = "help-content",
       h3("DIMS metabolomics with dimsprepr"),
+      p("Preprocessing has its own app: in R, run ", code("pondeR::run_dims_app()"), ". It checks the raw data (missing values, ",
+        "QC control charts, quality markers, QC PCA and outliers), preprocesses them with dimsprepr, compares the result before and ",
+        "after (drift, QC precision, PCA, mean-SD, distributions), and saves the processed data, an Excel workbook, a report and the R script."),
       tags$ol(
-        tags$li("Load the raw data: sample information columns and one numeric column per feature (see the Metabolomics / DIMS template)."),
-        tags$li("On the DIMS preprocessing page, match the sample information columns (sample, group, batch, injection order, subject) and the QC labels, choose the methods, and run."),
+        tags$li("In the DIMS app: load the raw data, set the sample information, check, preprocess, and save the result (.rds)."),
+        tags$li("Here, on the Data page: choose ", strong("Open a DIMS result (.rds)"), "."),
         tags$li("On the Analyze page, choose ", strong("Analyse: DIMS preprocessing result"), ". QC samples are left out automatically.")),
       tags$ul(
-        tags$li("Several normalizations or transformations: every combination is run; choose the one to analyse on the DIMS page."),
+        tags$li("Several normalizations or transformations: every combination is kept; choose the one to analyse on the Data page."),
         tags$li("The result keeps the standard sample information only. Other covariates (age, sex) are not kept: analyse the data table to use them."),
         tags$li("Analyses use the preprocessed data the functions expect: scaled data for PCA and tests, Pareto-scaled data for PLS-DA, normalized data for fold changes."),
         tags$li("Save the result as .rds to continue later, in the app or in R (", code("readRDS()"), ")."),
@@ -360,11 +365,17 @@ help_page <- function() {
         tags$li(strong("One sheet per analysis: "), "the settings in plain words, every table with its notes, messages and warnings, the plots, and the R code."),
         tags$li(strong("Data check: "), "a summary of each column of the data and the fingerprint."),
         tags$li(strong("Data "), "(optional), ", strong("R script "), "and ", strong("Log"), ".")),
+      p(strong("Report (.html): "), "the same results on one web page (settings, tables, plots, notes, R code) that opens in ",
+        "any browser and prints to PDF. Long tables show their first 200 rows; the workbook has them all."),
+      p(strong("Run again with these settings "), "(Results, above the list): sends the settings of a result back to its ",
+        "analysis on the Analyze page, plot options included, to change one thing and run it again."),
       p("Plots are inserted as images at the figure resolution and size (below). Tables keep full precision ",
         "(the app shows 4 significant digits)."),
       h4("Figures"),
       tags$ul(
-        tags$li(strong("Plot options "), "(in the options of each analysis, and on the DIMS page): every setting of the plot ",
+        tags$li(strong("All plots "), "(in Plot options): theme, font size and family, and the angle of the x- and ",
+                "y-axis labels in degrees (45 for group names on the x axis unless changed; 90 makes them vertical)."),
+        tags$li(strong("Plot options "), "(in the options of each analysis): every setting of the plot ",
                 "functions, such as titles, labels, font sizes, colours, theme and legend. Hover over the info icon of an option ",
                 "for its help text. They apply when you run the analysis."),
         tags$li(strong("Customize "), "(above each plot): change one plot afterwards, including its size. When one call makes ",
@@ -381,10 +392,13 @@ help_page <- function() {
         tags$dd("Share the sheet: Share > General access > 'Anyone with the link' (Viewer). Or download it as Excel and upload the file."),
         tags$dt("Numbers are read as text"),
         tags$dd("Set the decimal mark (Reading options) or remove units and symbols from the cells; then change the type on Variables & checks."),
+        tags$dt("A column is greyed out in a picker"),
+        tags$dd("It is already chosen in another role of the analysis (e.g. as a predictor). Remove it there, or use the ",
+                "arrows button on a chosen predictor to move it to 'Adjust for' (and back)."),
         tags$dt("A column is missing from a picker"),
         tags$dd("Pickers list columns of the right type: numeric columns for outcomes, categorical columns (and numeric columns with up to 10 values) for groups. Change the type on Variables & checks."),
         tags$dt("'Data contains missing values'"),
-        tags$dd("PCA and PLS-DA need complete data. For omics data, run DIMS preprocessing (it imputes missing values) and analyse its result."),
+        tags$dd("PCA and PLS-DA need complete data. For omics data, preprocess them in the DIMS app (it imputes missing values) and analyse its result."),
         tags$dt("'This analysis needs the package(s) ...'"),
         tags$dd("Some analyses use optional packages. Run the install.packages() command shown, then restart the app."),
         tags$dt("An analysis takes long"),

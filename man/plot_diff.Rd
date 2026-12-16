@@ -43,6 +43,10 @@ plot_diff(
   horizontal = FALSE,
   bracket_spacing = 0.08,
   subgroup = NULL,
+  theme = "classic",
+  font_family = "",
+  x_angle = NULL,
+  y_angle = 0,
   ...
 )
 }
@@ -173,6 +177,18 @@ comparison brackets. Default is 0.08.}
 
 \item{subgroup}{Character vector or \code{NULL}. Column name(s) for
 subgroup analysis. Default is \code{NULL}.}
+
+\item{theme}{Character string. One of \code{"nature"}, \code{"classic"}
+(default), \code{"plos"}, \code{"minimal"}, \code{"bw"}, \code{"light"},
+\code{"dark"}, or \code{"gray"}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} for the group names
+(\code{0} when \code{horizontal = TRUE}, which puts them on the y axis);
+\code{y_angle = 0}.}
 
 \item{...}{Additional arguments passed to \code{ggboxplot} or
 \code{ggviolin} from \pkg{ggpubr}.}

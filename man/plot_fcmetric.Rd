@@ -40,6 +40,9 @@ plot_fcmetric(
   legend_size = NULL,
   legend_title = NULL,
   legend_nrow = NULL,
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   ...
 )
 }
@@ -93,7 +96,7 @@ Features beyond them are coloured Up/Down. Inherited from a
 \item{annotate}{Optional (named) character vector of feature identifiers
 to label; see \code{\link{plot_volcano}}. Default \code{NULL}.}
 
-\item{use_ggrepel, up_color, down_color, ns_color, h_color, v_color, size, alpha, theme, plot_title, plot_subtitle, xlab, ylab, base_size, title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, label_size, legend_size, legend_title, legend_nrow, ...}{As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
+\item{use_ggrepel, up_color, down_color, ns_color, h_color, v_color, size, alpha, theme, plot_title, plot_subtitle, xlab, ylab, base_size, title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, label_size, legend_size, legend_title, legend_nrow, font_family, x_angle, y_angle, ...}{As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
 horizontal \code{up}/\code{down} fold-change lines and \code{v_color} the
 vertical \code{x_cut} lines. \code{plot_title = NULL} gives a title naming
 the metric (plus the comparison when there are several).}

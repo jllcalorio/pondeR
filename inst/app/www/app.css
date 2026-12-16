@@ -71,3 +71,13 @@ table.dataTable { font-size: .85rem; }
 .bslib-sidebar-layout > .main { overscroll-behavior: contain; }
 /* the sidebar's collapse arrow stays on top of content scrolling under it */
 .bslib-sidebar-layout > .collapse-toggle { background-color: var(--bs-body-bg); border-radius: 50%; box-shadow: 0 0 0 4px var(--bs-body-bg); }
+
+/* Columns another picker holds (greyed out) and the button moving a column to its partner picker */
+.selectize-dropdown .option:not([data-selectable]) { opacity: .45; cursor: not-allowed; }
+.selectize-control .item .swap-btn { display: inline-block; margin: 0 .15rem 0 .3rem; padding: 0 .2rem; cursor: pointer;
+  border-radius: .2rem; color: var(--bs-primary); font-weight: 600; line-height: 1; }
+.selectize-control .item .swap-btn:hover { background: var(--bs-primary); color: #fff; }
+
+/* DIMS app: the sample information pickers side by side */
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 1rem; }
+.map-grid .form-group, .map-grid .shiny-input-container { width: 100% !important; }

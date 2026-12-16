@@ -951,7 +951,9 @@
 #'   \code{x} is used for both feature values and metadata - useful when a
 #'   single data frame holds all columns (see Examples).
 #' @param outcome A character string or character vector naming the numeric
-#'   outcome variable(s) found in \code{x}.
+#'   outcome variable(s) found in \code{x}. Missing or \code{NULL}: every
+#'   numeric column of \code{x} except \code{group}, \code{within} and
+#'   \code{subject_id}.
 #' @param group A character string naming the grouping variable found in
 #'   \code{metadata}. May be \code{NULL} for pure within-subjects designs.
 #' @param filter Optional character vector of levels in \code{group} to exclude
@@ -1211,9 +1213,10 @@ run_diff <- function(
   }
   if (is.matrix(x)) x <- as.data.frame(x)
 
-  # --- Default outcome if not specified ---
+  # --- Default outcome: every numeric column except the design columns ---
   if (missing(outcome) || is.null(outcome)) {
-    outcome <- names(x)
+    outcome <- setdiff(names(x)[vapply(x, is.numeric, logical(1))],
+                       c(group, within, subject_id))
   }
 
   # --- Basic Alignment Validation --------------------------------------------

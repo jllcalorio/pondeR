@@ -788,12 +788,15 @@ PLOT_SKIP <- c("x", "y", "z", "res", "pca_result", "data", "metadata", "group", 
                "annotate2", "label_features", "show_groups", "minmax", "cluster_labels", "leaf_labels", "sig_vars",
                "col_injection", "col_batch", "col_group", "col_qc_label", "col_sample", "global_p_x",
                # the analysis behind the plot: set by the analysis options, so tables and plots agree
-               "test_type", "p_adjust_method", "paired", "test_alpha")
+               "test_type", "p_adjust_method", "paired", "test_alpha",
+               # old names of x_angle and y_angle
+               "clab_angle", "leaf_label_angle", "angle")
 # Analyses that draw their plots themselves: only their styling arguments are plot options
 STYLED_FUNS <- "run_auc"
 STYLE_RX <- "theme|base_size|font|colou?r|title|subtitle|caption|lab$|legend|_size$|linewidth|ncol|nrow"
-COMMON_OPTS <- c("theme", "base_size", "font_family")
+COMMON_OPTS <- c("theme", "base_size", "font_family", "x_angle", "y_angle")
 OPT_LABELS <- c(theme = "Theme", base_size = "Base font size", font_family = "Font family", title = "Title",
+                x_angle = "X-axis label angle (degrees)", y_angle = "Y-axis label angle (degrees)",
                 plot_title = "Title", subtitle = "Subtitle", plot_subtitle = "Subtitle", caption = "Caption",
                 xlab = "X-axis label", x_label = "X-axis label", x_axis_label = "X-axis label",
                 ylab = "Y-axis label", y_label = "Y-axis label", y_axis_label = "Y-axis label",
@@ -905,15 +908,24 @@ plot_calls_of <- function(fn) {
 spec_plot_calls <- function(sp) plot_calls_of(if (identical(sp$id, "dims")) di_plots else sp$build)
 
 #' The options offered in an analysis' sidebar: ".all" (theme, font size and
-#' family, for every plot) and, per plot function, its remaining options
+#' family, label angles, for every plot) and, per plot function, its remaining options
 plot_opt_specs <- function(calls) {
   per <- lapply(names(calls), function(f) {
     o <- plot_options(f)
     o[!names(o) %in% c(calls[[f]], COMMON_OPTS)]
   })
   all <- list()
-  for (f in names(calls)) for (a in setdiff(COMMON_OPTS, calls[[f]]))
-    if (is.null(all[[a]]) && !is.null(plot_options(f)[[a]])) all[[a]] <- plot_options(f)[[a]]
+  for (f in names(calls)) for (a in setdiff(COMMON_OPTS, calls[[f]])) {
+    o <- plot_options(f)[[a]]
+    if (is.null(o)) next
+    if (is.null(all[[a]])) all[[a]] <- o
+    else if (!identical(all[[a]]$default, o$default)) {
+      # the plots start from different values: empty keeps each plot's own
+      all[[a]]$default <- NULL
+      all[[a]]$tip <- paste0(if (grepl("angle", a)) "Angle of the tick labels in degrees, e.g. 0, 45 or 90. ",
+                             "Empty: each plot keeps its own.")
+    }
+  }
   out <- c(list(.all = all), stats::setNames(per, names(calls)))
   out[lengths(out) > 0]
 }
@@ -1007,6 +1019,73 @@ plot_paths <- function(plots, objs) {
   })
 }
 get_in <- function(o, path) { for (k in path) o <- o[[k]]; o }
+
+# Numbers rounded to 4 significant digits for display (the Excel file keeps all)
+disp_df <- function(df) {
+  for (j in seq_along(df)) {
+    x <- df[[j]]
+    if (is.numeric(x) && any(abs(x - round(x)) > 0, na.rm = TRUE)) df[[j]] <- signif(x, 4)
+    else if (is.logical(x)) df[[j]] <- ifelse(x, "TRUE", "FALSE")  # as in R and Excel, not true/false
+  }
+  df
+}
+
+# ---- HTML report -------------------------------------------------------------------------
+
+#' Every result on one self-contained web page: settings, notes, warnings,
+#' tables (the first `max_rows` rows), plots (embedded PNG at `dpi`) and the
+#' R code; then the R script. Opens in any browser and prints to PDF.
+write_report <- function(file, results, about, script = NULL, title = "pondeR report",
+                         width = NULL, height = NULL, dpi = 150, max_rows = 200) {
+  h <- htmltools::tags
+  tbl <- function(df) {
+    n <- nrow(df)
+    notes <- attr(df, "notes")
+    df <- utils::head(disp_df(as.data.frame(df)), max_rows)
+    htmltools::tagList(
+      h$table(h$thead(h$tr(lapply(names(df), h$th))),
+              h$tbody(lapply(seq_len(nrow(df)), function(r) h$tr(lapply(df[r, , drop = TRUE], function(x)
+                h$td(if (length(x) != 1 || is.na(x)) "" else format(x))))))),
+      if (n > max_rows) h$p(class = "note", sprintf("First %d of %d rows; the Excel workbook has them all.", max_rows, n)),
+      lapply(notes, h$p, class = "note"))
+  }
+  img <- function(p, alt) {
+    f <- tempfile(fileext = ".png")
+    on.exit(unlink(f))
+    sz <- plot_size(p, width, height)
+    ok <- tryCatch({ save_plot(p, f, "png", sz[1], sz[2], dpi); TRUE }, error = function(e) conditionMessage(e))
+    if (!isTRUE(ok)) return(h$p(class = "note", "This plot could not be drawn: ", ok))
+    h$img(src = paste0("data:image/png;base64,", base64enc::base64encode(f)), alt = alt)
+  }
+  anchor <- function(r) paste0("r-", r$id)
+  body <- lapply(results, function(r) h$section(id = anchor(r),
+    h$h2(paste0(r$id, " - ", r$title)), h$p(class = "meta", paste(r$data_label %||% "", r$time %||% "", r$funs %||% "", sep = " | ")),
+    if (length(r$notes)) h$div(class = "box", lapply(r$notes, h$p)),
+    if (length(r$warnings)) h$div(class = "box warn", h$strong("Warnings"), h$ul(lapply(r$warnings, h$li))),
+    lapply(names(r$tables), function(nm) htmltools::tagList(h$h3(nm), tbl(r$tables[[nm]]))),
+    lapply(names(r$plots), function(nm) h$figure(img(r$plots[[nm]], nm), h$figcaption(nm))),
+    if (!is.null(r$settings) && nrow(r$settings)) htmltools::tagList(h$h3("Settings"), tbl(r$settings)),
+    h$h3("R code"), h$pre(paste(r$code, collapse = "\n"))))
+  css <- paste(
+    "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#212529;line-height:1.45}",
+    "h1{font-size:1.6rem}h2{font-size:1.25rem;border-bottom:2px solid #2C6E91;padding-bottom:.2rem;margin-top:2.5rem}h3{font-size:1rem;margin-top:1.4rem}",
+    "table{border-collapse:collapse;font-size:.85rem;margin:.4rem 0;display:block;overflow-x:auto;max-width:100%}",
+    "th,td{border:1px solid #dee2e6;padding:.2rem .45rem;text-align:left;white-space:nowrap}th{background:#f1f3f5}",
+    "img{max-width:100%;height:auto}figure{margin:1rem 0}figcaption{font-size:.85rem;color:#555}",
+    "pre{background:#f6f8fa;padding:.7rem;overflow-x:auto;font-size:.8rem;border-radius:.3rem}",
+    ".meta,.note{color:#666;font-size:.85rem}.box{border-left:4px solid #2C6E91;background:#f1f6f9;padding:.4rem .8rem}",
+    ".warn{border-color:#C97A26;background:#fff4e5}nav li{margin:.1rem 0}",
+    "@media print{h2{break-before:page}pre{white-space:pre-wrap}table{display:table}}")
+  page <- h$html(lang = "en",
+    h$head(h$meta(charset = "utf-8"), h$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
+           h$title(title), h$style(htmltools::HTML(css))),
+    h$body(h$h1(title), tbl(about),
+           h$nav(h$h3("Contents"), h$ol(lapply(results, function(r) h$li(h$a(href = paste0("#", anchor(r)), paste0(r$id, " - ", r$title)))))),
+           body,
+           if (length(script)) htmltools::tagList(h$h2("R script"), h$pre(paste(script, collapse = "\n")))))
+  writeLines(c("<!DOCTYPE html>", enc2utf8(as.character(page))), file, useBytes = TRUE)
+  invisible(file)
+}
 
 # ---- Excel workbook --------------------------------------------------------------------
 

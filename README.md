@@ -35,17 +35,23 @@ plot_diff(res, outcome = "Sepal.Length")$plots[[1]]
 run_correl(mtcars[c("mpg", "wt", "hp")], summary_table_only = TRUE)
 ```
 
-## Point-and-click app
+## Point-and-click apps
 
 ```r
-pondeR::run_app()
+pondeR::run_app()        # the analyses
+pondeR::run_dims_app()   # DIMS metabolomics: quality checks and preprocessing
 ```
 
-The app runs the analyses without code: load a CSV or Excel file, a Google
-Sheets link or a template, choose an analysis, and download every result in
-one Excel workbook. Its log and R script reproduce the session, and a data
-fingerprint confirms that the same data are used. The app needs shiny, bslib
-and DT (`install.packages(c("shiny", "bslib", "DT"))`).
+The pondeR app runs the analyses without code: load a CSV or Excel file, a
+Google Sheets link or a template, choose an analysis, customize and download
+its plots, and download every result in one Excel workbook or HTML report.
+The DIMS app checks raw DIMS data (missing values, QC control charts, quality
+markers, QC PCA), preprocesses them with dimsprepr while comparing methods,
+checks the result before and after, and saves the processed data and the
+result, which the pondeR app opens. Their logs and R scripts reproduce the
+session, and a data fingerprint confirms that the same data are used. The
+apps need shiny, bslib and DT (`install.packages(c("shiny", "bslib", "DT"))`),
+and the DIMS app dimsprepr.
 
 ## Working with dimsprepr
 

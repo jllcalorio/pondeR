@@ -43,9 +43,10 @@ apply_prep <- function(data, cl) {
 
 # ---- DIMS preprocessing --------------------------------------------------------------
 
-#' Run dimsprepr::run_DIpreprocess() with the DIMS page settings. The result
-#' is called `di`, or `di_all` when several method combinations are compared.
-run_dims <- function(v, data) {
+#' Run dimsprepr::run_DIpreprocess() with the Preprocess page settings `v` and
+#' the sample information `map` (map_values()). The result is called `di`, or
+#' `di_all` when several method combinations are compared.
+run_dims <- function(v, data, map) {
   if (!requireNamespace("dimsprepr", quietly = TRUE))
     stop("DIMS preprocessing needs the dimsprepr package: ",
          'remotes::install_github("jllcalorio/dimsprepr")', call. = FALSE)
@@ -55,7 +56,7 @@ run_dims <- function(v, data) {
   v$plot_opts <- po
   for (i in DI_SPEC$inputs)
     if (isTRUE(i$required) && is.null(v[[i$id]])) stop("Please choose: ", i$label, call. = FALSE)
-  steps <- DI_SPEC$build(v, list(data = data))
+  steps <- DI_SPEC$build(v, list(data = data, map = map))
   multi <- max(lengths(v[c("norm", "trans", "scale_np", "scale_p")])) > 1
   target <- if (multi) "di_all" else "di"
   names(steps)[names(steps) == "res"] <- target
@@ -66,7 +67,7 @@ run_dims <- function(v, data) {
   ok <- if (multi) di_ok(obj) else if (is.null(obj$error)) "di"
   if (!length(ok)) stop("Preprocessing failed: ", obj[["error"]] %||% obj[[1]]$error %||% "unknown error", call. = FALSE)
   list(obj = obj, multi = multi, code = fmt_steps(steps), messages = out$messages,
-       warnings = out$warnings, settings = settings_table(DI_SPEC, v), values = v)
+       warnings = out$warnings, settings = rbind(map_settings(map), settings_table(DI_SPEC, v)), values = v)
 }
 
 is_di <- function(x) inherits(x, c("run_DIpreprocess", "run_DIpreprocess_multi"))
@@ -97,11 +98,46 @@ di_tables <- function(di) {
     else paste(format(x), collapse = ", ")
   }, "")
   tables(`Samples and features after each step` = as_df(di$dimensions),
+         `Tracked features` = if (NROW(di$track)) as_df(di$track),
          `Samples removed (failed injections)` = if (length(di$samples_removed))
            data.frame(Sample = as.character(unlist(di$samples_removed))),
          `Features drift correction could not correct` = if (length(di$uncorrected_features))
            data.frame(Feature = as.character(di$uncorrected_features)),
          Parameters = data.frame(Parameter = names(val), Value = unname(val), stringsAsFactors = FALSE))
+}
+
+# The data of each stage of a preprocessing result, with its sample information
+DI_STAGES <- c("Final NONPLS (PCA, tests)" = "data_nonpls", "Final PLS (PLS-DA)" = "data_pls",
+               "Transformed" = "data_transformed", "Normalized and imputed" = "data_imputed",
+               "Normalized" = "data_normalized", "Drift-corrected" = "data_corrected",
+               "Missing-value filtered" = "data_missing_filtered", "Raw" = "data_raw",
+               "Final NONPLS, merged replicates" = "data_nonpls_merged", "Final PLS, merged replicates" = "data_pls_merged")
+di_stages <- function(di) DI_STAGES[vapply(DI_STAGES, function(s) NROW(di[[s]]) > 0, TRUE)]
+di_stage <- function(di, stage) {
+  x <- as.data.frame(di[[stage]], check.names = FALSE)
+  md <- di[[if (grepl("_merged$", stage)) "metadata_merged" else "metadata"]]
+  md <- md[setdiff(names(md), "Group_")]
+  i <- match(rownames(x), rownames(md))
+  if (anyNA(i)) {
+    if (NROW(md) != nrow(x)) return(x)
+    i <- seq_len(nrow(x))
+  }
+  out <- cbind(md[i, , drop = FALSE], x)
+  rownames(out) <- NULL
+  out
+}
+# Every stage as a sheet of one workbook
+stages_workbook <- function(file, di) {
+  wb <- openxlsx::createWorkbook()
+  st <- di_stages(di)
+  for (k in seq_along(st)) {
+    sh <- substr(names(st)[k], 1, 31)   # fixed names, valid in Excel
+    openxlsx::addWorksheet(wb, sh)
+    openxlsx::writeData(wb, sh, di_stage(di, st[[k]]), headerStyle = openxlsx::createStyle(textDecoration = "bold"))
+    openxlsx::freezePane(wb, sh, firstRow = TRUE)
+  }
+  openxlsx::saveWorkbook(wb, file, overwrite = TRUE)
+  tidy_xlsx(file)
 }
 
 #' Before/after plots of the preprocessing result `di`, with their code (only
@@ -139,7 +175,7 @@ di_record <- function(run, sel = NULL) {
   head <- c(run$code, if (run$multi) sprintf('di <- di_all[["%s"]]', sel))
   list(tables = c(if (run$multi) list(`Method combinations` = di_overview(run$obj)), di_tables(di)),
        plots = pl$plots, code = c(head, fmt_steps(pl$steps)),
-       notes = if (run$multi) sprintf("Combination analysed: %s (set under 'Combination to analyse' on the DIMS page).", sel),
+       notes = if (run$multi) sprintf("Combination shown: %s (set under 'Combination to use' on the Preprocess page).", sel),
        messages = run$messages, warnings = c(run$warnings, pl$warnings), settings = run$settings,
        selected = sel, steps = pl$steps, env = pl$env, plot_src = pl$plot_src, code_head = head)
 }

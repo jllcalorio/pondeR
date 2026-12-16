@@ -82,6 +82,11 @@
 #'   \code{"top"}, or \code{"none"}.
 #' @param na_color A single character string for the fill colour of \code{NA}
 #'   cells. Default \code{"grey80"}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `45` for the group names
+#'   (x axis) and `0` for the variable names (y axis).
 #'
 #' @details
 #' \strong{Algorithm overview}
@@ -209,7 +214,10 @@ plot_meanmap <- function(
     sig_marker_size   = NULL,
     dend_width        = 0.2,
     legend_position   = "right",
-    na_color          = "grey80"
+    na_color          = "grey80",
+    font_family       = "",
+    x_angle           = 45,
+    y_angle           = 0
 ) {
 
   if (!requireNamespace("ggdendro", quietly = TRUE))
@@ -583,7 +591,7 @@ plot_meanmap <- function(
       expand = ggplot2::expansion(mult = c(0.02, 0.05))
     ) +
     ggplot2::coord_flip(clip = "off") +
-    ggplot2::theme_void(base_size = base_size) +
+    ggplot2::theme_void(base_size = base_size, base_family = font_family) +
     ggplot2::theme(
       plot.margin     = ggplot2::margin(0, 0, 0, label_margin),
       axis.text       = ggplot2::element_blank(),
@@ -684,14 +692,11 @@ plot_meanmap <- function(
     ggplot2::scale_y_discrete(position = "right",
                               expand = ggplot2::expansion(add = 0.5)) +
     ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::theme_minimal(base_size = base_size) +
+    ggplot2::theme_minimal(base_size = base_size, base_family = font_family) +
     ggplot2::theme(
-      axis.text.x    = ggplot2::element_text(
-        angle = 0, hjust = 0.5, vjust = 1, size = sizes$xlab
-      ),
-      axis.text.y    = ggplot2::element_text(
-        hjust = 0, size = sizes$ylab
-      ),
+      axis.text.x    = .angle_text(x_angle, "x", size = sizes$xlab),
+      # the variable names sit right of the panel, so they start at it
+      axis.text.y    = ggplot2::element_text(angle = y_angle, hjust = 0, size = sizes$ylab),
       axis.title     = ggplot2::element_blank(),
       axis.ticks     = ggplot2::element_blank(),
       panel.grid     = ggplot2::element_blank(),

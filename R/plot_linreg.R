@@ -37,6 +37,9 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the categories of a
+#'   categorical predictor in the effects plot, `0` elsewhere; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Diagnostics.} \emph{Linearity}: the residuals should scatter
@@ -107,7 +110,8 @@
 plot_linreg <- function(x, model = NULL, type = c("diagnostics", "effects", "coefficients"),
                         standardized = TRUE, n_labels = 3L,
                         colors = c("#0072B2", "#D55E00"),
-                        theme = "nature", base_size = 11, font_family = "") {
+                        theme = "nature", base_size = 11, font_family = "",
+                        x_angle = NULL, y_angle = 0) {
   if (!inherits(x, "run_linreg"))
     stop("'x' must be a run_linreg() result.", call. = FALSE)
   type <- match.arg(type)
@@ -127,12 +131,12 @@ plot_linreg <- function(x, model = NULL, type = c("diagnostics", "effects", "coe
   if (type != "coefficients" && length(model) != 1L)
     stop(sprintf("'model' must name one model for type = \"%s\".", type), call. = FALSE)
   sizes <- .text_sizes(base_size)
-  thm   <- .ponder_theme(theme, sizes, font_family)
+  thm   <- .ponder_theme(theme, sizes, font_family, x_angle %||% 0, y_angle)
   ylab  <- x$parameters$y
 
   if (type == "coefficients") return(.lr_plot_coefs(x, model, standardized, colors, thm))
   fit <- x$models[[model]]
-  if (type == "effects") return(.lr_plot_effects(fit, x$vcov[[model]], ylab, colors, thm))
+  if (type == "effects") return(.lr_plot_effects(fit, x$vcov[[model]], ylab, colors, thm, is.null(x_angle)))
 
   # ---- diagnostics: four panels ------------------------------------------------
   a <- x$assumptions[x$assumptions$Model == model, , drop = FALSE]
@@ -252,7 +256,7 @@ plot_linreg <- function(x, model = NULL, type = c("diagnostics", "effects", "coe
 
 # Predictor effect panels with partial residuals: the focal predictor varies,
 # every other model-matrix column is held at its mean.
-.lr_plot_effects <- function(fit, V, ylab, colors, thm) {
+.lr_plot_effects <- function(fit, V, ylab, colors, thm, tilt_names = FALSE) {
   b   <- stats::coef(fit)
   b   <- b[!is.na(b)]
   X   <- stats::model.matrix(fit)
@@ -303,7 +307,9 @@ plot_linreg <- function(x, model = NULL, type = c("diagnostics", "effects", "coe
         ggplot2::geom_pointrange(ggplot2::aes(ymin = .data$lo, ymax = .data$hi), colour = colors[1],
                                  size = 0.5, linewidth = 0.9)
     }
-    p + ggplot2::labs(x = v, y = ylab) + thm
+    p <- p + ggplot2::labs(x = v, y = ylab) + thm
+    if (!num && tilt_names) p <- p + ggplot2::theme(axis.text.x = .angle_text(45))
+    p
   })
   note <- "Other predictors held at their means; points are partial residuals."
   if (length(panels) == 1L) return(panels[[1L]] + ggplot2::labs(caption = note))

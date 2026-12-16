@@ -57,6 +57,9 @@
 #'   \code{NULL} (no label).
 #' @param font_family Character string. Font family for all text elements.
 #'   Defaults to \code{""} (the graphics device's default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (odds ratios on the x axis, the
+#'   predictors on the y axis).
 #'
 #' @return A \code{ggplot2} object that can be further customized, saved with
 #'   \code{\link[ggplot2]{ggsave}}, or passed to \code{\link{save_plots}()}.
@@ -173,7 +176,9 @@ plot_oddsratio <- function(
     plot_subtitle   = NULL,
     x_label         = NULL,
     y_label         = NULL,
-    font_family     = ""
+    font_family     = "",
+    x_angle         = 0,
+    y_angle         = 0
 ) {
 
   # ── 1. Validate 'x' ─────────────────────────────────────────────────────────
@@ -550,7 +555,7 @@ plot_oddsratio <- function(
   )
 
   # Apply theme
-  p <- p + .ponder_theme(theme, .text_sizes(base_size), font_family) +
+  p <- p + .ponder_theme(theme, .text_sizes(base_size), font_family, x_angle, y_angle) +
     ggplot2::theme(legend.position = "bottom")
 
   p

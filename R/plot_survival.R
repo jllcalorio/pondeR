@@ -20,6 +20,8 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #'
 #' @details
 #' The curves step down at each event; groups are told apart by line type as
@@ -59,7 +61,8 @@
 #'
 #' @export
 plot_survival <- function(x, type = c("km", "forest"), colors = NULL, pval = TRUE,
-                          theme = "nature", base_size = 11, font_family = "") {
+                          theme = "nature", base_size = 11, font_family = "",
+                          x_angle = 0, y_angle = 0) {
   if (!inherits(x, "run_survival")) stop("'x' must be a run_survival() result.", call. = FALSE)
   type <- match.arg(type)
   if (!isTRUE(pval) && !isFALSE(pval)) stop("'pval' must be TRUE or FALSE.", call. = FALSE)
@@ -67,7 +70,7 @@ plot_survival <- function(x, type = c("km", "forest"), colors = NULL, pval = TRU
   lv <- pa$groups
   cols  <- .group_colors(lv, colors)
   sizes <- .text_sizes(base_size)
-  thm   <- .ponder_theme(theme, sizes, font_family)
+  thm   <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle)
 
   if (type == "forest") {
     d <- x$hazard_ratios

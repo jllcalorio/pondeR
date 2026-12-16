@@ -13,7 +13,9 @@ plot_linreg(
   colors = c("#0072B2", "#D55E00"),
   theme = "nature",
   base_size = 11,
-  font_family = ""
+  font_family = "",
+  x_angle = NULL,
+  y_angle = 0
 )
 }
 \arguments{
@@ -49,6 +51,10 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 
 \item{font_family}{Character. Font family. Default: \code{""} (system
 default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} for the categories of a
+categorical predictor in the effects plot, \code{0} elsewhere; \code{y_angle = 0}.}
 }
 \value{
 A \code{ggplot} object, or a \pkg{patchwork} of several, which can

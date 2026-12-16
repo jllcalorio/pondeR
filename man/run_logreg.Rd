@@ -31,7 +31,8 @@ run_logreg(
 \item{y}{A string specifying the valid, categorical column name in \code{x} to be used as the dependent variable.}
 
 \item{confounders}{A character vector of valid column names in \code{x} to be used as confounding factors.
-Ignored when \code{crude = TRUE} (a warning is emitted). Default is \code{NULL}.}
+Ignored when \code{crude = TRUE} (a warning is emitted). A column also in \code{indep}
+stays a predictor only (with a warning). Default is \code{NULL}.}
 
 \item{indep}{A character vector of valid column names in \code{x} to be used as independent variables.
 When \code{crude = TRUE}, each variable is modelled individually against \code{y}.

@@ -21,7 +21,8 @@
 #'   binary outcome use \code{\link{run_logreg}}.
 #' @param confounders A character vector of column names of \code{x} adjusted
 #'   for in every model, and never removed by \code{stepwise}. Ignored (with a
-#'   warning) when \code{crude = TRUE}. Default \code{NULL}.
+#'   warning) when \code{crude = TRUE}. A column also in \code{indep} stays a
+#'   predictor only (with a warning). Default \code{NULL}.
 #' @param indep A character vector of column names of \code{x} used as
 #'   independent variables. Numeric columns enter as they are; factor,
 #'   character and logical columns are dummy coded against their first level
@@ -245,6 +246,7 @@ run_linreg <- function(x, y, confounders = NULL, indep = NULL, ref_levels = NULL
   } else if (!length(confounders) && !length(indep)) {
     stop("Both 'confounders' and 'indep' cannot be NULL at the same time.", call. = FALSE)
   }
+  confounders <- .split_confounders(confounders, indep)
   all_vars <- c(confounders, indep)
   missing_vars <- setdiff(all_vars, names(x))
   if (length(missing_vars))

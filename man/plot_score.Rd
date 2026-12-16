@@ -35,6 +35,8 @@ plot_score(res, ...)
   theme = "nature",
   base_size = 11,
   font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   title_size = NULL,
   subtitle_size = NULL,
   xlab_size = NULL,
@@ -142,6 +144,9 @@ Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 
 \item{font_family}{Character. Font family for all text elements. Default: \code{""}
 (the graphics device's default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
 
 \item{title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, legend_size, label_size}{Font sizes in points for the title, subtitle, x-axis label, y-axis label,
 tick labels, legend and outlier labels. Default \code{NULL} derives each from

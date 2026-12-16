@@ -155,12 +155,14 @@ reference:
       - starts_with("save_plots")
       - starts_with("render_metabolomics")
 
-  - title: "Point-and-click app"
+  - title: "Point-and-click apps"
     desc: >
-      A Shiny app that runs the analyses without code, exports the results to
-      Excel and writes an R script that reproduces them.
+      Shiny apps that run the analyses (run_app) and the DIMS metabolomics
+      checks and preprocessing (run_dims_app) without code, export the results
+      to Excel and an HTML report, and write an R script that reproduces them.
     contents:
       - run_app
+      - run_dims_app
 
   - title: "Utilities & Helpers"
     desc: >

@@ -103,6 +103,15 @@
 #'   comparison brackets. Default is 0.08.
 #' @param subgroup Character vector or \code{NULL}. Column name(s) for
 #'   subgroup analysis. Default is \code{NULL}.
+#' @param theme Character string. One of \code{"nature"}, \code{"classic"}
+#'   (default), \code{"plos"}, \code{"minimal"}, \code{"bw"}, \code{"light"},
+#'   \code{"dark"}, or \code{"gray"}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the group names
+#'   (`0` when `horizontal = TRUE`, which puts them on the y axis);
+#'   `y_angle = 0`.
 #' @param ... Additional arguments passed to \code{ggboxplot} or
 #'   \code{ggviolin} from \pkg{ggpubr}.
 #'
@@ -214,6 +223,10 @@ plot_diff <- function(x,
                       horizontal        = FALSE,
                       bracket_spacing   = 0.08,
                       subgroup          = NULL,
+                      theme             = "classic",
+                      font_family       = "",
+                      x_angle           = NULL,
+                      y_angle           = 0,
                       ...) {
 
   # ---------------------------------------------------------------------------
@@ -497,7 +510,8 @@ plot_diff <- function(x,
     # -------------------------------------------------------------------------
     # 6c. Base plot
     # -------------------------------------------------------------------------
-    base_theme <- .ponder_theme("classic", sizes) +
+    base_theme <- .ponder_theme(theme, sizes, font_family,
+                                x_angle %||% if (horizontal) 0 else 45, y_angle) +
       ggplot2::theme(legend.position = "none")
 
     p <- if (plot_type == "boxplot") {
@@ -716,6 +730,10 @@ plot_diff <- function(x,
               show_agg_val      = show_agg_val,
               horizontal        = horizontal,
               bracket_spacing   = bracket_spacing,
+              theme             = theme,
+              font_family       = font_family,
+              x_angle           = x_angle,
+              y_angle           = y_angle,
               subgroup          = NULL   # prevent infinite recursion
             )
           }, error = function(e) {

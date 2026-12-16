@@ -93,6 +93,10 @@
 #' @param title_size,subtitle_size,xlab_size,ylab_size,legend_size Font sizes in
 #'   points for the title, subtitle, x-axis label, y-axis label and legend.
 #'   Default \code{NULL} derives each from \code{base_size}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param min_vip A single numeric value specifying the minimum VIP score for features to be considered. 
 #'   Only applied if a \code{\link{run_pls}} object is provided in the \code{x} list. Default \code{1.0}.
 #' @param up A single numeric value specifying the minimum fold change for up-regulated features. 
@@ -293,6 +297,9 @@ run_auc <- function(
     xlab_size          = NULL,
     ylab_size          = NULL,
     legend_size        = NULL,
+    font_family        = "",
+    x_angle            = 0,
+    y_angle            = 0,
     min_vip            = 1.0,
     up                 = 1.5,
     down               = 0.6,
@@ -1055,7 +1062,7 @@ run_auc <- function(
   # ---------------------------------------------------------------------------
   # 16.  ggplot2 theme builder
   # ---------------------------------------------------------------------------
-  plot_theme <- .ponder_theme(theme, sizes) +
+  plot_theme <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) +
     ggplot2::theme(
       plot.title    = ggplot2::element_text(hjust = 0),
       plot.subtitle = ggplot2::element_text(hjust = 0)

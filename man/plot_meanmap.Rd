@@ -30,7 +30,10 @@ plot_meanmap(
   sig_marker_size = NULL,
   dend_width = 0.2,
   legend_position = "right",
-  na_color = "grey80"
+  na_color = "grey80",
+  font_family = "",
+  x_angle = 45,
+  y_angle = 0
 )
 }
 \arguments{
@@ -121,6 +124,13 @@ One of \code{"right"} (default), \code{"bottom"}, \code{"left"},
 
 \item{na_color}{A single character string for the fill colour of \code{NA}
 cells. Default \code{"grey80"}.}
+
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{45} for the group names
+(x axis) and \code{0} for the variable names (y axis).}
 }
 \value{
 A \code{patchwork} object. The following attributes are attached:

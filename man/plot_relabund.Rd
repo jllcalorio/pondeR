@@ -16,6 +16,8 @@ plot_relabund(
   ignore_normalization = FALSE,
   order = NULL,
   group_brackets = NULL,
+  x_angle = NULL,
+  y_angle = NULL,
   angle = NULL,
   abundance_in_y = TRUE,
   legend_position = NULL,
@@ -125,9 +127,13 @@ where \code{GroupCol} is a column in \code{metadata} and the right-hand
 side gives the display order of the groups. \strong{Cannot be used when
 \code{group_aggregate = TRUE}.} Default is \code{NULL}.}
 
-\item{angle}{Numeric or \code{NULL}. Rotation angle (0--360 degrees) for
-sample/group tick labels. \code{NULL} (default): \code{0} when
-\code{group_aggregate = TRUE}, \code{45} otherwise.}
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{NULL}: the sample
+or group names get \code{45} (\code{0} when \code{group_aggregate = TRUE}) and the
+abundances \code{0}. The names are on the x axis unless \code{abundance_in_y = FALSE}.}
+
+\item{angle}{Deprecated; the angle of the sample or group names (use
+\code{x_angle} or \code{y_angle}).}
 
 \item{abundance_in_y}{Logical. If \code{TRUE} (default), relative abundance
 is on the y-axis and samples/groups are on the x-axis. If \code{FALSE},

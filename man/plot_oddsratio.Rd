@@ -20,7 +20,9 @@ plot_oddsratio(
   plot_subtitle = NULL,
   x_label = NULL,
   y_label = NULL,
-  font_family = ""
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0
 )
 }
 \arguments{
@@ -85,6 +87,10 @@ percentage from \code{ci}).}
 
 \item{font_family}{Character string. Font family for all text elements.
 Defaults to \code{""} (the graphics device's default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (odds ratios on the x axis, the
+predictors on the y axis).}
 }
 \value{
 A \code{ggplot2} object that can be further customized, saved with

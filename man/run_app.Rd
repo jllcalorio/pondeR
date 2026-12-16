@@ -20,19 +20,22 @@ effect.
 }
 \description{
 Opens a Shiny app that runs pondeR analyses without writing code: load data
-(CSV, Excel or a Google Sheets link) or a template, check the data,
-optionally preprocess DIMS metabolomics data with dimsprepr, run analyses,
-export every result to one Excel workbook, and download a log and an R
-script that reproduce the session.
+(CSV, Excel or a Google Sheets link) or a template, check the data, run
+analyses (or open a DIMS preprocessing result made with \code{\link[=run_dims_app]{run_dims_app()}}),
+customize and download every plot, export every result to one Excel
+workbook and an HTML report, and download a log and an R script that
+reproduce the session.
 }
 \details{
 The app needs the packages shiny, bslib and DT, and readxl to
-read Excel files; \code{run_app()} names any that are missing. DIMS
-preprocessing needs dimsprepr, and some analyses need the optional
-packages listed in their error message.
+read Excel files; \code{run_app()} names any that are missing. Some analyses
+need the optional packages listed in their error message.
 }
 \examples{
 if (interactive()) {
   run_app()
 }
+}
+\seealso{
+\code{\link[=run_dims_app]{run_dims_app()}} for DIMS metabolomics preprocessing.
 }

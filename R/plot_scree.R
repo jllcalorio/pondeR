@@ -32,6 +32,8 @@
 #'   Default: `11`, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family for all text elements. Default: `""`
 #'   (the graphics device's default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size
 #'   Font sizes in points for the title, subtitle, x-axis label, y-axis label,
 #'   tick labels and value labels. Default `NULL` derives each from `base_size`.
@@ -115,6 +117,8 @@ plot_scree <- function(
     theme             = "nature",
     base_size         = 11,
     font_family       = "",
+    x_angle           = 0,
+    y_angle           = 0,
     title_size        = NULL,
     subtitle_size     = NULL,
     xlab_size         = NULL,
@@ -244,7 +248,7 @@ plot_scree <- function(
   has_cum <- show_cumulative && what == "variance"
   hide_y  <- show_values && !show_cumulative
 
-  plot_theme <- .ponder_theme(theme_choice, sizes, font_family) + ggplot2::theme(
+  plot_theme <- .ponder_theme(theme_choice, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     panel.grid.major   = ggplot2::element_blank(),
     panel.grid.minor   = ggplot2::element_blank(),
     plot.title         = ggplot2::element_text(hjust = hjust_val),

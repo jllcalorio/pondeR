@@ -41,10 +41,11 @@
 #' @param title_size,subtitle_size,label_size Font sizes in points for the
 #'   title, subtitle and leaf labels. Default \code{NULL} derives each from
 #'   \code{base_size}.
-#' @param leaf_label_angle A single numeric specifying the rotation angle (in
-#'   degrees) for leaf label text. Default \code{NULL}. When \code{NULL}, the
-#'   angle defaults to 0 if \code{orientation = "rows"} (horizontal labels) or
-#'   90 if \code{orientation = "cols"} (vertical labels).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. The leaf labels are on the y axis
+#'   for `orientation = "rows"` and on the x axis for `"cols"`. Default:
+#'   `90` (vertical) on the x axis and `0` on the y axis.
+#' @param leaf_label_angle Deprecated; use `x_angle` or `y_angle`.
 #' @param leaf_labels A character vector of custom leaf names. Default
 #'   \code{NULL}. Must have one name per row for \code{orientation = "rows"} and
 #'   one per column for \code{orientation = "cols"}; not used with
@@ -53,6 +54,8 @@
 #'   Default \code{0.5}.
 #' @param line_color A single character string for branch colour.
 #'   Default \code{"black"}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
 #' @param ... Additional arguments passed to \code{\link[stats]{dist}} or
 #'   \code{\link[stats]{hclust}}.
 #'
@@ -109,10 +112,13 @@ plot_dend <- function(x,
                        title_size               = NULL,
                        subtitle_size            = NULL,
                        label_size               = NULL,
-                       leaf_label_angle         = NULL,
+                       x_angle                  = 90,
+                       y_angle                  = 0,
                        leaf_labels              = NULL,
                        line_width               = 0.5,
                        line_color               = "black",
+                       font_family              = "",
+                       leaf_label_angle         = NULL,
                        ...) {
 
   # --- Dependencies -----------------------------------------------------------
@@ -155,11 +161,7 @@ plot_dend <- function(x,
   if (!is.character(line_color) || length(line_color) != 1L)
     stop("`line_color` must be a single character string.", call. = FALSE)
 
-  # Determine leaf label angle based on orientation if not provided
-  if (!is.null(leaf_label_angle) &&
-      (!is.numeric(leaf_label_angle) || length(leaf_label_angle) != 1L))
-    stop("`leaf_label_angle` must be a single numeric value or NULL.",
-         call. = FALSE)
+  if (!is.null(leaf_label_angle)) x_angle <- y_angle <- leaf_label_angle
 
   # Validate leaf_labels if provided
   if (!is.null(leaf_labels)) {
@@ -221,13 +223,8 @@ plot_dend <- function(x,
     lab <- ggdendro::label(ddr)
 
     # Leaf names are axis labels, so ggplot2 reserves the room they need
-    angle     <- leaf_label_angle %||% (if (flip) 0 else 90)
-    leaf_text <- ggplot2::element_text(
-      size  = sizes$label,
-      angle = angle,
-      hjust = if (flip || angle != 0) 1 else 0.5,
-      vjust = if (flip || angle != 0) 0.5 else 1
-    )
+    leaf_text <- if (flip) .angle_text(y_angle, "y", size = sizes$label)
+                 else .angle_text(x_angle, "x", size = sizes$label)
 
     p <- ggplot2::ggplot() +
       ggplot2::geom_segment(
@@ -244,7 +241,7 @@ plot_dend <- function(x,
     if (flip) p <- p + ggplot2::coord_flip()
 
     p +
-      .ponder_theme(theme, sizes) +
+      .ponder_theme(theme, sizes, font_family) +
       ggplot2::theme(
         panel.grid.major = ggplot2::element_blank(),
         panel.grid.minor = ggplot2::element_blank(),

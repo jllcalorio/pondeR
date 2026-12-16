@@ -82,9 +82,12 @@
 #'   where \code{GroupCol} is a column in \code{metadata} and the right-hand
 #'   side gives the display order of the groups. \strong{Cannot be used when
 #'   \code{group_aggregate = TRUE}.} Default is \code{NULL}.
-#' @param angle Numeric or \code{NULL}. Rotation angle (0--360 degrees) for
-#'   sample/group tick labels. \code{NULL} (default): \code{0} when
-#'   \code{group_aggregate = TRUE}, \code{45} otherwise.
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `NULL`: the sample
+#'   or group names get `45` (`0` when `group_aggregate = TRUE`) and the
+#'   abundances `0`. The names are on the x axis unless `abundance_in_y = FALSE`.
+#' @param angle Deprecated; the angle of the sample or group names (use
+#'   `x_angle` or `y_angle`).
 #' @param abundance_in_y Logical. If \code{TRUE} (default), relative abundance
 #'   is on the y-axis and samples/groups are on the x-axis. If \code{FALSE},
 #'   axes are flipped: relative abundance on the x-axis, samples/groups on the
@@ -240,6 +243,8 @@ plot_relabund <- function(
     ignore_normalization   = FALSE,
     order                  = NULL,
     group_brackets         = NULL,
+    x_angle                = NULL,
+    y_angle                = NULL,
     angle                  = NULL,
     abundance_in_y         = TRUE,
     legend_position        = NULL,
@@ -429,14 +434,14 @@ plot_relabund <- function(
       stop("'order' must be a character vector, 'alphanumeric', or NULL.")
   }
 
-  # angle default: 0 when aggregating by group, 45 for individual samples
-  if (is.null(angle)) {
-    angle <- if (isTRUE(group_aggregate)) 0L else 45L
-  } else {
-    if (!is.numeric(angle) || length(angle) != 1L || is.na(angle))
-      stop("'angle' must be a single numeric value (0-360) or NULL.")
-    angle <- angle %% 360
-  }
+  # angles: the names 0 when aggregating by group, 45 for individual samples;
+  # the abundances 0
+  names_angle <- angle %||% (if (isTRUE(abundance_in_y)) x_angle else y_angle) %||%
+    (if (isTRUE(group_aggregate)) 0 else 45)
+  num_angle <- (if (isTRUE(abundance_in_y)) y_angle else x_angle) %||% 0
+  if (!is.numeric(names_angle) || length(names_angle) != 1L || is.na(names_angle))
+    stop("'x_angle' and 'y_angle' must be single numbers (degrees) or NULL.")
+  angle <- names_angle %% 360
 
   if (!is.null(legend_position)) {
     if (!is.character(legend_position) || length(legend_position) != 1L ||
@@ -800,24 +805,13 @@ plot_relabund <- function(
   # ---------------------------------------------------------------------------
   # 19. Axis text and title margin elements
   # ---------------------------------------------------------------------------
-  hjust_val    <- if (angle == 0) 0.5 else 1
   angle_rad    <- angle * pi / 180
   extra_margin <- ceiling(sizes$axis_text * abs(sin(angle_rad)) * 0.8)
 
-  text_x_el <- ggplot2::element_text(
-    size   = sizes$axis_text,
-    family = font_family,
-    angle  = if (abundance_in_y) angle else 0,
-    hjust  = if (abundance_in_y) hjust_val else 0.5,
-    vjust  = 0.5
-  )
-  text_y_el <- ggplot2::element_text(
-    size   = sizes$axis_text,
-    family = font_family,
-    angle  = if (!abundance_in_y) angle else 0,
-    hjust  = if (!abundance_in_y) hjust_val else 1,
-    vjust  = 0.5
-  )
+  text_x_el <- .angle_text(if (abundance_in_y) names_angle else num_angle, "x",
+                           size = sizes$axis_text, family = font_family)
+  text_y_el <- .angle_text(if (abundance_in_y) num_angle else names_angle, "y",
+                           size = sizes$axis_text, family = font_family)
 
   axis_title_x_el <- ggplot2::element_text(
     size   = sizes$xlab,

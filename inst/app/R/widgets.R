@@ -40,17 +40,20 @@ opt_widget <- function(o, id, value = o$default) {
   switch(o$type,
     chk = bslib::input_switch(id, lab, isTRUE(value)),
     num = numericInput(id, lab, value = if (length(value) == 1 && !is.na(value)) value, step = "any"),
-    theme = selectInput(id, lab, unique(c(THEMES, value %||% "nature")), value %||% "nature"),
+    theme = if (is.null(o$default)) selectInput(id, lab, c("Each plot's own" = "", THEMES), value %||% "")
+            else selectInput(id, lab, unique(c(THEMES, value %||% "nature")), value %||% "nature"),
     sel = selectInput(id, lab, unique(c(o$choices, value)), value %||% o$choices[1]),
     textInput(id, lab, paste(value %||% "", collapse = ", "), placeholder = if (is.null(o$default)) "automatic"))
 }
 
-# The "Plot options" of an analysis: every plot, then each plot function
-plot_opts_ui <- function(specs, ns) {
+# The "Plot options" of an analysis: every plot, then each plot function.
+# `values` (list(.all = list(theme = ...), ...)) overrides the defaults shown.
+plot_opts_ui <- function(specs, ns, values = list()) {
   panel <- function(f) {
     title <- if (f == ".all") "All plots" else paste0(sub(".*::", "", f), "()")
     bslib::accordion_panel(title, value = opt_key(f),
-      div(class = "opt-grid", lapply(specs[[f]], function(o) opt_widget(o, ns(opt_id(f, o$arg))))))
+      div(class = "opt-grid", lapply(specs[[f]], function(o)
+        opt_widget(o, ns(opt_id(f, o$arg)), if (o$arg %in% names(values[[f]])) values[[f]][[o$arg]] else o$default))))
   }
   tagList(
     p(class = "small text-muted mb-2", "Applied when you run the analysis, and written into its R code. ",
@@ -71,6 +74,7 @@ spec_options_ui <- function(sp, run_label = "Run analysis") {
       radioButtons(ns("src"), tip_label("Analyse", "A DIMS preprocessing result is analysed with its own sample information; its QC samples are left out automatically."),
                    c("Data table" = "data", "DIMS preprocessing result" = "di")),
     lapply(basic, input_widget, ns = ns),
+    excl_def(sp, ns),
     if (length(adv) || isTRUE(sp$seed) || has_plots)
       bslib::accordion(open = FALSE, multiple = TRUE, class = "mb-3 more-options",
         if (length(adv) || isTRUE(sp$seed))
@@ -82,6 +86,33 @@ spec_options_ui <- function(sp, run_label = "Run analysis") {
         # drawn when first opened (it can hold dozens of widgets)
         if (has_plots) bslib::accordion_panel("Plot options", icon = icon("palette"), uiOutput(ns("plot_opts")))),
     actionButton(ns("run"), run_label, icon = icon("play"), class = "btn-primary w-100 mt-1"))
+}
+
+# Pickers that cannot share a column, for app.js (greys out taken columns and
+# draws the buttons that move a column to another picker)
+excl_def <- function(sp, ns) {
+  if (!length(sp$excl)) return(NULL)
+  lab <- function(id) Filter(function(i) i$id == id, sp$inputs)[[1]]$label
+  sw <- sp$swap
+  tags$script(type = "application/json", class = "excl-def", jsonlite::toJSON(list(
+    ids = I(ns(sp$excl)),
+    swap = if (length(sw)) stats::setNames(as.list(ns(unname(sw))), ns(names(sw))) else list(),
+    labels = if (length(sw)) stats::setNames(lapply(unname(sw), lab), ns(unname(sw))) else list()), auto_unbox = TRUE))
+}
+
+# The values of a result back in the widgets of its analysis (values as
+# run_analysis() kept them); plot options are drawn with them when opened
+restore_values <- function(session, sp, v) {
+  for (i in sp$inputs) {
+    x <- v[[i$id]]
+    switch(i$type,
+      col = , lvl = , sel = updateSelectizeInput(session, i$id, selected = x %||% character(0)),
+      num = updateNumericInput(session, i$id, value = x %||% ""),
+      chk = bslib::update_switch(i$id, value = isTRUE(x), session = session),
+      txt = updateTextInput(session, i$id, value = paste(x %||% "", collapse = ", ")))
+  }
+  if (isTRUE(sp$di)) updateRadioButtons(session, "src", selected = v$src %||% "data")
+  if (isTRUE(sp$seed) && !is.null(v$seed)) updateNumericInput(session, "seed", value = v$seed)
 }
 
 #' Fills the column and level pickers of an analysis from the current data
@@ -113,7 +144,14 @@ spec_server <- function(sp, rv, on_run) {
       })
     })
     po <- plot_opt_specs(spec_plot_calls(sp))
-    output$plot_opts <- renderUI(plot_opts_ui(po, session$ns))
+    po_vals <- reactiveVal(list())   # plot options of a result being run again
+    output$plot_opts <- renderUI(plot_opts_ui(po, session$ns, po_vals()))
+    observeEvent(rv$restore, {
+      r <- rv$restore
+      if (!identical(r$spec, sp$id)) return()
+      restore_values(session, sp, r$values)
+      po_vals(r$values$plot_opts %||% list())
+    })
     observeEvent(input$run, {
       ids <- unique(c(vapply(sp$inputs, `[[`, "", "id"), "seed"))
       v <- stats::setNames(lapply(ids, function(id) input[[id]]), ids)
@@ -167,16 +205,6 @@ plot_customize_ui <- function(rec, plot) {
 }
 
 # ---- Tables -------------------------------------------------------------------------------
-
-# Numbers rounded to 4 significant digits for display (the Excel file keeps all)
-disp_df <- function(df) {
-  for (j in seq_along(df)) {
-    x <- df[[j]]
-    if (is.numeric(x) && any(abs(x - round(x)) > 0, na.rm = TRUE)) df[[j]] <- signif(x, 4)
-    else if (is.logical(x)) df[[j]] <- ifelse(x, "TRUE", "FALSE")  # as in R and Excel, not true/false
-  }
-  df
-}
 
 dt_table <- function(df, page = 10, ...) {
   attr(df, "notes") <- NULL

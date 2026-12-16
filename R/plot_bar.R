@@ -90,6 +90,11 @@
 #' }
 #' Default is `"nature"`.
 #'
+#' @param font_family Character. Font family. Default: `""` (system default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `NULL`: `45` for the category names on
+#'   the x axis, `0` otherwise (with `flip = TRUE` the names are on the y axis).
+#'
 #' @details
 #' This function is designed for publication-ready categorical bar plots with
 #' minimal user setup. Numeric x-axis variables are treated as categorical
@@ -177,7 +182,10 @@ plot_bar <- function(
     ylab_size = NULL,
     axis_text_size = NULL,
     label_size = NULL,
-    theme = "nature"
+    theme = "nature",
+    font_family = "",
+    x_angle = NULL,
+    y_angle = NULL
 ) {
   sizes <- .text_sizes(base_size, title_size, subtitle_size, xlab_size, ylab_size,
                        axis_text_size, legend_size, caption_size, label = label_size)
@@ -631,7 +639,9 @@ plot_bar <- function(
       subtitle = subtitle,
       caption = caption
     ) +
-    .ponder_theme(theme, sizes) +
+    .ponder_theme(theme, sizes, font_family,
+                  x_angle %||% if (isTRUE(flip)) 0 else 45,
+                  y_angle %||% 0) +
     ggplot2::theme(
       legend.position = legend_position,
       panel.grid.major = ggplot2::element_blank(),

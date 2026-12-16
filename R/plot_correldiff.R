@@ -22,6 +22,8 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (the pair names are on the y axis).
 #'
 #' @details
 #' In the scatter plot, lines that differ in slope suggest different
@@ -61,7 +63,8 @@
 #' @export
 plot_correldiff <- function(x, pairs = NULL, type = c("scatter", "forest"),
                             colors = c("#0072B2", "#D55E00"),
-                            theme = "nature", base_size = 11, font_family = "") {
+                            theme = "nature", base_size = 11, font_family = "",
+                            x_angle = 0, y_angle = 0) {
   if (!inherits(x, "run_correldiff"))
     stop("'x' must be a run_correldiff() result.", call. = FALSE)
   type <- match.arg(type)
@@ -75,7 +78,7 @@ plot_correldiff <- function(x, pairs = NULL, type = c("scatter", "forest"),
     stop(sprintf("'pairs' must be row numbers of x$comparisons or labels such as \"%s\".", lab[1L]),
          call. = FALSE)
   sizes <- .text_sizes(base_size)
-  thm   <- .ponder_theme(theme, sizes, font_family)
+  thm   <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle)
   cols  <- stats::setNames(colors[1:2], pa$groups)
   sym   <- if (pa$method == "pearson") "r" else "rho"
 

@@ -219,6 +219,11 @@
 #' @param theme Character. Visual theme. One of \code{"nature"} (default),
 #'   \code{"classic"}, \code{"plos"}, \code{"minimal"}, \code{"bw"},
 #'   \code{"light"}, \code{"dark"}, or \code{"gray"}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` when `x_axis`
+#'   holds categories, `0` when it holds numbers or dates; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Dual-axis implementation.}
@@ -336,7 +341,10 @@ plot_multi_y <- function(
     axis_text_size           = NULL,
     legend_size              = NULL,
     strip_size               = NULL,
-    theme                    = "nature"
+    theme                    = "nature",
+    font_family              = "",
+    x_angle                  = NULL,
+    y_angle                  = 0
 ) {
 
   # ---- 1. Coerce input -----------------------------------------------------
@@ -629,7 +637,8 @@ plot_multi_y <- function(
   }
 
   # ---- 16. Theme -----------------------------------------------------------
-  p <- p + .ponder_theme(theme, sizes) +
+  x_names <- is.character(x[[x_axis]]) || is.factor(x[[x_axis]])
+  p <- p + .ponder_theme(theme, sizes, font_family, x_angle %||% if (x_names) 45 else 0, y_angle) +
     ggplot2::theme(
       legend.position    = legend_pos,
       legend.title       = ggplot2::element_blank(),
