@@ -722,16 +722,16 @@ print.run_ahp <- function(x, digits = 3L, ...) {
     s <- x$sensitivity$criteria
     if (!is.null(s)) {
       cat("\n-- Sensitivity: one criterion weight at a time --\n")
-      show(s[setdiff(names(s), "Interpretation")])
+      show(s[c("Criterion", "Weight", "Stable from", "Stable to", "Change needed (%)")])
       cat("\n", paste0("  * ", s$Criterion, ": ", s$Interpretation, "\n"), sep = "")
       cat("  * Changes in % are taken before the weights are rescaled to sum to 1\n")
-      pct <- abs(s[["Change needed (%)"]])
-      if (any(!is.na(pct)))
-        cat(sprintf("  * Most critical criterion: %s\n", s$Criterion[which.min(pct)]))
+      critical <- function(column) c(s$Criterion[which.min(abs(s[[column]]))], "none")[1L]
+      cat(sprintf("  * Most critical criterion: %s for the best alternative, %s for any two alternatives\n",
+                  critical("Change needed (%)"), critical("Any rank change (%)")))
     }
     cat(sprintf("\n-- Sensitivity: %d simulations, judgments moved by up to %s steps --\n",
                 pa$n_sim, format(pa$noise)))
-    show(x$sensitivity$simulation[-1L])
+    show(x$sensitivity$simulation[-c(1L, 4L)])
   }
   invisible(x)
 }
