@@ -207,8 +207,8 @@
 #'     \code{sensitivity = TRUE}.}
 #'   \item{\code{comparisons}}{For each comparison set, the combined
 #'     \code{judgments} (\code{NULL} when priorities were combined), the
-#'     \code{weights}, the \code{fuzzy} weights and the \code{individual} weights,
-#'     used by \code{\link{plot_ahp}}.}
+#'     \code{weights}, the \code{fuzzy} weights and the \code{individual} weights
+#'     of the respondents who were used. \code{\link{plot_ahp}} draws from these.}
 #'   \item{\code{parameters}}{The inputs and the derived settings.}
 #' }
 #'
@@ -637,10 +637,10 @@ run_ahp <- function(x, subcriteria = NULL, alternatives = NULL, fuzzy = FALSE,
     consensus    = consensus,
     respondents  = respondents,
     sensitivity  = sens,
-    comparisons  = Map(function(g, ind, multi) list(
+    comparisons  = Map(function(g, ind, u, multi) list(
       judgments = if (!is.null(g$A)) if (fuzzy) g$A else g$A[, , 2L],
-      weights = g$w, fuzzy = if (fuzzy) g$fz, individual = if (multi) ind),
-      groups, individual, many),
+      weights = g$w, fuzzy = if (fuzzy) g$fz, individual = if (multi) ind[, u, drop = FALSE]),
+      groups, individual, used, many),
     parameters   = list(method = method, fuzzy = fuzzy, fuzzy_scale = if (fuzzy) scale_table,
                         defuzzify = defuzzify, aggregate = aggregate, average = average,
                         expert_weights = expert_weights, cr_max = cr_max,

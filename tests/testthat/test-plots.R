@@ -93,6 +93,30 @@ test_that("plot_apim draws effect curves and the count fit", {
   expect_built(plot_apim(r, y = "z", type = "counts"))
 })
 
+test_that("plot_ahp draws every type, and says what a type needs", {
+  survey <- data.frame(`X vs Y` = c(3, 9, -2), `X vs Z` = c(5, -9, 2), `Y vs Z` = c(2, 9, 3), check.names = FALSE)
+  sub <- list(X = data.frame(`X1 vs X2` = c(-3, 2, 1), check.names = FALSE))
+  scores <- data.frame(option = c("p", "q", "r"), X1 = c(8, 4, 1), X2 = c(9, 4, 2), Y = c(8, 6, 1), Z = c(9, 6, 3))
+  r <- run_ahp(survey, subcriteria = sub, alternatives = scores, fuzzy = TRUE, method = "geometric",
+               sensitivity = TRUE, n_sim = 5, seed = 1)
+  for (type in eval(formals(plot_ahp)$type)) expect_built(plot_ahp(r, type))
+  expect_built(plot_ahp(r, "sensitivity", show = c("X1", "Y")))
+  expect_built(plot_ahp(r, "respondents", show = "X"))
+  # the parts of each bar add up to its score, and the best alternative (p) is on top
+  b <- ggplot2::ggplot_build(plot_ahp(r, "alternatives"))$data[[1]]
+  expect_equal(sort(c(tapply(b$xmax - b$xmin, as.numeric(b$y), sum)), TRUE),
+               sort(r$alternatives$Score, TRUE), ignore_attr = TRUE)
+  expect_equal(ggplot2::ggplot_build(plot_ahp(r, "alternatives"))$layout$panel_params[[1]]$y$get_labels(),
+               c("r", "q", "p"))
+
+  crisp <- run_ahp(survey[1, ], alternatives = cbind(scores, X = 1:3), synthesis = "multiplicative")
+  for (type in c("weights", "alternatives", "sensitivity", "consistency")) expect_built(plot_ahp(crisp, type))
+  expect_error(plot_ahp(crisp, "simulation"), "sensitivity = TRUE")
+  expect_error(plot_ahp(crisp, "respondents"), "more than one respondent")
+  expect_error(plot_ahp(crisp, "fuzzy"), "fuzzy weights")
+  expect_error(plot_ahp(r, "fuzzy", show = "Y"), "'show' must be one of: Criteria, X")
+})
+
 test_that("plot_relabund normalises counts to 100%", {
   counts <- data.frame(t1 = c(1, 3, 2, 2), t2 = c(3, 1, 2, 2))
   meta <- data.frame(SampleID = paste0("s", 1:4))

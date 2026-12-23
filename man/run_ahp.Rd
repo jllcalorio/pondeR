@@ -179,8 +179,8 @@ one-criterion-at-a-time analysis (alternatives only), and
 \code{sensitivity = TRUE}.}
 \item{\code{comparisons}}{For each comparison set, the combined
 \code{judgments} (\code{NULL} when priorities were combined), the
-\code{weights}, the \code{fuzzy} weights and the \code{individual} weights,
-used by \code{\link{plot_ahp}}.}
+\code{weights}, the \code{fuzzy} weights and the \code{individual} weights
+of the respondents who were used. \code{\link{plot_ahp}} draws from these.}
 \item{\code{parameters}}{The inputs and the derived settings.}
 }
 }
