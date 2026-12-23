@@ -123,6 +123,14 @@ reference:
       - starts_with("plot_multi_y")
       - starts_with("plot_relabund")
 
+  - title: "Decision Analysis"
+    desc: >
+      Analytic Hierarchy Process (AHP) and Fuzzy AHP for individual and group
+      decisions, with sensitivity analysis.
+    contents:
+      - starts_with("run_ahp")
+      - starts_with("plot_ahp")
+
   - title: "Content validity"
     desc: >
       "Functions to assess/validate questionnaires 
