@@ -41,7 +41,7 @@ the list name the respondents.
 \item a survey data frame with one row per respondent and one column per
 comparison, named \code{"A vs B"}. The value \code{3} means A is 3 times
 as important as B; \code{1/3} or \code{-3} means B is 3 times as
-important as A.
+important as A. Other columns are ignored.
 }
 Cells may also be text, such as \code{"1/3"}, or \code{"2, 3, 4"} for a
 triangular fuzzy number.}
@@ -214,16 +214,18 @@ are consistent. With \code{method = "geometric"} and geometric averaging,
 combining judgments or priorities gives the same weights. For fuzzy AHP,
 extent analysis is the most common choice, but it can give a weight of exactly
 0 to a criterion that matters (Wang et al., 2008); \code{"geometric"} avoids
-this. \code{"fpp"} uses the comparisons above the diagonal, so its weights can
-depend on the order of the items; \code{"lfpp"} was proposed to correct this.
-Both can have several equally good solutions, in which case the middle one is
-used. The value of fuzzy AHP over ordinary AHP is debated (Saaty and Tran,
-2007; Zhu, 2014), so it is worth reporting both.
+this. \code{"fpp"} and \code{"lfpp"} use the comparisons above the diagonal.
+With \code{"fpp"} the weights can therefore depend on the order of the items,
+which \code{"lfpp"} was proposed to correct. Both can have several equally good
+solutions, in which case the middle one is used. The value of fuzzy AHP over
+ordinary AHP is debated (Saaty and Tran, 2007; Zhu, 2014), so it is worth
+reporting both.
 
-\strong{Groups.} The geometric mean is the only common average that keeps
-combined judgments reciprocal (Aczel and Saaty, 1983), so it is the default.
-The arithmetic mean is taken cell by cell over the whole matrix, as in Chang
-(1996), and gives a matrix that is only roughly reciprocal. The consensus
+\strong{Groups.} The geometric mean keeps combined judgments reciprocal (Aczel
+and Saaty, 1983), so it is the default. So does the median, taken on the log
+scale, which is less affected by extreme answers. The arithmetic mean is taken
+cell by cell over the whole matrix, as in Chang (1996), and gives a matrix
+that is only roughly reciprocal. The consensus
 index compares the weights of the respondents through Shannon entropy; it runs
 from 0 (no consensus) to 1 (identical weights), and is read as very low (up to
 0.50), low (0.65), moderate (0.75), high (0.85) or very high (Goepel, 2018).

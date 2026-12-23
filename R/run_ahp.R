@@ -29,7 +29,7 @@
 #'     \item a survey data frame with one row per respondent and one column per
 #'       comparison, named \code{"A vs B"}. The value \code{3} means A is 3 times
 #'       as important as B; \code{1/3} or \code{-3} means B is 3 times as
-#'       important as A.
+#'       important as A. Other columns are ignored.
 #'   }
 #'   Cells may also be text, such as \code{"1/3"}, or \code{"2, 3, 4"} for a
 #'   triangular fuzzy number.
@@ -133,16 +133,18 @@
 #' combining judgments or priorities gives the same weights. For fuzzy AHP,
 #' extent analysis is the most common choice, but it can give a weight of exactly
 #' 0 to a criterion that matters (Wang et al., 2008); \code{"geometric"} avoids
-#' this. \code{"fpp"} uses the comparisons above the diagonal, so its weights can
-#' depend on the order of the items; \code{"lfpp"} was proposed to correct this.
-#' Both can have several equally good solutions, in which case the middle one is
-#' used. The value of fuzzy AHP over ordinary AHP is debated (Saaty and Tran,
-#' 2007; Zhu, 2014), so it is worth reporting both.
+#' this. \code{"fpp"} and \code{"lfpp"} use the comparisons above the diagonal.
+#' With \code{"fpp"} the weights can therefore depend on the order of the items,
+#' which \code{"lfpp"} was proposed to correct. Both can have several equally good
+#' solutions, in which case the middle one is used. The value of fuzzy AHP over
+#' ordinary AHP is debated (Saaty and Tran, 2007; Zhu, 2014), so it is worth
+#' reporting both.
 #'
-#' \strong{Groups.} The geometric mean is the only common average that keeps
-#' combined judgments reciprocal (Aczel and Saaty, 1983), so it is the default.
-#' The arithmetic mean is taken cell by cell over the whole matrix, as in Chang
-#' (1996), and gives a matrix that is only roughly reciprocal. The consensus
+#' \strong{Groups.} The geometric mean keeps combined judgments reciprocal (Aczel
+#' and Saaty, 1983), so it is the default. So does the median, taken on the log
+#' scale, which is less affected by extreme answers. The arithmetic mean is taken
+#' cell by cell over the whole matrix, as in Chang (1996), and gives a matrix
+#' that is only roughly reciprocal. The consensus
 #' index compares the weights of the respondents through Shannon entropy; it runs
 #' from 0 (no consensus) to 1 (identical weights), and is read as very low (up to
 #' 0.50), low (0.65), moderate (0.75), high (0.85) or very high (Goepel, 2018).
@@ -777,6 +779,9 @@ print.run_ahp <- function(x, digits = 3L, ...) {
   } else {
     pairs <- if (is.data.frame(x) || is.matrix(x))
       strsplit(as.character(colnames(x)), "(?i)[ ._]+vs[ ._]+", perl = TRUE)
+    if (any(lengths(pairs) > 2L))
+      stop("'", what, "' has a column that names more than two items: ",
+           colnames(x)[lengths(pairs) > 2L][1L], ".", call. = FALSE)
     is_pair <- lengths(pairs) == 2L
     J <- if (any(is_pair)) .ahp_survey(as.data.frame(x), lapply(pairs[is_pair], trimws), is_pair, what, id)
          else list(Group = .ahp_square(x, what, prefix))
@@ -786,7 +791,7 @@ print.run_ahp <- function(x, digits = 3L, ...) {
 
   off <- function(f) names(J)[vapply(J, function(a) any(f(a[, , 2L]), na.rm = TRUE), logical(1))]
   who <- function(v) if (length(J) == 1L) "" else paste0(" (", paste(head(v, 5L), collapse = ", "), ")")
-  bad <- off(function(m) m > 9 + 1e-8 | m < 1 / 9 - 1e-8)
+  bad <- off(function(m) m > 9.5 | m < 1 / 9.5)      # 1/9 is often typed as 0.11
   if (length(bad))
     warning("'", what, "' has judgments outside Saaty's scale of 1/9 to 9", who(bad), ".", call. = FALSE)
   bad <- off(function(m) abs(m * t(m) - 1) > 0.1 + 1e-8)
@@ -1038,16 +1043,20 @@ print.run_ahp <- function(x, digits = 3L, ...) {
 # is exact when it meets them; otherwise they are imposed.
 .ahp_llsm <- function(l, m, u) {
   n <- nrow(m)
-  M <- exp(rowMeans(log(m)))
+  # Each pair is judged in both halves. Their average has the same solution, and
+  # makes the judgments reciprocal (arithmetic means are not): log(u) = -t(l)
+  l <- (log(l) - t(log(u))) / 2
+  m <- (log(m) - t(log(m))) / 2
+  M <- exp(rowMeans(m))
   M <- M / sum(M)
   if (n == 2L) {
-    lo <- c(l[1L, 2L], l[2L, 1L])
-    hi <- c(u[1L, 2L], u[2L, 1L])
+    lo <- exp(c(l[1L, 2L], l[2L, 1L]))
+    hi <- 1 / rev(lo)
     return(cbind(lo / (1 + lo), M, hi / (1 + hi)))
   }
   I  <- diag(n)
   LU <- exp(drop(MASS::ginv(rbind(cbind((n - 1) * I, I - 1), cbind(I - 1, (n - 1) * I))) %*%
-                   c(rowSums(log(l)), rowSums(log(u)))))
+                   c(rowSums(l), -colSums(l))))
   LU <- 2 * LU / sum(LU)
   z  <- c(LU[seq_len(n)], M, LU[n + seq_len(n)])     # lower, middle, upper weights
   # G z >= h: 0 <= L <= M <= U, L_i + sum(U_j) >= 1 and U_i + sum(L_j) <= 1 (j != i)
@@ -1064,9 +1073,9 @@ print.run_ahp <- function(x, digits = 3L, ...) {
   e <- replace(numeric(3L * n), c(2L, 3L) * n, 1:2)
   gaps <- function(z) {
     y <- matrix(log(z), n)
-    d <- outer(y[, 1L], y[, 3L], "-") - log(l)
+    d <- outer(y[, 1L], y[, 3L], "-") - l
     diag(d) <- 0
-    list(d = d, k = outer(y[, 2L], y[, 2L], "-") - log(m))
+    list(d = d, k = outer(y[, 2L], y[, 2L], "-") - m)
   }
   loss <- function(t) with(gaps(e + E %*% t), 2 * sum(d^2) + sum(k^2))
   slope <- function(t) {

@@ -262,6 +262,11 @@ test_that("run_ahp solves the least squares and programming models of fuzzy AHP"
   m <- ahp_matrix(c(3, 5, 7, 4, 2, 3), LETTERS[1:4])
   expect_equal(fit("llsm", m)$weights[["Fuzzy lower"]], c(0.541987, 0.175362, 0.103314, 0.061331), tolerance = 1e-5)
   expect_equal(fit("fpp", m)$consistency[["Fit (lambda)"]], -0.55051, tolerance = 1e-5)
+  # arithmetic means, whose two halves are not reciprocal
+  two <- data.frame(`A vs B` = c(3, 5), `A vs C` = c(5, 2), `B vs C` = c(2, 1/2), check.names = FALSE)
+  llsm <- run_ahp(two, method = "llsm", average = "arithmetic")$weights
+  expect_equal(llsm[["Fuzzy lower"]], c(0.581967, 0.142664, 0.139890), tolerance = 1e-5)
+  expect_equal(llsm[["Fuzzy upper"]], c(0.644053, 0.223281, 0.268146), tolerance = 1e-5)
   # consistent judgments: every method returns the same weights
   exact <- ahp_matrix(c(2, 4, 2), LETTERS[1:3])
   for (k in c("eigen", "geometric", "arithmetic"))
@@ -402,7 +407,9 @@ test_that("run_ahp explains input that it cannot use", {
   expect_error(run_ahp(m, subcriteria = list(X = m)), "own name")
   expect_error(run_ahp(m, alternatives = data.frame(option = c("p", "q"), X = 1:2, Y = 1:2)), "score column for: Z")
   expect_warning(run_ahp(m, fuzzy = TRUE), "weight of exactly 0 to: Z")
+  expect_error(run_ahp(data.frame(`X vs Y vs Z` = 2, `X vs Y` = 3, check.names = FALSE)), "more than two items")
   expect_warning(run_ahp(matrix(c(1, 1/12, 12, 1), 2)), "outside Saaty's scale")
+  expect_no_warning(run_ahp(matrix(c(1, 0.11, 9, 1), 2)))   # 1/9 typed with two decimals
 })
 
 test_that("run_lefse ranks the planted biomarker first, including a single feature", {
