@@ -383,6 +383,7 @@ test_that("run_ahp handles subcriteria and finds when the ranking changes", {
     s <- r$sensitivity$criteria
     s <- s[s$Criterion == "X", ]
     at <- s$Weight * (1 + s[["Change needed (%)"]] / 100)
+    at <- at / (at + 1 - s$Weight)
     in_x <- leaf %in% c("X1", "X2")
     moved <- ifelse(in_x, at / g[["X"]], (1 - at) / (1 - g[["X"]])) * g[leaf]
     score <- stats::setNames(drop(P %*% moved), scores$option)
@@ -393,6 +394,28 @@ test_that("run_ahp handles subcriteria and finds when the ranking changes", {
     expect_true(all(sim[["95% lower"]] < sim$Estimate & sim$Estimate < sim[["95% upper"]]))
     expect_output(print(r), "Most critical criterion")
   }
+})
+
+test_that("run_ahp reproduces a published sensitivity analysis", {
+  # Triantaphyllou and Sanchez (1997), Tables 2 to 5 and 6 to 8. They count a decrease as positive.
+  # Their 0.0262 for A2 - A3 under C3 is a misprint for (0.2621 - 0.2768) / (0.1194 - 0.1755) = 0.262,
+  # so A1 - A2 is the first swap under C3.
+  published <- function(w, scores, synthesis) {
+    names(w) <- names(scores) <- paste0("C", 1:4)
+    r <- run_ahp(outer(w, w, "/"), alternatives = cbind(option = paste0("A", 1:4), scores),
+                 synthesis = synthesis, sensitivity = TRUE, n_sim = 2)
+    expect_output(print(r), paste("Most critical criterion:", if (synthesis == "distributive") "C3" else "C4"))
+    -as.matrix(r$sensitivity$criteria[c("Change needed (%)", "Any rank change (%)")])
+  }
+  additive <- data.frame(c(.3088, .2163, .4509, .0240), c(.2897, .3458, .2473, .1172),
+                         c(.3867, .1755, .1194, .3184), c(.1922, .6288, .0575, .1215))
+  expect_equal(unname(published(c(.3277, .3058, .2876, .0790), additive, "distributive")),
+               cbind(c(-116.1733, -229.7, 64.8818, -114.1772), c(-19.1334, 48.7901, 64.8818, 32.5317)),
+               tolerance = 0.01)
+  product <- data.frame(c(.9381, .7691, .9445, .1768), c(.3501, .4812, .1138, .0221),
+                        c(.8811, .1679, .2219, .9462), c(.5646, .9336, .0135, .1024))
+  expect_equal(unname(published(c(.4504, .1231, .0848, .3417), product, "multiplicative")),
+               cbind(c(21.21, -48.44, 13.50, -11.04), c(18.69, -48.44, 13.50, -11.04)), tolerance = 0.01)
 })
 
 test_that("run_ahp explains input that it cannot use", {

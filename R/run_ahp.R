@@ -171,11 +171,13 @@
 #' moves the weight of one criterion from 0 to 1 while the others keep their
 #' proportions. It reports the range of weights over which the best alternative
 #' stays first, the smallest change that puts another first, and the smallest
-#' change that swaps any two alternatives. The criterion with the smallest
-#' relative change is the most critical one (Triantaphyllou and Sanchez, 1997).
-#' The second moves all judgments at random by up to \code{noise} steps,
-#' \code{n_sim} times, and repeats the whole analysis each time. It reports the
-#' spread of the weights and scores and how often each rank stayed the same.
+#' change that swaps any two alternatives. As in Triantaphyllou and Sanchez
+#' (1997), a change is a percentage of the criterion's weight before the weights
+#' are rescaled to sum to 1, and the criterion that needs the smallest change is
+#' the most critical one. The second analysis moves all judgments at random by up
+#' to \code{noise} steps, \code{n_sim} times, and repeats the whole analysis each
+#' time. It reports the spread of the weights and scores and how often each rank
+#' stayed the same.
 #'
 #' @return A list of class \code{"run_ahp"}:
 #' \describe{
@@ -722,6 +724,7 @@ print.run_ahp <- function(x, digits = 3L, ...) {
       cat("\n-- Sensitivity: one criterion weight at a time --\n")
       show(s[setdiff(names(s), "Interpretation")])
       cat("\n", paste0("  * ", s$Criterion, ": ", s$Interpretation, "\n"), sep = "")
+      cat("  * Changes in % are taken before the weights are rescaled to sum to 1\n")
       pct <- abs(s[["Change needed (%)"]])
       if (any(!is.na(pct)))
         cat(sprintf("  * Most critical criterion: %s\n", s$Criterion[which.min(pct)]))
@@ -1258,25 +1261,30 @@ print.run_ahp <- function(x, digits = 3L, ...) {
     tie <- function(a, b) {
       r <- path$rest[a, k] - path$rest[b, k]
       at <- r / (r - (path$own[a, k] - path$own[b, k]))
-      ifelse(is.finite(at) & at >= 0 & at <= 1, at, NA_real_)
+      # a tie at a weight of exactly 0 or 1 is never followed by a swap
+      ifelse(is.finite(at) & at > 1e-9 & at < 1 - 1e-9, at, NA_real_)
     }
+    # the same weight before all weights are rescaled to sum to 1, on which
+    # Triantaphyllou and Sanchez (1997) base the percentages
+    raw <- function(at) at * (1 - w) / (1 - at)
+    nearest <- function(at) which.min(abs(raw(at) - w))
+    pct <- function(at) if (length(at) && w > 0) 100 * (raw(at) - w) / w else NA_real_
     first <- tie(rep(best, length(alts)), seq_along(alts))
     first[best] <- NA
     swap <- tie(pair[1L, ], pair[2L, ])
-    i <- which.min(abs(first - w))
-    pct <- function(at) if (length(at) && w > 0) 100 * (at - w) / w else NA_real_
+    i <- nearest(first)
     data.frame(
       Criterion = k, Weight = w,
       `Stable from` = max(0, first[first < w], na.rm = TRUE),
       `Stable to`   = min(1, first[first >= w], na.rm = TRUE),
       `Change needed (%)` = pct(first[i]), `New best` = if (length(i)) alts[i] else NA_character_,
-      `Any rank change (%)` = pct(swap[which.min(abs(swap - w))]),
+      `Any rank change (%)` = pct(swap[nearest(swap)]),
       Interpretation = if (length(i))
         sprintf("%s takes over from %s if the weight %s from %.3f to %.3f", alts[i], alts[best],
                 if (first[i] < w) "falls" else "rises", w, first[i])
       else if (w == 1) "Cannot be varied, since every other weight is 0"
       else sprintf("%s stays first whatever the weight", alts[best]),
-      check.names = FALSE)
+      check.names = FALSE, row.names = NULL)
   })
   do.call(rbind, rows)
 }

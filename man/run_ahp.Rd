@@ -252,11 +252,13 @@ within each comparison set before they are multiplied.
 moves the weight of one criterion from 0 to 1 while the others keep their
 proportions. It reports the range of weights over which the best alternative
 stays first, the smallest change that puts another first, and the smallest
-change that swaps any two alternatives. The criterion with the smallest
-relative change is the most critical one (Triantaphyllou and Sanchez, 1997).
-The second moves all judgments at random by up to \code{noise} steps,
-\code{n_sim} times, and repeats the whole analysis each time. It reports the
-spread of the weights and scores and how often each rank stayed the same.
+change that swaps any two alternatives. As in Triantaphyllou and Sanchez
+(1997), a change is a percentage of the criterion's weight before the weights
+are rescaled to sum to 1, and the criterion that needs the smallest change is
+the most critical one. The second analysis moves all judgments at random by up
+to \code{noise} steps, \code{n_sim} times, and repeats the whole analysis each
+time. It reports the spread of the weights and scores and how often each rank
+stayed the same.
 }
 \examples{
 # One decision maker: which criteria matter for choosing a dengue control
