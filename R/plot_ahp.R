@@ -41,6 +41,9 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (numbers on the x
+#'   axis, names on the y axis).
 #'
 #' @details
 #' \strong{Weights and alternatives.} With subcriteria, bars are coloured by the
@@ -120,14 +123,15 @@ plot_ahp <- function(x, type = c("weights", "alternatives", "sensitivity", "simu
                      show = NULL,
                      colors = c("#0072B2", "#D55E00", "#009E73", "#56B4E9",
                                 "#E69F00", "#CC79A7", "#F0E442", "#000000"),
-                     theme = "nature", base_size = 11, font_family = "") {
+                     theme = "nature", base_size = 11, font_family = "",
+                     x_angle = 0, y_angle = 0) {
   if (!inherits(x, "run_ahp"))
     stop("'x' must be a run_ahp() result.", call. = FALSE)
   type <- match.arg(type)
   if (!is.character(colors) || length(colors) < 2L)
     stop("'colors' must be a character vector of at least two colours.", call. = FALSE)
   sizes  <- .text_sizes(base_size)
-  thm    <- .ponder_theme(theme, sizes, font_family)
+  thm    <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle)
   pa     <- x$parameters
   h      <- pa$hierarchy
   global <- stats::setNames(x$weights[["Global weight"]] %||% x$weights[["Weight"]], h$name)

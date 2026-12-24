@@ -102,6 +102,8 @@ test_that("plot_ahp draws every type, and says what a type needs", {
   for (type in eval(formals(plot_ahp)$type)) expect_built(plot_ahp(r, type))
   expect_built(plot_ahp(r, "sensitivity", show = c("X1", "Y")))
   expect_built(plot_ahp(r, "respondents", show = "X"))
+  th <- plot_ahp(r, x_angle = 45, y_angle = 30)$theme
+  expect_equal(c(th$axis.text.x$angle, th$axis.text.y$angle), c(45, 30))
   # the parts of each bar add up to its score, and the best alternative (p) is on top
   b <- ggplot2::ggplot_build(plot_ahp(r, "alternatives"))$data[[1]]
   expect_equal(sort(c(tapply(b$xmax - b$xmin, as.numeric(b$y), sum)), TRUE),
