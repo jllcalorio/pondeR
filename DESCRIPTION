@@ -18,8 +18,10 @@ Description: Generate publication-ready statistical tables and figures
     (Anderson, 2001) <doi:10.1111/j.1442-9993.2001.01070.pp.x>, partial least
     squares, linear discriminant analysis effect size (Segata et al., 2011)
     <doi:10.1186/gb-2011-12-6-r60>, content validity indices (Lawshe, 1975)
-    <doi:10.1111/j.1744-6570.1975.tb01393.x>, World Health Organization
-    child growth z-scores, and plotting helpers for volcano, score, scree,
+    <doi:10.1111/j.1744-6570.1975.tb01393.x>, the analytic hierarchy process
+    and its fuzzy extensions for individual and group decisions (Saaty, 1990)
+    <doi:10.1016/0377-2217(90)90057-I>, World Health Organization child
+    growth z-scores, and plotting helpers for volcano, score, scree,
     heatmap, dendrogram, odds-ratio and relative-abundance plots.
 License: MIT + file LICENSE
 URL: https://jllcalorio.github.io/pondeR/, https://github.com/jllcalorio/pondeR

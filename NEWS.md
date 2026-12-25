@@ -2,6 +2,23 @@
 
 ## New features
 
+* `run_ahp()` runs the analytic hierarchy process (AHP) and fuzzy AHP on
+  pairwise comparisons of criteria, subcriteria and alternatives, for one
+  decision maker or a group.
+  * Weights: eigenvector, geometric mean or column mean for AHP; extent
+    analysis, fuzzy geometric mean, Lambda-Max, fuzzy logarithmic least squares,
+    or (logarithmic) fuzzy preference programming for fuzzy AHP.
+  * Groups: judgments or priorities are combined with the geometric mean,
+    arithmetic mean, median or range, with optional expert weights and a
+    consensus index.
+  * Checks: consistency ratios for every respondent and the group, naming the
+    judgment to reconsider. Blank comparisons are filled in from the others.
+  * `sensitivity = TRUE` finds the change in each criterion weight that would
+    change the ranking, and simulates small changes in the judgments.
+* `plot_ahp()` draws the weights, the ranking of the alternatives, the
+  sensitivity analysis, the consistency and agreement of the respondents, and
+  the fuzzy weights.
+
 * `run_apim()` fits the actor-partner interdependence model to dyadic data
   with generalized estimating equations, following Loeys and Molenberghs
   (2013) and Loeys et al. (2014), for binary, count (Poisson or negative

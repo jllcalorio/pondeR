@@ -188,6 +188,257 @@ test_that("run_apim fits each feature and adjusts p-values across features", {
                "^Significant partner effect: higher x in Mother goes with higher f2 in Child")
 })
 
+# Comparison matrix from the judgments above the diagonal, row by row
+ahp_matrix <- function(judgments, items) {
+  m <- matrix(NA, length(items), length(items), dimnames = list(items, items))
+  m[lower.tri(m)] <- judgments
+  t(m)
+}
+
+test_that("run_ahp reproduces Saaty's house-buying example", {
+  # Saaty (1990), European Journal of Operational Research 48, 9-26
+  criteria <- ahp_matrix(
+    c(5, 3, 7, 6, 6, 1/3, 1/4, 1/3, 5, 3, 3, 1/5, 1/7, 6, 3, 4, 6, 1/5, 1/3, 1/4, 1/7, 1/8,
+      1/2, 1/5, 1/6, 1/5, 1/6, 1/2),
+    c("Size", "Transport", "Neighborhood", "Age", "Yard", "Modern", "Condition", "Financing"))
+  houses <- lapply(
+    list(Size = c(6, 8, 4), Transport = c(7, 1/5, 1/8), Neighborhood = c(8, 6, 1/4), Age = c(1, 1, 1),
+         Yard = c(5, 4, 1/3), Modern = c(8, 6, 1/5), Condition = c(1/2, 1/2, 1), Financing = c(1/7, 1/5, 3)),
+    ahp_matrix, items = c("A", "B", "C"))
+  r <- run_ahp(criteria, alternatives = houses)
+  expect_equal(round(r$weights$Weight, 3), c(0.173, 0.054, 0.188, 0.018, 0.031, 0.036, 0.167, 0.333))
+  expect_equal(round(r$consistency[["Lambda max"]], 3)[1:4], c(9.669, 3.136, 3.247, 3.136))
+  expect_equal(round(r$consistency$CR[1], 3), 0.169)
+  expect_equal(round(r$alternatives$Score, 3), c(0.396, 0.341, 0.263))
+  # a judgment of 6 that every route through a third criterion contradicts
+  expect_match(r$consistency$Interpretation[1], "Neighborhood vs Condition \\(judged 6, .* about 1/2\\)")
+})
+
+test_that("run_ahp reproduces published fuzzy AHP examples", {
+  # Ayhan (2013), arXiv:1311.2886, Tables 5, 6 and 11: fuzzy geometric mean, centroid
+  items <- c("Quality", "Origin", "Cost", "Delivery", "After sales")
+  ayhan <- data.frame(
+    item          = items,
+    Quality       = c("1", "1", "(1/6, 1/5, 1/4)", "(1/8, 1/7, 1/6)", "(1/6, 1/5, 1/4)"),
+    Origin        = c("1", "1", "(1/6, 1/5, 1/4)", "(1/8, 1/7, 1/6)", "(1/8, 1/7, 1/6)"),
+    Cost          = c("(4, 5, 6)", "(4, 5, 6)", "1", "(2, 3, 4)", "(1/4, 1/3, 1/2)"),
+    Delivery      = c("(6, 7, 8)", "(6, 7, 8)", "(1/4, 1/3, 1/2)", "1", "(4, 5, 6)"),
+    `After sales` = c("(4, 5, 6)", "(6, 7, 8)", "(2, 3, 4)", "(1/6, 1/5, 1/4)", "1"), check.names = FALSE)
+  suppliers <- data.frame(Supplier = c("A1", "A2", "A3"), Quality = c(0.063, 0.272, 0.665),
+                          Origin = c(0.425, 0.425, 0.151), Cost = c(0.629, 0.107, 0.263),
+                          Delivery = c(0.149, 0.784, 0.067), `After sales` = c(0.629, 0.107, 0.263),
+                          check.names = FALSE)
+  r <- run_ahp(ayhan, alternatives = suppliers, method = "geometric")
+  expect_true(r$parameters$fuzzy)
+  expect_equal(round(r$weights$Weight, 3), c(0.383, 0.409, 0.074, 0.057, 0.076))
+  expect_equal(round(unlist(r$weights[1, c("Fuzzy lower", "Fuzzy middle", "Fuzzy upper")], use.names = FALSE), 3),
+               c(0.304, 0.385, 0.483))
+  expect_equal(r$alternatives$Score, c(0.301, 0.339, 0.360), tolerance = 2e-3)
+  expect_equal(run_ahp(ahp_matrix(c(1/5, 1/9, 1/3), 1:3), fuzzy = TRUE, method = "geometric")$weights$Weight,
+               c(0.063, 0.272, 0.665), tolerance = 2e-3)
+
+  # Akbar et al. (2023), arXiv:2303.17271: extent analysis, with rounded reciprocals
+  akbar <- array(c(1, .3, .5, .4,  2, 1, 2, .6,  1, .3, 1, .5,  1.5, .5, 1, 1,
+                   1, .4, .6, .5,  2.5, 1, 2.5, 1,  1.5, .4, 1, .6,  2, 1, 1.5, 1,
+                   1, .5, 1, .6,  3, 1, 3, 2,  2, .5, 1, 1,  2.5, 1.5, 2, 1), c(4, 4, 3))
+  r <- run_ahp(akbar)
+  expect_equal(r$parameters$method, "extent")
+  expect_equal(r$weights$Weight, c(0.482233, 0.013764, 0.368925, 0.135066), tolerance = 2e-5)
+  expect_equal(r$weights[["Fuzzy middle"]], c(0.378378, 0.151351, 0.302703, 0.167568), tolerance = 1e-5)
+})
+
+test_that("run_ahp solves the least squares and programming models of fuzzy AHP", {
+  # Reference values: SciPy 1.18.1 (SLSQP and linear programs) on the published models
+  m <- ahp_matrix(c(2, 4, 6, 3, 4, 2), LETTERS[1:4])
+  fit <- function(method, x = m) run_ahp(x, fuzzy = TRUE, method = method)
+  llsm <- fit("llsm")$weights
+  expect_equal(llsm[["Fuzzy lower"]], c(0.422404, 0.244118, 0.097070, 0.067051), tolerance = 1e-5)
+  expect_equal(llsm[["Fuzzy upper"]], c(0.550504, 0.380262, 0.151206, 0.087386), tolerance = 1e-5)
+  expect_equal(fit("fpp")$consistency[["Fit (lambda)"]], 0.578221, tolerance = 1e-5)
+  lfpp <- fit("lfpp")
+  expect_equal(lfpp$consistency[["Fit (lambda)"]], 0.644169, tolerance = 1e-5)
+  expect_equal(lfpp$weights$Weight, c(0.48919, 0.31307, 0.12058, 0.07717), tolerance = 1e-4)
+  # judgments that conflict: a constraint of the least squares model is active
+  m <- ahp_matrix(c(3, 5, 7, 4, 2, 3), LETTERS[1:4])
+  expect_equal(fit("llsm", m)$weights[["Fuzzy lower"]], c(0.541987, 0.175362, 0.103314, 0.061331), tolerance = 1e-5)
+  expect_equal(fit("fpp", m)$consistency[["Fit (lambda)"]], -0.55051, tolerance = 1e-5)
+  # arithmetic means, whose two halves are not reciprocal
+  two <- data.frame(`A vs B` = c(3, 5), `A vs C` = c(5, 2), `B vs C` = c(2, 1/2), check.names = FALSE)
+  llsm <- run_ahp(two, method = "llsm", average = "arithmetic")$weights
+  expect_equal(llsm[["Fuzzy lower"]], c(0.581967, 0.142664, 0.139890), tolerance = 1e-5)
+  expect_equal(llsm[["Fuzzy upper"]], c(0.644053, 0.223281, 0.268146), tolerance = 1e-5)
+  # consistent judgments: every method returns the same weights
+  exact <- ahp_matrix(c(2, 4, 2), LETTERS[1:3])
+  for (k in c("eigen", "geometric", "arithmetic"))
+    expect_equal(run_ahp(exact, method = k)$weights$Weight, c(4, 2, 1) / 7, tolerance = 1e-6)
+  for (k in c("fpp", "lfpp")) expect_equal(fit(k, exact)$weights$Weight, c(4, 2, 1) / 7, tolerance = 1e-6)
+})
+
+test_that("run_ahp combines respondents and reads every input format", {
+  survey <- data.frame(expert = c("a", "b", "c"), `X vs Y` = c(3, 5, -2), `X vs Z` = c("5", "7", "2"),
+                       `Y vs Z` = c(2, 2, 3), check.names = FALSE)
+  r <- run_ahp(survey, id = "expert")
+  one <- list(a = ahp_matrix(c(3, 5, 2), c("X", "Y", "Z")), b = ahp_matrix(c(5, 7, 2), c("X", "Y", "Z")),
+              c = ahp_matrix(c("1/2", "2", "3"), c("X", "Y", "Z")))
+  expect_equal(run_ahp(one)$weights, r$weights)
+  A <- outer(1:3, 1:3, Vectorize(function(i, j) if (i == j) 1 else NA))
+  A[1, 2] <- (3 * 5 / 2)^(1/3); A[1, 3] <- (5 * 7 * 2)^(1/3); A[2, 3] <- 12^(1/3)
+  A[lower.tri(A)] <- 1 / t(A)[lower.tri(A)]
+  w <- Re(eigen(A)$vectors[, 1])
+  expect_equal(r$weights$Weight, w / sum(w))
+  expect_equal(run_ahp(survey, id = "expert", average = "arithmetic")$comparisons$Criteria$judgments["Y", "X"],
+               mean(c(1/3, 1/5, 2)))
+  # with geometric means, combining judgments or priorities is the same (Forman and Peniwati, 1998)
+  gm <- function(...) run_ahp(survey, id = "expert", method = "geometric", ...)
+  expect_equal(gm(expert_weights = c(c = 1, a = 2, b = 3))$weights,
+               gm(expert_weights = c(4, 6, 2), aggregate = "priorities")$weights)
+  priorities <- run_ahp(survey, id = "expert", aggregate = "priorities", average = "arithmetic")
+  expect_equal(priorities$weights$Weight, unname(colMeans(priorities$respondents[-1])))
+  # an inconsistent respondent can be left out
+  bad <- rbind(survey, data.frame(expert = "d", `X vs Y` = 9, `X vs Z` = "1/9", `Y vs Z` = 9, check.names = FALSE))
+  out <- run_ahp(bad, id = "expert", exclude_inconsistent = TRUE)
+  expect_equal(out$weights, r$weights)
+  expect_equal(out$consistency$Used, c("Yes", "Yes", "Yes", "No", ""))
+  # Goepel (2018): no consensus when each respondent puts another item first by 9 to 1
+  opposed <- lapply(1:3, function(i) outer(ifelse(1:3 == i, 9, 1), ifelse(1:3 == i, 9, 1), "/"))
+  expect_equal(run_ahp(opposed)$consensus$Consensus, 0, tolerance = 1e-8)
+  expect_equal(run_ahp(one[c(1, 1)] |> stats::setNames(c("p", "q")))$consensus$Consensus, 1)
+  # in between: his Eq. 11 to 21, from the entropies of the individual and mean weights
+  H <- function(p) -sum(p * log(p))
+  W <- as.matrix(r$respondents[-1])
+  least <- exp(H(c(9, 1, 1) / 11)) / 3
+  expect_equal(r$consensus$Consensus, (exp(mean(apply(W, 1, H)) - H(colMeans(W))) - least) / (1 - least))
+})
+
+test_that("run_ahp applies each scale, defuzzification, average and synthesis as defined", {
+  m <- ahp_matrix(c(3, 5, 9, 2, 3, 1), LETTERS[1:4])
+  fit <- function(..., x = m) run_ahp(x, fuzzy = TRUE, method = "geometric", ...)
+  share <- function(v) unname(drop(v)) / sum(v)
+  ev <- function(M) share(abs(Re(eigen(M)$vectors[, 1])))
+  r <- fit()
+  J <- r$comparisons$Criteria$judgments
+  expect_equal(unname(rbind(J["A", "B", ], J["A", "D", ], J["C", "D", ], J["C", "A", ])),
+               rbind(c(2, 3, 4), c(9, 9, 9), c(1, 1, 1), c(1/6, 1/5, 1/4)))
+  half <- fit(fuzzy_scale = "linguistic")$comparisons$Criteria$judgments
+  expect_equal(unname(rbind(half["A", "D", ], half["B", "C", ], half["C", "A", ])),
+               rbind(c(5/2, 3, 7/2), c(1, 5/4, 3/2), c(2/5, 1/2, 2/3)))
+  own <- data.frame(code = c(1, 9), l = c(1, 7), m = c(1, 8), u = c(1, 9))
+  expect_equal(unname(fit(fuzzy_scale = own)$comparisons$Criteria$judgments["A", "C", ]), c(4, 4.5, 5))
+
+  f <- as.matrix(r$weights[c("Fuzzy lower", "Fuzzy middle", "Fuzzy upper")])
+  expect_equal(r$weights$Weight, share(f %*% c(1, 1, 1)))
+  expect_equal(fit(defuzzify = "graded_mean")$weights$Weight, share(f %*% c(1, 4, 1)))
+  expect_equal(fit(defuzzify = "integral")$weights$Weight, share(f %*% c(1, 2, 1)))
+  # Lambda-Max: eigenvectors of the limits, scaled to touch the middle weights from below and above
+  L <- as.matrix(run_ahp(m, fuzzy = TRUE, method = "lambda_max")$weights[c("Fuzzy lower", "Fuzzy middle", "Fuzzy upper")])
+  expect_equal(share(L[, 1]), ev(J[, , 1]))
+  expect_equal(share(L[, 3]), ev(J[, , 3]))
+  expect_equal(c(max(L[, 1] / L[, 2]), min(L[, 3] / L[, 2])), c(1, 1))
+  # Gogus and Boucher (1998): 4 items have random indices 0.7937 (middle) and 0.2627 (limits)
+  ci <- function(M) (max(Re(eigen(M)$values)) - 4) / 3
+  expect_equal(unlist(r$consistency[c("Fuzzy CR (middle)", "Fuzzy CR (limits)")], use.names = FALSE),
+               c(ci(J[, , 2]) / 0.7937, ci(sqrt(J[, , 1] * J[, , 3])) / 0.2627))
+
+  three <- data.frame(`A vs B` = c(2, 4, 8), check.names = FALSE)
+  pooled <- function(...) unname(fit(..., x = three)$comparisons$Criteria$judgments["A", "B", ])
+  expect_equal(pooled(average = "median"), c(3, 4, 5))
+  expect_equal(pooled(average = "min_max"), c(1, 4, 9))
+  expect_equal(pooled(average = "arithmetic"), c(11, 14, 17) / 3)
+
+  scores <- data.frame(option = c("p", "q", "r"), A = c(5, 3, 2), B = c(1, 6, 3), C = c(2, 2, 6), D = c(4, 5, 1))
+  P <- as.matrix(scores[-1])
+  w <- ev(run_ahp(m)$comparisons$Criteria$judgments)
+  total <- function(synthesis) run_ahp(m, alternatives = scores, synthesis = synthesis)$alternatives$Score
+  expect_equal(total("distributive"), share(sweep(P, 2, colSums(P), "/") %*% w))
+  expect_equal(total("ideal"), share(sweep(P, 2, apply(P, 2, max), "/") %*% w))
+  expect_equal(total("multiplicative"), share(apply(P, 1, function(v) prod(v^w))))
+})
+
+test_that("run_ahp fills blank comparisons from the others", {
+  # Bozoki et al. (2010): the only value consistent with 3 and 5 is 5 / 3; no
+  # comparison is left to check, so the CR is 0
+  survey <- data.frame(`X vs Y` = c(3, 2), `X vs Z` = c(5, 4), `Y vs Z` = c(NA, 2), check.names = FALSE)
+  expect_message(r <- run_ahp(survey), "1 blank")
+  expect_equal(r$respondents$Y[1] / r$respondents$Z[1], 5 / 3)
+  expect_equal(r$consistency$CR[1], 0)
+  # Agoston and Csato (2022): the random index falls by 2 / ((n - 1)(n - 2)) per blank
+  expect_equal(suppressMessages(run_ahp(ahp_matrix(c(3, 5, 7, NA, 3, 2), 1:4)))$consistency$RI, 0.90 * 2 / 3)
+  survey[1, 2] <- NA
+  expect_warning(run_ahp(survey), "left out R1, whose answers do not link all the items")
+  expect_error(run_ahp(survey[1, ]), "do not link all the items")
+})
+
+test_that("run_ahp handles subcriteria and finds when the ranking changes", {
+  experts <- data.frame(`X vs Y` = c(3, 5, -2), `X vs Z` = c(5, 7, 2), `Y vs Z` = c(2, 2, 3), check.names = FALSE)
+  scores <- data.frame(option = c("p", "q", "r"), X1 = c(8, 4, 5), X2 = c(9, 4, 4), Y = c(2, 6, 9), Z = c(5, 6, 9))
+  for (fuzzy in c(FALSE, TRUE)) {
+    r <- run_ahp(experts, subcriteria = list(X = data.frame(`X1 vs X2` = c(-3, 2, 1), check.names = FALSE)),
+                 alternatives = scores, fuzzy = fuzzy, method = "geometric", sensitivity = TRUE, n_sim = 50, seed = 1)
+    g <- stats::setNames(r$weights[["Global weight"]], r$weights$Criterion)
+    expect_equal(g[["X1"]] + g[["X2"]], g[["X"]])
+    leaf <- c("X1", "X2", "Y", "Z")
+    P <- sweep(as.matrix(scores[leaf]), 2, colSums(scores[leaf]), "/")
+    expect_equal(r$alternatives$Score, unname(drop(P %*% g[leaf])))
+    # at the reported weight of X, with the others in proportion, the first two tie
+    s <- r$sensitivity$criteria
+    s <- s[s$Criterion == "X", ]
+    at <- s$Weight * (1 + s[["Change needed (%)"]] / 100)
+    at <- at / (at + 1 - s$Weight)
+    in_x <- leaf %in% c("X1", "X2")
+    moved <- ifelse(in_x, at / g[["X"]], (1 - at) / (1 - g[["X"]])) * g[leaf]
+    score <- stats::setNames(drop(P %*% moved), scores$option)
+    expect_equal(score[["p"]], score[[s[["New best"]]]])
+    expect_equal(max(score), score[["p"]])
+    sim <- r$sensitivity$simulation
+    expect_equal(sim$Estimate, unname(c(g[leaf], r$alternatives$Score)))
+    expect_true(all(sim[["95% lower"]] < sim$Estimate & sim$Estimate < sim[["95% upper"]]))
+    expect_output(print(r), "Most critical criterion")
+  }
+  # alternatives that only tie when a weight reaches 0 or 1 never swap
+  tied <- run_ahp(ahp_matrix(2, c("X", "Y")), alternatives = data.frame(option = c("p", "q"), X = c(3, 3), Y = c(4, 2)),
+                  sensitivity = TRUE, n_sim = 2)
+  expect_equal(tied$sensitivity$criteria$Interpretation, rep("p stays first whatever the weight", 2))
+})
+
+test_that("run_ahp reproduces a published sensitivity analysis", {
+  # Triantaphyllou and Sanchez (1997), Tables 2 to 5 and 6 to 8. They count a decrease as positive.
+  # Their 0.0262 for A2 - A3 under C3 is a misprint for (0.2621 - 0.2768) / (0.1194 - 0.1755) = 0.262,
+  # so A1 - A2 is the first swap under C3.
+  published <- function(w, scores, synthesis, critical) {
+    names(w) <- names(scores) <- paste0("C", 1:4)
+    r <- run_ahp(outer(w, w, "/"), alternatives = cbind(option = paste0("A", 1:4), scores),
+                 synthesis = synthesis, sensitivity = TRUE, n_sim = 2)
+    expect_output(print(r), sprintf("Most critical criterion: %s for the best .*, %s for any", critical[1], critical[2]))
+    -as.matrix(r$sensitivity$criteria[c("Change needed (%)", "Any rank change (%)")])
+  }
+  additive <- data.frame(c(.3088, .2163, .4509, .0240), c(.2897, .3458, .2473, .1172),
+                         c(.3867, .1755, .1194, .3184), c(.1922, .6288, .0575, .1215))
+  expect_equal(unname(published(c(.3277, .3058, .2876, .0790), additive, "distributive", c("C3", "C1"))),
+               cbind(c(-116.1733, -229.7, 64.8818, -114.1772), c(-19.1334, 48.7901, 64.8818, 32.5317)),
+               tolerance = 0.01)
+  product <- data.frame(c(.9381, .7691, .9445, .1768), c(.3501, .4812, .1138, .0221),
+                        c(.8811, .1679, .2219, .9462), c(.5646, .9336, .0135, .1024))
+  expect_equal(unname(published(c(.4504, .1231, .0848, .3417), product, "multiplicative", c("C4", "C4"))),
+               cbind(c(21.21, -48.44, 13.50, -11.04), c(18.69, -48.44, 13.50, -11.04)), tolerance = 0.01)
+})
+
+test_that("run_ahp explains input that it cannot use", {
+  m <- ahp_matrix(c(3, 5, 2), c("X", "Y", "Z"))
+  expect_error(run_ahp(1:3), "square matrix")
+  expect_error(run_ahp(data.frame(a = 1:3)), "A vs B")
+  expect_error(run_ahp(ahp_matrix(c(3, 0, 2), 1:3)), "judgments of 0")
+  expect_error(run_ahp(ahp_matrix(c("3", "often", "2"), 1:3)), "not judgments, such as: often")
+  expect_error(run_ahp(m, fuzzy = TRUE, method = "eigen"), "needs single-number judgments")
+  expect_error(run_ahp(m, average = "min_max"), "fuzzy = TRUE")
+  expect_error(run_ahp(m, subcriteria = list(Q = m)), "not criteria: Q")
+  expect_error(run_ahp(m, subcriteria = list(X = m)), "own name")
+  expect_error(run_ahp(m, alternatives = data.frame(option = c("p", "q"), X = 1:2, Y = 1:2)), "score column for: Z")
+  expect_warning(run_ahp(m, fuzzy = TRUE), "weight of exactly 0 to: Z")
+  expect_error(run_ahp(data.frame(`X vs Y vs Z` = 2, `X vs Y` = 3, check.names = FALSE)), "more than two items")
+  expect_warning(run_ahp(matrix(c(1, 1/12, 12, 1), 2)), "outside Saaty's scale")
+  expect_no_warning(run_ahp(matrix(c(1, 0.11, 9, 1), 2)))   # 1/9 typed with two decimals
+})
+
 test_that("run_lefse ranks the planted biomarker first, including a single feature", {
   set.seed(1)
   x <- as.data.frame(matrix(rpois(40 * 5, 20), 40,

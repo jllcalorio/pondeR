@@ -35,9 +35,26 @@
 # Text geoms take their size in millimetres, not points.
 .pt_to_mm <- function(pt) pt / ggplot2::.pt
 
+# Tick labels turned by `angle` degrees (counter-clockwise), justified so each
+# label ends at its tick; NULL keeps the theme's own. `axis` is "x" or "y";
+# `...` goes to element_text() (e.g. size).
+.angle_text <- function(angle, axis = "x", ...) {
+  if (is.null(angle)) return(NULL)
+  if (!is.numeric(angle) || length(angle) != 1L || is.na(angle) || abs(angle) > 360)
+    stop("`", axis, "_angle` must be a single number of degrees between -360 and 360.",
+         call. = FALSE)
+  a <- angle %% 360
+  if (a > 180) a <- a - 360
+  if (axis == "x")
+    ggplot2::element_text(angle = angle, hjust = if (a == 0) 0.5 else if (a > 0) 1 else 0,
+                          vjust = if (abs(a) == 90) 0.5 else 1, ...)
+  else ggplot2::element_text(angle = angle, hjust = if (abs(a) == 90) 0.5 else 1, vjust = 0.5, ...)
+}
+
 # The theme used by every plot_* function; `sizes` comes from .text_sizes().
+# `x_angle` and `y_angle` turn the tick labels (NULL: unchanged).
 .ponder_theme <- function(theme = "nature", sizes = .text_sizes(),
-                          font_family = "") {
+                          font_family = "", x_angle = NULL, y_angle = NULL) {
   valid <- c("nature", "classic", "plos", "minimal", "bw", "light", "dark", "gray")
   if (!is.character(theme) || length(theme) != 1L || !tolower(theme) %in% valid)
     stop("`theme` must be one of: ", paste(valid, collapse = ", "), ".",
@@ -69,6 +86,9 @@
       panel.border     = ggplot2::element_rect(colour = "grey40", fill = NA, linewidth = 0.5),
       strip.background = ggplot2::element_rect(fill = "grey95", colour = "grey70")
     )
+  turn <- Filter(Negate(is.null), list(axis.text.x = .angle_text(x_angle, "x"),
+                                       axis.text.y = .angle_text(y_angle, "y")))
+  if (length(turn)) out <- out + do.call(ggplot2::theme, turn)
   out
 }
 
