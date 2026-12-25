@@ -93,6 +93,10 @@
 #' @param title_size,subtitle_size,xlab_size,ylab_size,legend_size Font sizes in
 #'   points for the title, subtitle, x-axis label, y-axis label and legend.
 #'   Default \code{NULL} derives each from \code{base_size}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param min_vip A single numeric value specifying the minimum VIP score for features to be considered. 
 #'   Only applied if a \code{\link{run_pls}} object is provided in the \code{x} list. Default \code{1.0}.
 #' @param up A single numeric value specifying the minimum fold change for up-regulated features. 
@@ -105,6 +109,13 @@
 #'   the default is \code{0.6}.
 #' @param p_value A single numeric value specifying the maximum acceptable p-value for features. 
 #'   Only applied if a \code{\link{run_diff}} object is provided in the \code{x} list. Default \code{0.05}.
+#' @param compare Logical. If \code{TRUE}, compares the AUCs of every pair of
+#'   predictors with the paired DeLong test (DeLong et al., 1988), on the rows
+#'   complete for both. The number of pairs grows quickly (45 for 10
+#'   predictors), so choose the predictors with \code{include_cols}. Default
+#'   \code{FALSE}.
+#' @param p_adjust_method Method passed to \code{\link[stats]{p.adjust}} to
+#'   adjust the p-values of the comparisons. Default \code{"holm"}.
 #' @param ... Additional arguments forwarded to \code{pROC::roc()},
 #'   \code{pROC::auc()}, or \code{pROC::ci()}.
 #'
@@ -131,7 +142,8 @@
 #'
 #' \strong{AUC interpretation}\cr
 #' The \code{Interpretation} column of \code{auc_table} labels each AUC
-#' using the conventional thresholds below. These are only a convention (a
+#' using the conventional thresholds below (Hosmer et al., 2013). These are
+#' only a convention (a
 #' rule of thumb), not a rule; acceptable discrimination depends on the
 #' clinical or scientific context, and the confidence interval should be
 #' considered alongside the point estimate.
@@ -145,6 +157,10 @@
 #' }
 #' AUC values below 0.5 (possible when \code{direction} is forced) are labelled
 #' \code{"Worse than chance"}.
+#'
+#' \strong{Predictive values}\cr
+#' PPV, NPV and accuracy use the proportion of cases among the predictor's
+#' complete rows, so they hold only where the condition has that prevalence.
 #'
 #' \strong{Reference line}\cr
 #' A grey dashed diagonal line representing an AUC of 0.5 (random classifier)
@@ -161,13 +177,19 @@
 #'   \item{\code{auc_table}}{A report-ready \code{data.frame} with columns
 #'     \code{Predictor}, \code{AUC}, the confidence limits (e.g.
 #'     \code{95\% CI lower}, \code{95\% CI upper}), \code{Interpretation}
-#'     (conventional label; see Details) and \code{Direction}. When a
+#'     (conventional label; see Details), \code{Direction}, and \code{Cases}
+#'     and \code{Controls} (the rows used for that predictor). When a
 #'     \code{\link{run_diff}} object with effect sizes is supplied in the
 #'     \code{x} list, \code{ES (95\% CI)} and \code{Magnitude} are added. When
 #'     \code{compute_performance_metrics = TRUE}, \code{Sensitivity},
 #'     \code{Specificity}, \code{PPV}, \code{NPV}, \code{Accuracy},
 #'     \code{Youden index} and \code{Optimal cutoff} are included (all at the
 #'     threshold that maximizes Youden's index: sensitivity + specificity - 1).}
+#'   \item{\code{comparisons}}{When \code{compare = TRUE}, one row per pair
+#'     of predictors: \code{Comparison}, \code{N} (rows complete for both),
+#'     \code{AUC 1}, \code{AUC 2}, \code{Difference} with its confidence
+#'     limits, \code{z}, \code{p-value}, \code{Adjusted p-value} and
+#'     \code{Significance}; otherwise \code{NULL}.}
 #'   \item{\code{plots}}{A named list of \code{ggplot} objects (or
 #'     \code{NULL} when \code{plot = "none"}). The element \code{"combined"}
 #'     is present for combined-mode plots; individual predictor names are used
@@ -175,6 +197,24 @@
 #'   \item{\code{params}}{A list echoing the validated call parameters for
 #'     reproducibility.}
 #' }
+#'
+#' @note
+#' The data each input needs. \code{y} is binary: two categories after
+#' \code{remove} (the control is \code{set_control}), or 0 (control) and 1
+#' (case). Predictors are numeric; other columns are skipped.
+#'
+#' | **Input** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | One data frame | `y` | `y` and the predictor columns |
+#' | Features and metadata | `metadata`, `y` | `y` in `metadata`; rows in the same order |
+#' | dimsprepr result | none | `y` defaults to its group; QC samples removed |
+#' | List of results | `x` | A dimsprepr result plus filtering results |
+#' | AUC comparisons | `compare = TRUE` | Two or more predictors |
+#'
+#' A dimsprepr result is the output of \code{dimsprepr::run_DIpreprocess()}.
+#' In a list, [run_pls()], [run_foldchange()] and [run_diff()] results keep
+#' the features passing \code{min_vip}, \code{up}/\code{down} and
+#' \code{p_value}.
 #'
 #' @references
 #' Robin X, Turck N, Hainard A, et al. (2011). pROC: an open-source package
@@ -186,6 +226,9 @@
 #'   nonparametric approach. \emph{Biometrics}, 44(3), 837-845.
 #'   \doi{10.2307/2531595}
 #'
+#' Hosmer DW, Lemeshow S, Sturdivant RX (2013). \emph{Applied Logistic
+#'   Regression} (3rd ed.). Wiley. \doi{10.1002/9781118548387}
+#'
 #' Youden WJ (1950). Index for rating diagnostic tests. \emph{Cancer}, 3(1),
 #'   32-35.
 #'
@@ -194,71 +237,29 @@
 #'   \url{https://jfly.uni-koeln.de/color/}
 #'
 #' @examples
-#' ## -----------------------------------------------------------------------
-#' ## Example 1 - numeric binary response (0/1), all predictors
-#' ## -----------------------------------------------------------------------
 #' set.seed(42)
 #' n  <- 120
-#' df <- data.frame(
-#'   group    = sample(0:1, n, replace = TRUE),
-#'   marker_A = rnorm(n, mean = ifelse(sample(0:1, n, replace = TRUE) == 1, 1, 0)),
-#'   marker_B = rnorm(n),
-#'   marker_C = runif(n)
-#' )
+#' df <- data.frame(group = rep(0:1, each = n / 2))
+#' df$marker_A <- rnorm(n, mean = df$group)
+#' df$marker_B <- rnorm(n, mean = 0.5 * df$group)
+#' df$marker_C <- runif(n)
 #'
-#' res <- run_auc(x = df, y = "group", plot = "none")
-#' print(res$auc_table)
+#' res <- run_auc(df, y = "group")
+#' res$auc_table
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 2 - categorical response, remove one group, combined plot
-#' ## -----------------------------------------------------------------------
-#' df2 <- data.frame(
-#'   status   = sample(c("control", "case", "unknown"), n, replace = TRUE),
-#'   score_1  = rnorm(n),
-#'   score_2  = rnorm(n)
-#' )
+#' run_auc(df, y = "group", include_cols = c("marker_A", "marker_B"),
+#'         compare = TRUE)$comparisons
 #'
-#' res2 <- run_auc(
-#'   x           = df2,
-#'   y           = "status",
-#'   remove      = "unknown",
-#'   set_control = "control",
-#'   plot        = "none",
-#'   compute_ci  = FALSE
-#' )
-#' print(res2$auc_table)
+#' df2 <- data.frame(status  = sample(c("control", "case", "unknown"), n, replace = TRUE),
+#'                   score_1 = rnorm(n),
+#'                   score_2 = rnorm(n))
+#' run_auc(df2, y = "status", remove = "unknown", set_control = "control",
+#'         compute_ci = FALSE)$auc_table
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 3 - access performance metrics at optimal Youden threshold
-#' ## -----------------------------------------------------------------------
-#' res3 <- run_auc(
-#'   x                     = df,
-#'   y                     = "group",
-#'   plot                  = "none",
-#'   compute_performance_metrics = TRUE
-#' )
-#' # The auc_table now includes sensitivity, specificity, PPV, NPV, accuracy,
-#' # Youden index, and optimal threshold values
-#' head(res3$auc_table[, c("Predictor", "AUC", "Sensitivity", "Specificity",
-#'                         "PPV", "NPV", "Youden index")])
-#'
-#' ## -----------------------------------------------------------------------
-#' ## Example 4 - column names with spaces, select top-2 by AUC
-#' ## -----------------------------------------------------------------------
-#' df4 <- data.frame(
-#'   `my group`  = sample(0:1, n, replace = TRUE),
-#'   `feature 1` = rnorm(n, mean = 0.5),
-#'   `feature 2` = rnorm(n),
-#'   check.names = FALSE
-#' )
-#'
-#' res4 <- run_auc(
-#'   x    = df4,
-#'   y    = "my group",
-#'   plot = "none"
-#' )
-#' print(res4$auc_table)
-#'
+#' df4 <- data.frame(`my group`  = df$group,
+#'                   `feature 1` = rnorm(n, mean = df$group),
+#'                   check.names = FALSE)
+#' run_auc(df4, y = "my group", plot = "all")$plots$combined
 #' @author John Lennon L. Calorio
 #'
 #'
@@ -293,10 +294,15 @@ run_auc <- function(
     xlab_size          = NULL,
     ylab_size          = NULL,
     legend_size        = NULL,
+    font_family        = "",
+    x_angle            = 0,
+    y_angle            = 0,
     min_vip            = 1.0,
     up                 = 1.5,
     down               = 0.6,
     p_value            = 0.05,
+    compare            = FALSE,
+    p_adjust_method    = "holm",
     ...
 ) {
 
@@ -539,6 +545,8 @@ run_auc <- function(
   }
   .check_bool(compute_ci,  "compute_ci")
   .check_bool(compute_performance_metrics, "compute_performance_metrics")
+  .check_bool(compare, "compare")
+  p_adjust_method <- match.arg(p_adjust_method, stats::p.adjust.methods)
 
   if (!is.numeric(ci_level) || length(ci_level) != 1L ||
       is.na(ci_level) || ci_level <= 0 || ci_level >= 1) {
@@ -858,6 +866,7 @@ run_auc <- function(
   ci_lower   <- rep(NA_real_, length(pred_cols))
   ci_upper   <- rep(NA_real_, length(pred_cols))
   dir_used   <- character(length(pred_cols))
+  ncase_vec  <- nctrl_vec <- rep(NA_integer_, length(pred_cols))
   
   # Performance metrics matrices (computed if compute_performance_metrics = TRUE)
   if (compute_performance_metrics) {
@@ -913,6 +922,8 @@ run_auc <- function(
 
     roc_list[[i]] <- roc_i
     dir_used[i]   <- as.character(roc_i$direction)
+    ncase_vec[i]  <- length(roc_i$cases)
+    nctrl_vec[i]  <- length(roc_i$controls)
 
     auc_vec[i] <- as.numeric(.auc(roc_i))
 
@@ -949,10 +960,10 @@ run_auc <- function(
         # Get the threshold at optimal point
         threshold_vec[i] <- roc_i$thresholds[optimal_pos]
         
-        # Compute PPV and NPV using the observed case/control rates
+        # PPV and NPV at the proportion of cases among this predictor's complete rows
         # PPV = TP / (TP + FP) = sensitivity * prevalence / (sensitivity * prevalence + (1 - specificity) * (1 - prevalence))
         # NPV = TN / (TN + FN) = specificity * (1 - prevalence) / (specificity * (1 - prevalence) + (1 - sensitivity) * prevalence)
-        prevalence <- n_cases / (n_cases + n_controls)
+        prevalence <- ncase_vec[i] / (ncase_vec[i] + nctrl_vec[i])
         
         sens <- sens_vec[i]
         spec <- spec_vec[i]
@@ -991,8 +1002,8 @@ run_auc <- function(
       ci_upper   = ci_upper,
       ci_level   = ci_level,
       direction  = dir_used,
-      n_cases    = n_cases,
-      n_controls = n_controls,
+      n_cases    = ncase_vec,
+      n_controls = nctrl_vec,
       stringsAsFactors = FALSE
     )
     auc_table <- .add_auc_interpretation(auc_table)
@@ -1015,6 +1026,35 @@ run_auc <- function(
       auc_table$youden_index <- youden_vec
       auc_table$optimal_threshold <- threshold_vec
     }
+  }
+
+  # ---------------------------------------------------------------------------
+  # 13b. Paired DeLong tests between the predictors' AUCs
+  # ---------------------------------------------------------------------------
+  # simplified: every pair, k(k - 1)/2 tests for k predictors; with many,
+  # choose a few with include_cols
+  comparisons <- NULL
+  ok <- pred_cols[!vapply(roc_list, is.null, logical(1L))]
+  if (compare && length(ok) >= 2L) {
+    comparisons <- do.call(rbind, lapply(utils::combn(ok, 2L, simplify = FALSE), function(pr) {
+      v  <- !is.na(response) & stats::complete.cases(x[pr])
+      # Same rows and the same direction as each predictor's own curve
+      r  <- lapply(pr, function(p) .safe_roc(response[v], x[[p]][v], roc_list[[p]]$direction))
+      tt <- tryCatch(pROC::roc.test(r[[1L]], r[[2L]], method = "delong", paired = TRUE,
+                                    conf.level = ci_level),
+                     error = function(e) NULL)
+      a  <- vapply(r, function(o) as.numeric(o$auc), numeric(1L))
+      ci <- if (is.null(tt$conf.int)) c(NA_real_, NA_real_) else as.numeric(tt$conf.int)
+      data.frame(Comparison = paste(pr, collapse = " vs "), N = sum(v),
+                 `AUC 1` = a[1L], `AUC 2` = a[2L], Difference = a[1L] - a[2L],
+                 lower = ci[1L], upper = ci[2L],
+                 z = if (is.null(tt)) NA_real_ else unname(tt$statistic),
+                 `p-value` = if (is.null(tt)) NA_real_ else tt$p.value, check.names = FALSE)
+    }))
+    names(comparisons)[6:7] <- paste(sprintf("%g%%", ci_level * 100), c("CI lower", "CI upper"))
+    comparisons[["Adjusted p-value"]] <- stats::p.adjust(comparisons[["p-value"]], method = p_adjust_method)
+    comparisons$Significance <- .sig_stars(comparisons[["Adjusted p-value"]])
+    rownames(comparisons) <- NULL
   }
 
   # ---------------------------------------------------------------------------
@@ -1055,7 +1095,7 @@ run_auc <- function(
   # ---------------------------------------------------------------------------
   # 16.  ggplot2 theme builder
   # ---------------------------------------------------------------------------
-  plot_theme <- .ponder_theme(theme, sizes) +
+  plot_theme <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) +
     ggplot2::theme(
       plot.title    = ggplot2::element_text(hjust = 0),
       plot.subtitle = ggplot2::element_text(hjust = 0)
@@ -1290,12 +1330,13 @@ run_auc <- function(
   # ---------------------------------------------------------------------------
   # 20.  Assemble return value
   # ---------------------------------------------------------------------------
-  # Report-ready headers (kept simple: group sizes stay in n_cases / n_controls)
+  # Report-ready headers
   ci_pct <- sprintf("%g%%", ci_level * 100)
-  auc_table$ci_level <- auc_table$n_cases <- auc_table$n_controls <- NULL
+  auc_table$ci_level <- NULL
   header <- c(predictor = "Predictor", auc = "AUC",
               ci_lower = paste(ci_pct, "CI lower"), ci_upper = paste(ci_pct, "CI upper"),
               auc_interpretation = "Interpretation", direction = "Direction",
+              n_cases = "Cases", n_controls = "Controls",
               ES_magnitude = "Magnitude", sensitivity = "Sensitivity",
               specificity = "Specificity", ppv = "PPV", npv = "NPV",
               accuracy = "Accuracy", youden_index = "Youden index",
@@ -1306,6 +1347,7 @@ run_auc <- function(
   result <- list(
     roc_list  = roc_list,
     auc_table = auc_table,
+    comparisons = comparisons,
     plots     = plots_out,
     n_cases    = n_cases,
     n_controls = n_controls,
@@ -1326,6 +1368,8 @@ run_auc <- function(
       up                 = up,
       down               = down,
       p_value            = p_value,
+      compare            = compare,
+      p_adjust_method    = p_adjust_method,
       call               = match.call()
     )
   )
@@ -1395,6 +1439,14 @@ print.run_auc <- function(x, ...) {
     print(tbl, row.names = FALSE)
   } else {
     cat("\n  Status: No features passed the filtering criteria.\n")
+  }
+
+  if (!is.null(x$comparisons)) {
+    cat(sprintf("\n  Paired DeLong comparisons (%s-adjusted):\n", x$params$p_adjust_method))
+    cmp <- x$comparisons
+    num <- vapply(cmp, is.numeric, logical(1L))
+    cmp[num] <- lapply(cmp[num], round, 4)
+    print(cmp, row.names = FALSE)
   }
 
   if (!is.null(x$plots) && length(x$plots) > 0L) {

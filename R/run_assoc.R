@@ -18,14 +18,18 @@
 #' }
 #'
 #' \strong{Test Selection Logic (\code{test_type = "auto"} for independent samples):}
-#' The choice between Chi-square and Fisher's test is based on Cochran's rule.
+#' The choice between Chi-square and Fisher's test is based on the expected
+#' cell counts.
 #' \itemize{
 #'   \item The function first calculates expected frequencies via a Chi-square
 #'     check.
 #'   \item If \emph{any} cell has an expected frequency below
 #'     \code{expected_freq_threshold} (default 5), Fisher's Exact Test is used.
+#'     This is stricter than Cochran's (1954) rule, which accepts up to 20% of
+#'     cells below 5 when none is below 1.
 #'   \item Otherwise, Pearson's Chi-square Test is used.
 #' }
+#' Unused factor levels (empty rows or columns) are dropped before testing.
 #'
 #' \strong{Post-Hoc Tests:}
 #' For a significant result on a table where one dimension is binary (2 x C or
@@ -35,10 +39,27 @@
 #'
 #' \strong{Measures of Association (Effect Sizes):}
 #' \itemize{
-#'   \item \strong{Phi} and \strong{Odds Ratio} for 2x2 independent tables.
+#'   \item \strong{Phi}, \strong{Cohen's h} and the \strong{odds ratio} for
+#'     2x2 independent tables. Cohen's h compares the proportion of the first
+#'     level of \code{var1} between the two levels of \code{var2}, so
+#'     \code{var2} is treated as the grouping variable. With a zero cell, 0.5
+#'     is added to every cell for the odds ratio (Haldane-Anscombe correction).
 #'   \item \strong{Cramer's V} for RxC independent tables (larger than 2x2).
-#'   \item \strong{Odds Ratio (paired)} for 2x2 paired (McNemar's) tables.
+#'   \item \strong{Odds ratio (paired)} for 2x2 paired (McNemar's) tables:
+#'     the ratio of the discordant counts, with the exact confidence interval
+#'     of the binomial proportion of discordant pairs.
 #' }
+#' Phi and Cramer's V are the classic, unadjusted indices, with two-sided
+#' confidence intervals (\code{effectsize} with \code{adjust = FALSE}).
+#'
+#' \strong{Magnitude} uses the benchmarks of the \pkg{sampsizer} package:
+#' phi and Cramer's V through Cohen's w (\eqn{w = \phi}, and
+#' \eqn{w = V\sqrt{k - 1}} with \eqn{k} the smaller table dimension): 0.1
+#' small, 0.3 medium, 0.5 large; Cohen's h: 0.2, 0.5, 0.8 (Cohen, 1988); odds
+#' ratios: 1.68, 3.47, 6.71, with values below 1 inverted (Chen, Cohen and
+#' Chen, 2010). A value within 1% of a benchmark takes its name, a value
+#' between two is labelled with both (e.g. \code{"small-to-medium"}), and a
+#' value below the first is \code{"below small"}.
 #'
 #' @param x A data frame containing the variables for analysis.
 #' @param var1 A character vector of one or more column names in \code{x}
@@ -73,7 +94,7 @@
 #' @param test_alpha Significance level for the final statistical test. Default
 #'   is 0.05.
 #' @param calculate_association Logical. Whether to calculate measures of
-#'   association (Cramer's V, Phi, Odds Ratio). Requires \code{effectsize}.
+#'   association (Cramer's V, Phi, Cohen's h, odds ratio). Requires \code{effectsize}.
 #'   Default is \code{TRUE}.
 #' @param perform_posthoc Logical. Whether to perform post-hoc pairwise Fisher's
 #'   tests for significant tables with one binary dimension. Requires
@@ -92,10 +113,12 @@
 #'   \item{residuals}{Pearson residuals as a data frame (\code{NULL} for
 #'     Fisher's/McNemar's).}
 #'   \item{stdres}{Standardized residuals as a data frame (\code{NULL} for
-#'     Fisher's/McNemar's). Values beyond \\u00b1 1.96 or \\u00b1 2.58 indicate cells
+#'     Fisher's/McNemar's). Values beyond \eqn{\pm}{+/-}1.96 or \eqn{\pm}{+/-}2.58 indicate cells
 #'     contributing to significance.}
-#'   \item{association}{Data frame of association metrics (metric, estimate,
-#'     CI, magnitude, interpretation), or \code{NULL}.}
+#'   \item{association}{Data frame with one row per measure of association:
+#'     \code{Metric}, \code{Estimate}, \code{95\% CI lower},
+#'     \code{95\% CI upper}, \code{Magnitude} and \code{Interpretation}; or
+#'     \code{NULL}.}
 #'   \item{posthoc_result}{Data frame of post-hoc pairwise comparisons, or
 #'     \code{NULL}.}
 #'   \item{assumptions}{Data frame summarising assumption check results.}
@@ -111,6 +134,20 @@
 #'
 #' @seealso \code{\link{run_summarytable}}
 #' 
+#' @note
+#' The data each design needs:
+#'
+#' | **Design** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Independent samples | `var1`, `var2` | One row per subject; factor or character columns |
+#' | Paired samples | `paired = TRUE` | Wide format: before in `var1`, after in `var2` |
+#' | Counts per cell | `weight` | One row per combination of levels; numeric counts |
+#'
+#' Numbers coding categories need \code{force_categorical = TRUE}. A test
+#' needs at least a 2 x 2 table after empty levels are dropped. McNemar's
+#' test (paired) needs two levels in total, such as "Yes" and "No" before and
+#' after. Post hoc tests need a 2 x C or R x 2 table larger than 2 x 2.
+#'
 #' @references
 #' Pearson K (1900). On the criterion that a given system of deviations from
 #'   the probable in the case of a correlated system of variables is such that
@@ -126,32 +163,48 @@
 #'   correlated proportions or percentages. \emph{Psychometrika}, 12(2),
 #'   153-157. \doi{10.1007/BF02295996}
 #'
+#' Fagerland MW, Lydersen S, Laake P (2014). Recommended tests and confidence
+#'   intervals for paired binomial proportions. \emph{Statistics in
+#'   Medicine}, 33(16), 2850-2875. \doi{10.1002/sim.6148}
+#'
+#' Haldane JBS (1956). The estimation and significance of the logarithm of a
+#'   ratio of frequencies. \emph{Annals of Human Genetics}, 20(4), 309-311.
+#'   \doi{10.1111/j.1469-1809.1955.tb01285.x}
+#'
+#' Anscombe FJ (1956). On estimating binomial response relations.
+#'   \emph{Biometrika}, 43(3-4), 461-464. \doi{10.1093/biomet/43.3-4.461}
+#'
 #' Cochran WG (1954). Some methods for strengthening the common chi-squared
 #'   tests. \emph{Biometrics}, 10(4), 417-451. \doi{10.2307/3001616}
 #'
 #' Cramer H (1946). \emph{Mathematical Methods of Statistics}. Princeton
 #'   University Press.
 #'
+#' Chen H, Cohen P, Chen S (2010). How big is a big odds ratio? Interpreting
+#'   the magnitudes of odds ratios in epidemiological studies.
+#'   \emph{Communications in Statistics - Simulation and Computation}, 39(4),
+#'   860-864. \doi{10.1080/03610911003650383}
+#'
+#' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
+#'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+#'
 #' Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 #'   effect size indices and standardized parameters. \emph{Journal of Open
 #'   Source Software}, 5(56), 2815. \doi{10.21105/joss.02815}
 #'
 #' @examples
-#' # --- Example 1: 2x2 Independent Test (Auto -> Chi-square) ---
 #' data(mtcars)
 #' res <- run_assoc(x = mtcars, var1 = "am", var2 = "vs",
 #'                  force_categorical = TRUE)
 #' print(res)
 #' summary(res)
 #'
-#' # --- Example 2: RxC Independent Test ---
 #' data(HairEyeColor)
 #' he <- as.data.frame.table(HairEyeColor)
 #' he_male <- he[he$Sex == "Male", ]
 #' res_hair <- run_assoc(x = he_male, var1 = "Hair", var2 = "Eye", weight = "Freq")
 #' summary(res_hair)
 #'
-#' # --- Example 3: Paired 2x2 (McNemar's) ---
 #' set.seed(42)
 #' N <- 100
 #' before <- sample(c("No", "Yes"), N, replace = TRUE, prob = c(0.7, 0.3))
@@ -163,12 +216,10 @@
 #'                          paired = TRUE)
 #' summary(res_paired)
 #'
-#' # --- Example 4: Force Chi-square ---
 #' res_chisq <- run_assoc(x = mtcars, var1 = "am", var2 = "vs",
 #'                         test_type = "chisq", continuity_correction = TRUE,
 #'                         force_categorical = TRUE)
 #' print(res_chisq)
-#'
 #' @export
 run_assoc <- function(x,
                       var1,
@@ -311,16 +362,25 @@ run_assoc <- function(x,
     message(sprintf("Note: %d row(s) with missing values removed before analysis.",
                     nrow(x) - nrow(data_complete)))
 
+  # Paired: both variables share their levels, so the table stays square
+  v1 <- data_complete[[var1]]
+  v2 <- data_complete[[var2]]
+  if (paired) {
+    lv <- union(levels(as.factor(v1)), levels(as.factor(v2)))
+    v1 <- factor(v1, lv)
+    v2 <- factor(v2, lv)
+  }
   if (is.null(weight)) {
-    tbl <- table(data_complete[[var1]], data_complete[[var2]])
+    tbl <- table(v1, v2)
   } else {
     if (!is.numeric(data_complete[[weight]]))
       stop("'weight' column must be numeric.")
-    tbl_formula <- stats::as.formula(paste(weight, "~", var1, "+", var2))
-    tbl <- stats::xtabs(tbl_formula, data = data_complete)
+    tbl <- stats::xtabs(data_complete[[weight]] ~ v1 + v2)
   }
 
   tbl              <- as.table(as.matrix(tbl))
+  # Unused levels give empty rows or columns (and NaN tests)
+  if (!paired) tbl <- tbl[rowSums(tbl) > 0, colSums(tbl) > 0, drop = FALSE]
   names(dimnames(tbl)) <- c(var1, var2)
 
   n_rows <- nrow(tbl)
@@ -444,58 +504,57 @@ run_assoc <- function(x,
       if (verbose) message(msg)
     } else {
       association_result <- tryCatch({
+        # One row per measure; `type` picks the benchmarks (see .es_bench),
+        # applied to `bench` (the estimate unless given)
+        es_row <- function(metric, est, lo, hi, type, note = "", bench = est) {
+          mag <- .es_label(bench, type)
+          data.frame(
+            metric = metric, estimate = est, ci_low = lo, ci_high = hi, magnitude = mag,
+            interpretation = sprintf("%s = %.3f (95%% CI: %.3f, %.3f), magnitude %s (%s%s)",
+                                     metric, est, lo, hi, mag, note, .es_source(mag, type)),
+            stringsAsFactors = FALSE
+          )
+        }
         if (paired) {
-          # Odds ratio from discordant cells (McNemar)
+          # Conditional odds ratio b / c of the discordant pairs, with the
+          # exact CI from the binomial proportion b / (b + c); 0.5 is added to
+          # b and c for the estimate when either is zero
           b      <- tbl[1L, 2L]
           cc     <- tbl[2L, 1L]
-          or_est <- b / cc
-          log_or <- log(or_est)
-          se_log <- sqrt(1 / b + 1 / cc)
-          ci_lo  <- exp(log_or - 1.96 * se_log)
-          ci_hi  <- exp(log_or + 1.96 * se_log)
-          mag    <- if (or_est > 1) "positive change" else
+          if (b + cc == 0) stop("no discordant pairs, so the paired odds ratio is undefined")
+          ci     <- stats::binom.test(b, b + cc)$conf.int
+          or_est <- if (b > 0 && cc > 0) b / cc else (b + 0.5) / (cc + 0.5)
+          dirn   <- if (or_est > 1) "positive change" else
                     if (or_est < 1) "negative change" else "no change"
-          list(
-            metric         = "Odds Ratio (paired)",
-            estimate       = or_est,
-            ci_low         = ci_lo,
-            ci_high        = ci_hi,
-            magnitude      = mag,
-            interpretation = sprintf(
-              "Odds Ratio: %.3f (%s) (95%% CI: %.3f, %.3f)", or_est, mag, ci_lo, ci_hi
-            )
-          )
+          es_row("Odds ratio (paired)", or_est, ci[1L] / (1 - ci[1L]), ci[2L] / (1 - ci[2L]),
+                 "or", paste0(dirn, "; exact CI; "))
         } else if (n_rows == 2L && n_cols == 2L) {
-          phi_val <- effectsize::phi(tbl, ci = 0.95)
-          or_val  <- effectsize::oddsratio(tbl, ci = 0.95)
-          mag     <- as.character(effectsize::interpret_phi(abs(phi_val$phi)))
-          list(
-            metric         = "Phi / Odds Ratio",
-            estimate       = phi_val$phi,
-            ci_low         = phi_val$CI_low,
-            ci_high        = phi_val$CI_high,
-            magnitude      = mag,
-            interpretation = sprintf(
-              "Phi: %.3f (%s), OR: %.3f (95%% CI: %.3f, %.3f)",
-              phi_val$phi, mag,
-              or_val$Odds_Ratio, or_val$CI_low, or_val$CI_high
-            )
+          # Classic (unadjusted) phi and V, the indices Cohen's w benchmarks
+          # describe, with two-sided intervals. effectsize tables hold the
+          # estimate in their first column.
+          phi_val <- effectsize::phi(tbl, adjust = FALSE, ci = 0.95, alternative = "two.sided")
+          h_val   <- effectsize::cohens_h(tbl, ci = 0.95)
+          # A zero cell makes the odds ratio infinite: add 0.5 to every cell
+          # (Haldane-Anscombe correction)
+          zero    <- any(tbl == 0)
+          or_val  <- effectsize::oddsratio(if (zero) tbl + 0.5 else tbl, ci = 0.95)
+          rbind(
+            es_row("Phi", phi_val[[1L]], phi_val$CI_low, phi_val$CI_high, "w",
+                   "as Cohen's w; "),
+            # proportions of the first row level, compared between the columns
+            es_row("Cohen's h", h_val[[1L]], h_val$CI_low, h_val$CI_high, "h",
+                   sprintf("proportion of %s = %s in %s = %s vs %s; ", var1, rownames(tbl)[1L],
+                           var2, colnames(tbl)[1L], colnames(tbl)[2L])),
+            es_row("Odds ratio", or_val[[1L]], or_val$CI_low, or_val$CI_high, "or",
+                   if (zero) "0.5 added to each cell (Haldane-Anscombe); " else "")
           )
         } else {
-          v_val <- effectsize::cramers_v(tbl, ci = 0.95)
-          v_est <- v_val$Cramers_V
-          mag   <- tryCatch(
-            as.character(effectsize::interpret_cramers_v(v_est, nrow = n_rows, ncol = n_cols)),
-            error = function(e) "unknown"
-          )
-          list(
-            metric         = "Cramer's V",
-            estimate       = v_est,
-            ci_low         = v_val$CI_low,
-            ci_high        = v_val$CI_high,
-            magnitude      = mag,
-            interpretation = sprintf("Cramer's V: %.3f (%s)", v_est, mag)
-          )
+          # Cohen's w = V * sqrt(min(rows, columns) - 1)
+          v_val <- effectsize::cramers_v(tbl, adjust = FALSE, ci = 0.95,
+                                         alternative = "two.sided")
+          w_est <- v_val[[1L]] * sqrt(min(n_rows, n_cols) - 1)
+          es_row("Cramer's V", v_val[[1L]], v_val$CI_low, v_val$CI_high, "w",
+                 sprintf("Cohen's w = %.3f; ", w_est), bench = w_est)
         }
       }, error = function(e) {
         msg           <- paste("Could not calculate association:", e$message)
@@ -512,8 +571,7 @@ run_assoc <- function(x,
   posthoc_applicable <- (!paired) && ((n_rows > 2L && n_cols == 2L) ||
                                       (n_cols > 2L && n_rows == 2L))
 
-  if (perform_posthoc && posthoc_applicable &&
-      !is.null(test_result) && test_result$p.value < test_alpha) {
+  if (perform_posthoc && posthoc_applicable && isTRUE(test_result$p.value < test_alpha)) {
 
     if (!requireNamespace("rstatix", quietly = TRUE)) {
       msg           <- "Package 'rstatix' not available. Skipping post-hoc tests."
@@ -558,7 +616,7 @@ run_assoc <- function(x,
     if (test_result$p.value < test_alpha) {
       message(sprintf("Interpretation: Significant association detected (p < %.2f) ***", test_alpha))
       if (!is.null(association_result))
-        message(association_result$interpretation)
+        message(paste(association_result$interpretation, collapse = "\n"))
     } else {
       message(sprintf("Interpretation: No significant association detected (p >= %.2f)", test_alpha))
     }
@@ -613,6 +671,7 @@ run_assoc <- function(x,
 #' Print method for run_assoc objects
 #' @param x An object from \code{\link{run_assoc}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{x}, invisibly; called for its side effect of printing.
 #' @export
 print.run_assoc <- function(x, ...) {
   cat("\n=== Automatic Categorical Comparison ===\n\n")
@@ -669,6 +728,7 @@ print.run_assoc <- function(x, ...) {
 #' Summary method for run_assoc objects
 #' @param object An object from \code{\link{run_assoc}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{object}, invisibly; called for its side effect of printing.
 #' @export
 summary.run_assoc <- function(object, ...) {
   cat("\n=== Detailed Categorical Comparison Summary ===\n\n")
@@ -732,13 +792,10 @@ summary.run_assoc <- function(object, ...) {
 
   if (!is.null(object$association)) {
     cat("\n--- Measures of Association ---\n")
-    cat(sprintf("Metric:    %s\n", object$association$Metric))
-    cat(sprintf("Estimate:  %.3f", object$association$Estimate))
-    if (!is.na(object$association[["95% CI lower"]]))
-      cat(sprintf(" [95%% CI: %.3f, %.3f]",
-                  object$association[["95% CI lower"]], object$association[["95% CI upper"]]))
-    cat("\n")
-    cat(sprintf("Magnitude: %s\n", object$association$Magnitude))
+    a <- object$association
+    num <- vapply(a, is.numeric, logical(1))
+    a[num] <- lapply(a[num], round, digits = 3)
+    print(a[names(a) != "Interpretation"], row.names = FALSE)
   }
 
   if (!is.null(object$posthoc_result)) {
@@ -751,10 +808,7 @@ summary.run_assoc <- function(object, ...) {
   if (object$test_result$p.value < object$test_alpha) {
     cat(sprintf("Result: SIGNIFICANT association detected (p < %.2f).\n", object$test_alpha))
     if (!is.null(object$association))
-      cat(sprintf("Strength: %s (%s = %.3f).\n",
-                  tolower(object$association$Magnitude),
-                  object$association$Metric,
-                  object$association$Estimate))
+      cat(sprintf("Strength: %s.\n", object$association$Interpretation))
   } else {
     cat(sprintf("Result: NO significant association detected (p >= %.2f).\n", object$test_alpha))
   }
@@ -770,6 +824,7 @@ summary.run_assoc <- function(object, ...) {
 #' Print method for run_assoc_multi objects
 #' @param x An object of class \code{run_assoc_multi} from \code{\link{run_assoc}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{x}, invisibly; called for its side effect of printing.
 #' @export
 print.run_assoc_multi <- function(x, ...) {
   cat(sprintf("\n=== run_assoc: %d pairwise association result(s) ===\n", length(x)))
@@ -787,6 +842,7 @@ print.run_assoc_multi <- function(x, ...) {
 #' Summary method for run_assoc_multi objects
 #' @param object An object of class \code{run_assoc_multi} from \code{\link{run_assoc}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{object}, invisibly; called for its side effect of printing.
 #' @export
 summary.run_assoc_multi <- function(object, ...) {
   cat(sprintf("\n=== run_assoc: Summary of %d pairwise association(s) ===\n", length(object)))
@@ -804,6 +860,7 @@ summary.run_assoc_multi <- function(object, ...) {
 #' Print method for run_assoc_error objects
 #' @param x An object of class \code{run_assoc_error}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{x}, invisibly; called for its side effect of printing.
 #' @export
 print.run_assoc_error <- function(x, ...) {
   cat(sprintf("\n[run_assoc ERROR] %s vs. %s\n  %s\n", x$var1, x$var2, x$error))

@@ -2,26 +2,18 @@
 % Please edit documentation in R/render_metabolomics.R
 \name{render_metabolomics}
 \alias{render_metabolomics}
-\title{Render a standalone metabolomics analysis report}
+\title{Render a full metabolomics analysis report}
 \usage{
 render_metabolomics(
   features,
   metadata = NULL,
+  ...,
   features_sheet = NULL,
   metadata_sheet = NULL,
   metadata_cols = NULL,
   name = NULL,
   output_dir = NULL,
-  sample_id_col = "Sample",
-  group_col = "Group",
-  batch_col = "Batch",
-  injection_col = "InjectionSequence",
-  qc_types = c("QC", "SQC", "EQC"),
-  normalize_method = "median",
-  norm_factor_col = NULL,
-  normalize_qc_method = "none",
-  control_group = NULL,
-  ...,
+  seed = 123,
   overwrite = FALSE,
   timestamp = FALSE,
   quiet = TRUE
@@ -33,6 +25,9 @@ render_metabolomics(
 \item{metadata}{Path to the metadata file, or a data frame. Omit when
 \code{metadata_sheet} is in the \code{features} workbook, or for a combined table.}
 
+\item{...}{Settings of the underlying functions, written as calls such as
+\code{run_DIpreprocess(qc_types = "QC")}; see Settings of each step.}
+
 \item{features_sheet, metadata_sheet}{Sheet names (workbooks only).}
 
 \item{metadata_cols}{Extra metadata column names for a combined table.}
@@ -42,24 +37,8 @@ render_metabolomics(
 \item{output_dir}{Folder that will contain \code{results/}. Default: the
 folder of the \code{features} file.}
 
-\item{sample_id_col, group_col, batch_col, injection_col}{Metadata column names.}
-
-\item{qc_types}{Group labels identifying QC samples.}
-
-\item{normalize_method}{Normalization method (e.g. \code{"median"}, \code{"sum"},
-\code{"pqn_global"}); see \code{dimsprepr::run_DIpreprocess}.}
-
-\item{norm_factor_col}{Numeric metadata column with per-sample normalization
-values (e.g. specific gravity for urine). When given, it overrides
-\code{normalize_method}.}
-
-\item{normalize_qc_method}{How QC samples are normalized when
-\code{norm_factor_col} is used (QC rows usually have no value): \code{"median"},
-\code{"mean"} or \code{"none"} (default). Ignored without \code{norm_factor_col}.}
-
-\item{control_group}{Reference group for ROC (two-group designs).}
-
-\item{...}{Per-function argument lists, see above.}
+\item{seed}{Random seed for cross-validation folds, permutation tests and
+bootstrap intervals, so the report is reproducible.}
 
 \item{overwrite}{If \code{FALSE} (default) an existing report is never replaced:
 a timestamp (\code{_YYYYmmdd-HHMMSS}) is appended to the new file names.
@@ -73,13 +52,58 @@ a timestamp (\code{_YYYYmmdd-HHMMSS}) is appended to the new file names.
 Invisibly, the path of the HTML report.
 }
 \description{
-Runs the full direct-injection metabolomics workflow (preprocessing, batch
-correction views, PCA, OPLS-DA / PLS-DA, fold change, t-test / ANOVA, volcano
-plot, ROC) on one dataset and writes a single self-contained HTML report
-(all tables and figures embedded) plus an \code{.rds} of the results to a
-\code{results} folder next to the input file. The workflow lives in the
-package, so projects never hold their own copy.
+Runs the complete untargeted metabolomics workflow on one dataset and writes
+a single self-contained HTML report that explains and interprets every
+table and figure. The workflow covers preprocessing (missing values,
+QC-based drift and batch correction, imputation, normalization,
+transformation, QC quality filters, scaling), quality control, PCA, PLS-DA /
+OPLS-DA with permutation tests, fold changes and statistical tests with
+false-discovery-rate control, volcano plots, ROC analysis, elastic-net
+(regularized) logistic regression and a synthesis across comparisons.
+All analyses run in the R session first, so input problems surface
+immediately; Quarto then only draws the report.
 }
+\section{What you get}{
+
+In a \code{results} folder next to the input file (or in \code{output_dir}):
+\itemize{
+\item \code{<name>_report.html}: the report. It needs no other file; every
+figure has a button that downloads it as a 600 dpi PNG, and one button
+downloads all tables as one Excel workbook (one sheet per table, always
+complete whatever filters are applied in the page). In figures whose
+points are samples or features, hovering a point shows the sample ID
+(or feature) when the \pkg{plotly} package is installed; the downloaded
+PNG is static.
+\item \code{<name>_results.rds}: every result object, for further work.
+}
+}
+
+\section{Two groups or more}{
+
+QC samples and blanks (\code{qc_types} and \code{blank_types} of
+\code{run_DIpreprocess()}) never enter a
+comparison. With two study groups the report has one comparison. With
+three or more it adds an overall analysis of all groups (PLS-DA, ANOVA /
+Kruskal-Wallis with post hoc tests, multinomial elastic net) and then
+analyses every pair of groups exactly as a two-group study: fold changes,
+tests, volcano plot, ROC curves, OPLS-DA and the elastic net of a pair all
+use the samples of that pair only, so its tables and figures always agree.
+The comparison "A vs B" uses B as the reference: fold change = A / B, and a
+positive log2 fold change means higher in A.
+}
+
+\section{Fallbacks}{
+
+When the data do not allow a step, the report says why and continues:
+drift correction needs enough QC injections per batch (it retries with
+\code{min_QC = 4}, then skips the correction); OPLS-DA falls back to one
+forced orthogonal component and then to PLS-DA; the elastic net uses
+cross-validation instead of a hold-out set when groups are small and the
+lambda minimizing the error when the one-standard-error rule keeps no
+feature; groups with fewer than three samples are left out of the
+comparisons. Every fallback is listed in the report's analysis log.
+}
+
 \section{Data layout}{
 
 Samples are rows and features are columns in \code{features}; \code{metadata}
@@ -88,35 +112,107 @@ has one row per sample. Supply either
 \item two files (\code{features}, \code{metadata}), or one workbook with two
 sheets (\code{features_sheet}, \code{metadata_sheet}), or
 \item one table holding metadata and features together (give only
-\code{features}); all non-numeric columns plus \code{sample_id_col},
-\code{group_col}, \code{batch_col}, \code{injection_col} and
-\code{metadata_cols} are treated as metadata, the rest as features.
+\code{features}); all non-numeric columns plus the columns named in
+\code{run_DIpreprocess()} (\code{sample_id_col}, \code{group_col},
+\code{batch_col}, \code{injection_col}) and \code{metadata_cols} are
+treated as metadata, the rest as features.
 }
 Supported formats: \code{.csv}, \code{.tsv}/\code{.txt}, \code{.xlsx}/\code{.xls}.
 A data frame can also be given instead of a path (then set \code{output_dir}).
 Features may carry a sample ID column, or be in the same row order as
 \code{metadata}; a features table with samples as columns is transposed
-automatically.
+automatically. Metadata column names are matched ignoring case and
+punctuation, and an injection-order column called \code{Injection},
+\code{InjectionOrder}, \code{InjectionSequence} or \code{RunOrder} is found
+automatically. Without a batch column all samples form one batch; without
+an injection-order column drift correction is skipped.
 }
 
-\section{Overriding function arguments}{
+\section{Settings of each step}{
 
-Settings of the underlying functions are passed through \code{...} as one
-named list per function, so the same argument name in different functions is
-never ambiguous:
+Every setting belongs to the function that uses it. Write those functions
+after the input files, with the arguments you want to change:
 \preformatted{
-render_metabolomics("serum.xlsx", features_sheet = "features",
-  metadata_sheet = "metadata",
-  run_foldchange = list(arrange = c("Control", "Case"), up = 2),
-  plot_volcano   = list(pval = 0.01),
-  run_DIpreprocess = list(missing_threshold = 0.3))
+render_metabolomics("features.csv", "metadata.csv",
+  run_DIpreprocess(sample_id_col = "SampleID", qc_types = c("QC", "SQC"),
+                   drift_method = "tGAM", rsd_threshold = 0.2),
+  run_foldchange(up = 2, arrange = c("Case", "Control")),
+  run_diff(test_alpha = 0.01),
+  run_regreg(alpha = 1))       # LASSO instead of elastic net
 }
-Valid names: \code{run_DIpreprocess}, \code{plot_beforeafter},
-\code{plot_dist_beforeafter}, \code{\link{run_pca}}, \code{\link{run_pls}},
-\code{\link{plot_score}} (PCA and PLS plots), \code{plot_score.pca} and \code{plot_score.pls} (only that plot; override \code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
-\code{\link{get_volcanodata}}, \code{\link{plot_volcano}}, \code{\link{plot_meanmap}},
-\code{\link{run_auc}}. Argument names are checked against the function, and a
-supplied value replaces the workflow's default (including \code{NULL}).
-Data inputs (\code{x}) cannot be overridden.
+They are not run as written: \code{render_metabolomics()} reads their
+arguments and calls each function itself, with its own defaults replaced
+by yours. \code{run_diff = list(test_alpha = 0.01)} is the same as
+\code{run_diff(test_alpha = 0.01)}. Functions:
+\code{dimsprepr::run_DIpreprocess} (all preprocessing),
+\code{dimsprepr::plot_dist_beforeafter}, dimsprepr's diagnostic plots
+(\code{plot_missing}, \code{plot_qc_rsd}, \code{plot_pca_beforeafter},
+\code{plot_meansd_beforeafter}, \code{plot_qc_trend}, \code{plot_qc_pca},
+\code{plot_qc_metrics} and \code{plot_qc_markers}; the pre-analytical
+marker plot is drawn only when its features are named, e.g.
+\code{plot_qc_markers(plot_what = c("hypoxanthine", "lactate"))}),
+\code{\link{run_pca}}, \code{\link{plot_scree}},
+\code{\link{run_pls}}, \code{\link{plot_score}} (PCA and PLS plots),
+\code{plot_score.pca} and \code{plot_score.pls} (only that plot; they
+override \code{\link{plot_score}}), \code{\link{run_foldchange}}, \code{\link{run_diff}},
+\code{\link{plot_volcano}}, \code{\link{plot_meanmap}}, \code{\link{run_auc}},
+\code{\link{run_regreg}}. Argument names are checked against the function;
+a function given twice is combined, each argument once.
+
+Defaults the workflow sets, and arguments with a wider effect:
+\itemize{
+\item \code{run_DIpreprocess}: \code{normalize_method = "sum"} (every
+sample, QC samples included, is divided by its own total intensity) and
+\code{transform_method = "log10"}. Samples with abnormally many missing
+values (likely failed injections) are removed by dimsprepr's sample
+check (\code{missing_sample_iqr}, default \code{3}), not by
+\code{outliers}; \code{missing_sample_iqr = NULL} turns it off, and the
+report then lists the samples the default rule would have removed.
+QC injections that condition the instrument at the start of each
+batch go in \code{conditioning_qc} (their sample IDs, or \code{n} for
+the first \code{n} QC injections of every batch), not in
+\code{outliers}: they take no part in preprocessing and the report
+lists them as conditioning QCs.
+Its column names
+(\code{sample_id_col}, \code{group_col}, \code{batch_col},
+\code{injection_col}) are used for reading the data and are matched
+ignoring case and punctuation. Without \code{qc_types}, labels such as
+\code{"PQC"} or \code{"Pooled QC"} (a word QC, alone or after one
+letter) count as QC besides \code{"QC"}, \code{"SQC"} and \code{"EQC"};
+give it to use exactly the labels listed. Without \code{blank_types},
+labels containing \code{blank} or \code{blk} are blanks
+(\code{character(0)}: none); blanks are used for blank filtering, then removed.
+\item \code{run_foldchange(arrange = )} lists every study group and sets
+the direction of every comparison, as in \code{\link{run_foldchange}}:
+\code{arrange[i]} vs \code{arrange[j]} for \eqn{i < j}, the later group
+being the reference (\code{c("Case", "Control")} gives fold change =
+Case / Control). Without it, one group whose name contains
+\code{control}, \code{healthy}, \code{normal}, \code{placebo},
+\code{baseline}, \code{vehicle} or \code{sham} is the reference, and the
+other groups are compared in alphabetical order (later vs earlier).
+\item \code{run_diff(num_cores = )}: cores for the feature-wise tests;
+default up to 8, one fewer than available.
+}
+Arguments the workflow sets itself (the data, the groups compared, and the
+thresholds shared by several steps) cannot be changed; the thresholds come
+from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
+(\code{test_alpha}, \code{p_adjust_method}) and \code{run_auc}
+(\code{min_vip}), and every table and figure uses them.
 }
 
+\examples{
+\donttest{
+pkgs <- c("quarto", "dimsprepr", "DT", "htmltools", "ropls", "glmnet", "caret", "knitr")
+if (rlang::is_installed(pkgs) && !is.null(quarto::quarto_path())) {
+  x <- dimsprepr::dims_data
+  report <- render_metabolomics(x[, seq_len(min(ncol(x), 300))], dimsprepr::dims_metadata,
+                                run_diff(num_cores = 1),
+                                output_dir = tempdir())
+}
+}
+}
+\seealso{
+\code{\link{run_pca}}, \code{\link{run_pls}},
+\code{\link{run_foldchange}}, \code{\link{run_diff}},
+\code{\link{run_auc}}, \code{\link{run_regreg}}
+}

@@ -62,7 +62,6 @@
 #' if (requireNamespace("glmnet", quietly = TRUE) &&
 #'     requireNamespace("caret", quietly = TRUE)) {
 #' \donttest{
-#' ## ---- Setup ---------------------------------------------------------------
 #' set.seed(42)
 #' n  <- 80
 #' p  <- 30
@@ -75,26 +74,20 @@
 #'   Group = sample(c("Control", "Case"), n, replace = TRUE)
 #' )
 #'
-#' ## ---- Binary classification -----------------------------------------------
 #' res_bin <- run_regreg(
 #'   x    = feat, metadata = meta,
 #'   pred = "Group", ref = "Control",
 #'   alpha = c(0, 0.5, 1), seed = 123
 #' )
 #'
-#' # Best model features (default)
 #' get_sigfeatures(res_bin)
 #'
-#' # Features from LASSO specifically
 #' get_sigfeatures(res_bin, alpha = 1)
 #'
-#' # Sorted by absolute coefficient magnitude
 #' get_sigfeatures(res_bin, sort_by = "coef")
 #'
-#' # Include the intercept term
 #' get_sigfeatures(res_bin, include_intercept = TRUE)
 #'
-#' ## ---- Multinomial classification ------------------------------------------
 #' meta3 <- data.frame(
 #'   Group = sample(c("A", "B", "C"), n, replace = TRUE)
 #' )
@@ -104,13 +97,10 @@
 #'   alpha = 0.5, seed = 1
 #' )
 #'
-#' # Union of non-zero features across all comparisons
 #' get_sigfeatures(res_multi)
 #'
-#' # Per-comparison breakdown
 #' get_sigfeatures(res_multi, by_comparison = TRUE)
 #'
-#' ## ---- Gaussian regression -------------------------------------------------
 #' meta_num <- data.frame(Score = rnorm(n))
 #' res_num  <- run_regreg(
 #'   x    = feat, metadata = meta_num,
@@ -119,7 +109,6 @@
 #' get_sigfeatures(res_num)
 #' }
 #' }
-#'
 #' @param x_names An optional character vector of column names from the
 #'   original \code{x} that was passed to \code{\link{run_regreg}()}. When supplied,
 #'   only features whose names appear in \code{x_names} are returned, silently

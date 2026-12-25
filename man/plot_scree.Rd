@@ -21,6 +21,8 @@ plot_scree(
   theme = "nature",
   base_size = 11,
   font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   title_size = NULL,
   subtitle_size = NULL,
   xlab_size = NULL,
@@ -75,6 +77,9 @@ Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 \item{font_family}{Character. Font family for all text elements. Default: \code{""}
 (the graphics device's default).}
 
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
+
 \item{title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, label_size}{Font sizes in points for the title, subtitle, x-axis label, y-axis label,
 tick labels and value labels. Default \code{NULL} derives each from \code{base_size}.}
 
@@ -125,6 +130,13 @@ The \code{"nature"} theme (default) applies \code{theme_bw()} with all gridlines
 suitable for journal figures. Other options map directly to their ggplot2 equivalents,
 also with gridlines suppressed.
 }
+\note{
+Input needed:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{what}} \tab \strong{Input needed} \cr
+   Variance explained (\%) \tab \code{"variance"} \tab A \code{\link[=run_pca]{run_pca()}} result \cr
+   Eigenvalues \tab \code{"eigen"} \tab A \code{\link[=run_pca]{run_pca()}} result \cr
+}
+}
 \examples{
 pca <- run_pca(scale(iris[, 1:4]), iris["Species"], group = "Species",
                verbose = FALSE)
@@ -132,7 +144,6 @@ pca <- run_pca(scale(iris[, 1:4]), iris["Species"], group = "Species",
 plot_scree(pca, verbose = FALSE)
 plot_scree(pca, what = "eigen", type = "both", title = "PCA Eigenvalues",
            verbose = FALSE)
-
 }
 \references{
 Cattell, R.B. (1966). The scree test for the number of factors.

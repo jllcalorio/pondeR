@@ -214,17 +214,13 @@
 #' @examples
 #' out <- tempdir()
 #'
-#' # Single data frame: filename is respected
 #' save_excel(mtcars, filename = "mtcars_export", folder = out)
 #'
-#' # Named list: one sheet per element
 #' save_excel(list(Cars = mtcars, Iris = iris), filename = "two_sheets",
 #'            folder = out)
 #'
-#' # pondeR result object
 #' res <- run_correl(mtcars[, 1:4])
 #' save_excel(res, filename = "correlations", folder = out)
-#'
 #' @author John Lennon L. Calorio
 #' @export
 save_excel <- function(

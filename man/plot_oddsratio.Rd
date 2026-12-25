@@ -20,7 +20,9 @@ plot_oddsratio(
   plot_subtitle = NULL,
   x_label = NULL,
   y_label = NULL,
-  font_family = ""
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0
 )
 }
 \arguments{
@@ -85,6 +87,10 @@ percentage from \code{ci}).}
 
 \item{font_family}{Character string. Font family for all text elements.
 Defaults to \code{""} (the graphics device's default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (odds ratios on the x axis, the
+predictors on the y axis).}
 }
 \value{
 A \code{ggplot2} object that can be further customized, saved with
@@ -125,8 +131,16 @@ immediately clear whether each OR falls in the "decreased odds" or
 Individual rows where \code{low} and/or \code{high} are \code{NA} will have
 their error bars silently omitted; the OR dot is still plotted.
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab One per odds ratio, e.g. per predictor \cr
+   \code{or} \tab Numeric, above 0: odds ratios, not log odds \cr
+   \code{low}, \code{high} \tab Optional numeric confidence limits, both or neither \cr
+   \code{feature_col} \tab Labels; default the row names \cr
+}
+}
 \examples{
-# -- Basic usage: OR only -----------------------------------------------------
 df_basic <- data.frame(
   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -136,7 +150,6 @@ rownames(df_basic) <- df_basic$feature
 
 plot_oddsratio(x = df_basic, or = "OR")
 
-# -- With confidence intervals ------------------------------------------------
 df_ci <- data.frame(
   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -155,7 +168,6 @@ plot_oddsratio(
   plot_title  = "Logistic Regression: Odds Ratios"
 )
 
-# -- Special-character column names -------------------------------------------
 df_special <- data.frame(
   check.names = FALSE,
   "OR (adjusted)" = c(0.73, 1.88, 1.05),
@@ -171,7 +183,6 @@ plot_oddsratio(
   high = "Upper 95\% CI"
 )
 
-# -- Custom colors and theme --------------------------------------------------
 plot_oddsratio(
   x      = df_ci,
   or     = "OR",
@@ -185,7 +196,6 @@ plot_oddsratio(
   x_label    = "Odds Ratio (95\% CI)",
   y_label    = "Predictor"
 )
-
 
 }
 \references{

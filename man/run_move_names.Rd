@@ -37,17 +37,12 @@ column. If both a column index and a row index are provided, row name
 movement takes precedence and a warning is issued.
 }
 \examples{
-# 1. Move row names to the first column (default)
 run_move_names(mtcars[1:5, 1:3])
 
-# 2. Move row names to a specific column index
 run_move_names(mtcars[1:5, 1:3], col_index = 2)
 
-# 3. Move column names to the first row
-# Note: col_index must be NULL to process row_index per requirements
 run_move_names(mtcars[1:5, 1:3], col_index = NULL, row_index = 1)
 
-# 4. Demonstrate priority warning
 run_move_names(mtcars[1:5, 1:3], col_index = 1, row_index = 1)
 }
 \author{

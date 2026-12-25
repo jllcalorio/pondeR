@@ -52,7 +52,7 @@
 #'   \code{\link{run_foldchange}()} object when missing; otherwise \code{1.5}/\code{0.5}.
 #' @param annotate Optional (named) character vector of feature identifiers
 #'   to label; see \code{\link{plot_volcano}}. Default \code{NULL}.
-#' @param use_ggrepel,up_color,down_color,ns_color,h_color,v_color,size,alpha,theme,plot_title,plot_subtitle,xlab,ylab,base_size,title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size,legend_size,legend_title,legend_nrow,...
+#' @param use_ggrepel,up_color,down_color,ns_color,h_color,v_color,size,alpha,theme,plot_title,plot_subtitle,xlab,ylab,base_size,title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size,legend_size,legend_title,legend_nrow,font_family,x_angle,y_angle,...
 #'   As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
 #'   horizontal \code{up}/\code{down} fold-change lines and \code{v_color} the
 #'   vertical \code{x_cut} lines. \code{plot_title = NULL} gives a title naming
@@ -60,23 +60,21 @@
 #'
 #' @section Metrics:
 #' \describe{
-#'   \item{\code{"abundance"}}{Mean of the two group means of each comparison.
-#'     Needs only \code{\link{run_foldchange}()}.}
+#'   \item{\code{"abundance"}}{Mean of the two group means of each comparison.}
 #'   \item{\code{"variance"}, \code{"sd"}}{Pooled within-group variance / SD of
 #'     the two groups in each comparison,
 #'     \eqn{s_p^2 = ((n_1-1)s_1^2 + (n_2-1)s_2^2)/(n_1+n_2-2)}, on the same
-#'     data scale as the fold change. Needs only \code{\link{run_foldchange}()}.
+#'     data scale as the fold change.
 #'     Raw-intensity variance typically grows with abundance; consider
 #'     transformed data for a variance-stabilised view.}
 #'   \item{\code{"effect_size"}}{Per-feature estimate from
 #'     \code{\link{run_diff}()} (multi-outcome; e.g. Cohen's d, rank-biserial,
-#'     eta-squared depending on the test chosen). Supply
-#'     \code{list(fc = ..., diff = ...)}. The estimate is one value per
-#'     feature, so with more than two groups it is omnibus and repeats across
+#'     eta-squared depending on the test chosen). The estimate is one value per feature,
+#'     so with more than two groups it is omnibus and repeats across
 #'     comparisons. Estimates from different effect-size metrics are not
 #'     directly comparable; a warning is given when they are mixed.}
 #'   \item{\code{"vip"}}{VIP score from \code{\link{run_pls}()} (PLS-DA/OPLS-DA;
-#'     sPLS-DA yields none). Supply \code{list(fc = ..., pls = ...)}. One
+#'     sPLS-DA yields none). One
 #'     value per feature, repeated across comparisons.}
 #' }
 #'
@@ -84,6 +82,22 @@
 #'   of \code{ggplot} objects), \code{classified} (a table with
 #'   \code{Comparison}, \code{Feature}, \code{Fold change}, \code{log2 FC}, the
 #'   metric and \code{Regulation}) and \code{params}.
+#'
+#' @note
+#' The input each metric needs:
+#'
+#' | **Metric** | **`metric`** | **Input needed** |
+#' |---|---|---|
+#' | Mean abundance (MA plot) | `"abundance"` | A [run_foldchange()] result |
+#' | Pooled variance or SD | `"variance"`, `"sd"` | A [run_foldchange()] result |
+#' | Effect size | `"effect_size"` | `list(fc = ..., diff = ...)` |
+#' | VIP score | `"vip"` | `list(fc = ..., pls = ...)` |
+#' | Any metric | `y`, `z` | A data frame, one row per feature |
+#'
+#' \code{fc} is a [run_foldchange()] result, \code{diff} a [run_diff()]
+#' result with several outcomes, and \code{pls} a PLS-DA or OPLS-DA
+#' [run_pls()] result. A data frame holds the raw fold changes (\code{y}) and
+#' the metric (\code{z}).
 #'
 #' @references
 #' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
@@ -97,7 +111,7 @@
 #' meta <- droplevels(iris[iris$Species != "setosa", "Species", drop = FALSE])
 #' fc   <- run_foldchange(x, metadata = meta, group = "Species")
 #'
-#' plot_fcmetric(fc)                                  # MA-style plot
+#' plot_fcmetric(fc)
 #' plot_fcmetric(fc, metric = "sd", base_size = 12)
 #'
 #' \donttest{
@@ -106,7 +120,6 @@
 #' plot_fcmetric(list(fc = fc, diff = dif), metric = "effect_size",
 #'               x_cut = c(0.2, 0.5, 0.8))
 #' }
-#'
 #' @author John Lennon L. Calorio
 #' @seealso \code{\link{plot_volcano}}, \code{\link{run_foldchange}},
 #'   \code{\link{run_diff}}, \code{\link{run_pls}}
@@ -147,6 +160,9 @@ plot_fcmetric <- function(
     legend_size      = NULL,
     legend_title     = NULL,
     legend_nrow      = NULL,
+    font_family      = "",
+    x_angle          = 0,
+    y_angle          = 0,
     ...
 ) {
 
@@ -326,7 +342,7 @@ plot_fcmetric <- function(
   v_col <- if (!is.null(v_color)) v_color else ns_color
   res_title <- if (is.null(legend_title)) "" else legend_title
 
-  th <- .ponder_theme(theme, sizes) + ggplot2::theme(
+  th <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     legend.position   = "bottom",
     legend.justification = "center",
     legend.direction  = "horizontal"

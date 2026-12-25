@@ -16,6 +16,8 @@ plot_relabund(
   ignore_normalization = FALSE,
   order = NULL,
   group_brackets = NULL,
+  x_angle = NULL,
+  y_angle = NULL,
   angle = NULL,
   abundance_in_y = TRUE,
   legend_position = NULL,
@@ -125,9 +127,13 @@ where \code{GroupCol} is a column in \code{metadata} and the right-hand
 side gives the display order of the groups. \strong{Cannot be used when
 \code{group_aggregate = TRUE}.} Default is \code{NULL}.}
 
-\item{angle}{Numeric or \code{NULL}. Rotation angle (0--360 degrees) for
-sample/group tick labels. \code{NULL} (default): \code{0} when
-\code{group_aggregate = TRUE}, \code{45} otherwise.}
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{NULL}: the sample
+or group names get \code{45} (\code{0} when \code{group_aggregate = TRUE}) and the
+abundances \code{0}. The names are on the x axis unless \code{abundance_in_y = FALSE}.}
+
+\item{angle}{Deprecated; the angle of the sample or group names (use
+\code{x_angle} or \code{y_angle}).}
 
 \item{abundance_in_y}{Logical. If \code{TRUE} (default), relative abundance
 is on the y-axis and samples/groups are on the x-axis. If \code{FALSE},
@@ -201,7 +207,7 @@ equally), with the same features, colours and group order as the
 per-sample panel and a single shared legend. Default \code{FALSE}.}
 
 \item{group_panel_width}{Numeric. Width of the group panel relative to the
-per-sample panel (e.g. \code{0.3} = 30\\%). Default \code{0.3}.}
+per-sample panel (e.g. \code{0.3} = 30\%). Default \code{0.3}.}
 
 \item{group_panel_title}{Character or \code{NULL}. Title of the group
 panel. Default \code{NULL} uses \code{"Average by <group column>"}.}
@@ -241,7 +247,7 @@ by total are retained instead.
 
 \strong{Normalisation flow.} When \code{ignore_normalization = FALSE} and
 \code{normalize_to_relabund = TRUE}, each sample is divided by its total
-(row-relative abundance) before any aggregation or ranking. Row-wise proportions are then computed so each bar sums to 100\\%.
+(row-relative abundance) before any aggregation or ranking. Row-wise proportions are then computed so each bar sums to 100\%.
 When \code{ignore_normalization = TRUE}, the data are plotted as supplied
 and the y-axis label should be interpreted accordingly.
 
@@ -270,6 +276,20 @@ converted to relative abundances before averaging, the group bars are the
 mean composition of the samples in that group and the selected top
 features are identical in both panels.
 }
+\note{
+The data each plot needs. \code{x} has samples in rows and features in
+columns; \code{metadata} has one row per sample in the same order.\tabular{lll}{
+   \strong{Bars} \tab \strong{Arguments} \tab \strong{Data needed in \code{x}} \cr
+   Each sample \tab \code{show_x_as} (sample IDs) \tab Proportions (rows sum to 1) \cr
+   Samples in brackets \tab \code{group_brackets} \tab As above \cr
+   Each group \tab \code{group_aggregate = TRUE} \tab Raw counts \cr
+   Values as supplied \tab \code{ignore_normalization = TRUE} \tab Any values, e.g. CLR \cr
+}
+
+
+With \code{group_aggregate = TRUE}, \code{show_x_as} names the group
+column instead.
+}
 \examples{
 set.seed(42)
 counts <- as.data.frame(matrix(sample(0:500, 10 * 6, TRUE), 10,
@@ -277,20 +297,16 @@ counts <- as.data.frame(matrix(sample(0:500, 10 * 6, TRUE), 10,
 meta <- data.frame(SampleID = paste0("S", 1:10),
                    Group    = rep(c("Control", "Treatment"), each = 5))
 
-# Group-aggregated relative abundance (raw counts are normalized)
 plot_relabund(counts, metadata = meta, show_x_as = "Group",
               group_aggregate = TRUE, limit = 4L)
 
-# Individual samples with group brackets
 plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
               group_aggregate = FALSE,
               group_brackets = Group ~ c("Control", "Treatment"), limit = 4L)
 
-# Individual samples plus a group-average panel with one shared legend
 plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
               group_brackets = Group ~ c("Control", "Treatment"),
               group_panel = TRUE, limit = 4L, sort = "high")
-
 }
 \references{
 Aitchison J (1982). The statistical analysis of compositional data.

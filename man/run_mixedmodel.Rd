@@ -44,7 +44,8 @@ timepoint). Used for structuring summaries and downstream visualizations.
 Defaults to \code{NULL}.}
 
 \item{p_adjust_method}{A character string specifying the p-value adjustment
-method for the combined fixed effects summary. Passed to
+method for the combined tables (\code{combined_fixed_effects} and
+\code{combined_anova}). Passed to
 \code{\link[stats]{p.adjust}}. One of \code{"holm"}, \code{"hochberg"},
 \code{"hommel"}, \code{"bonferroni"}, \code{"BH"}, \code{"BY"},
 \code{"fdr"}, or \code{"none"}. Default is \code{"BH"}.}
@@ -66,6 +67,9 @@ One entry per feature in \code{x}. Each is a list with:
 \item{\code{status}}{Character string - \code{"success"} or failure reason.}
 \item{\code{model}}{Fitted \code{lmerModLmerTest} object or \code{NULL}.}
 \item{\code{fixed_effects}}{Data frame of fixed effects.}
+\item{\code{anova}}{Data frame of omnibus F-tests, one row per term:
+\code{Term}, \code{Num. df}, \code{Den. df}, \code{F},
+\code{p-value}.}
 \item{\code{random_effects}}{From \code{\link[lme4]{VarCorr}}.}
 \item{\code{n_subjects}}{Integer.}
 \item{\code{n_obs}}{Integer.}
@@ -83,7 +87,12 @@ A list of plotting data:
 }
 }
 \item{\code{combined_fixed_effects}}{
-Data frame combining fixed effects from all successful models.
+Data frame combining fixed effects from all successful models, with
+adjusted p-values and significance codes.
+}
+\item{\code{combined_anova}}{
+Data frame combining the omnibus F-tests of all successful models,
+with adjusted p-values and significance codes.
 }
 \item{\code{parameters}}{
 List of input parameters for reproducibility.
@@ -119,14 +128,23 @@ extracted and stored to support downstream visualization:
 \item \strong{Residuals vs. Fitted}: raw residuals and fitted values.
 \item \strong{Q-Q plot}: standardized residuals and theoretical quantiles.
 \item \strong{Observed vs. Predicted}: response vector alongside fitted values.
-\item \strong{Effect plots}: fixed effect estimates with 95\\% Wald CIs.
+\item \strong{Effect plots}: fixed effect estimates with 95\% CIs.
 \item \strong{Random effects (caterpillar)}: conditional modes and
 conditional standard deviations per random effect grouping factor.
 }
 
-Adjusted p-values in \code{Combined_Fixed_Effects_Summary} are computed
-separately within each unique fixed effect term across all features, using
-the method specified in \code{p_adjust_method}.
+\strong{Confidence intervals and omnibus tests.} The 95\% confidence
+interval of a coefficient is \eqn{\hat\beta \pm t_{0.975,\nu} SE}, with
+\eqn{\nu} the Satterthwaite degrees of freedom of its t-test, so the
+interval excludes zero exactly when the p-value is below .05. A factor with
+more than two levels has one coefficient per non-reference level;
+\code{combined_anova} tests each term as a whole (Type III F-test with
+Satterthwaite degrees of freedom; Kuznetsova et al., 2017), which is the
+test to report for such a factor or an interaction.
+
+Adjusted p-values in \code{combined_fixed_effects} and
+\code{combined_anova} are computed separately within each term across all
+features, using the method specified in \code{p_adjust_method}.
 
 \strong{Dyads.} A random intercept forces the correlation within a cluster
 to be zero or positive. In two-member clusters, such as couples or
@@ -137,6 +155,21 @@ which can make tests too liberal or too conservative (Kenny et al., 2006;
 Loeys and Molenberghs, 2013). For dyadic data, \code{\link{run_apim}} (with
 \code{family = "gaussian"} for continuous features) estimates the
 within-dyad correlation without this restriction.
+}
+\note{
+The data each design needs. \code{x} holds the numeric features (one model
+per column) and \code{metadata} the formula variables, with one row per
+observation in the same order (long format).
+
+\tabular{lll}{
+\strong{Design} \tab \strong{Formula, e.g.} \tab \strong{Data needed} \cr
+Repeated measures \tab \code{.feature ~ time + (1 | id)} \tab One row per subject and time \cr
+Groups over time \tab \code{.feature ~ arm * time + (1 | id)} \tab Each subject in one arm \cr
+Random slopes \tab \code{.feature ~ time + (time | id)} \tab 3 or more times per subject \cr
+Clustered or nested \tab \code{.feature ~ arm + (1 | site/id)} \tab A column per nesting level \cr
+}
+
+Random slopes need a numeric \code{time}.
 }
 \examples{
 \dontshow{if (requireNamespace("lmerTest", quietly = TRUE)) withAutoprint(\{ # examplesIf}

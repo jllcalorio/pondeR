@@ -5,13 +5,21 @@ Authors@R:
     person("John Lennon", "Calorio", , "jllcalorio@gmail.com", role = c("aut", "cre"))
 Description: Generate publication-ready statistical tables and figures
     with minimal code. Provides descriptive summary tables, automatic
-    selection of group-difference and association tests with effect sizes
-    and post hoc comparisons, correlation analysis, receiver operating
-    characteristic curves, logistic regression with optional Firth
+    selection of group-difference and association tests with post hoc
+    comparisons and effect sizes, labelled with the benchmarks of Cohen
+    (1988) and Chen, Cohen and Chen (2010) <doi:10.1080/03610911003650383>,
+    correlation analysis and the comparison of correlations between groups,
+    receiver operating characteristic curves, linear regression with
+    assumption checks, logistic regression with optional Firth
     correction (Firth, 1993) <doi:10.1093/biomet/80.1.27>, penalized
     regression (Friedman, Hastie and Tibshirani, 2010)
     <doi:10.18637/jss.v033.i01>, linear mixed-effects models (Bates et al.,
-    2015) <doi:10.18637/jss.v067.i01>, actor-partner interdependence models
+    2015) <doi:10.18637/jss.v067.i01>, generalized linear mixed models for
+    blocked experiments, generalized estimating equations for repeated
+    measurements with the small-sample correction of Mancl and DeRouen (2001)
+    <doi:10.1111/j.0006-341X.2001.00126.x>, Kaplan-Meier, log-rank and Cox
+    proportional-hazards analysis of time-to-event data, actor-partner
+    interdependence models
     for dyadic data fitted by generalized estimating equations (Loeys et al.,
     2014) <doi:10.1111/pere.12028>, principal component and principal
     coordinate analysis with permutational multivariate analysis of variance
@@ -50,19 +58,23 @@ Imports:
     rstatix,
     stats,
     tools,
-    utils
+    utils,
+    withr
 Suggests:
     anthro,
     anthroplus,
     ape,
+    bslib,
     caret,
     contentValidity,
     data.table,
-    dimsprepr,
+    dimsprepr (>= 1.0.0),
+    DT,
     foreach,
     ggdendro,
     ggtext,
     glmnet,
+    htmltools,
     htmlwidgets,
     irrCAC,
     knitr,
@@ -73,15 +85,17 @@ Suggests:
     plotly,
     polycor,
     quarto,
+    readxl,
     rmarkdown,
     ropls,
+    shiny,
+    survival,
     testthat (>= 3.0.0),
-    vegan,
-    withr
+    vegan
 VignetteBuilder:
     knitr
 Config/testthat/edition: 3
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)

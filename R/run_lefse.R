@@ -4,50 +4,79 @@
 #' between classes (e.g., biomarkers) with effect size estimation.
 #'
 #' @param x A data frame or matrix of features (samples x features). Should be
-#'   relative abundance data (proportions summing to 1 per sample).
+#'   relative abundances, each sample scaled to the same total (see Note).
 #' @param metadata A data frame containing sample metadata. Must include the
 #'   column specified by \code{class} and optionally \code{subclass}.
 #' @param class A single character string specifying the column name in \code{metadata}
 #'   that defines the main classes for comparison (e.g., disease status).
 #' @param subclass Optional. A single character string specifying the column name
-#'   in \code{metadata} that defines subclasses (e.g., age groups, gender) for
-#'   stratified analysis. If provided, the analysis is performed within each subclass.
+#'   in \code{metadata} that defines subclasses (e.g., age groups, gender)
+#'   nested within the classes. A feature must then differ consistently
+#'   between every subclass of one class and every subclass of another.
 #' @param alpha Numeric value between 0 and 1 specifying the significance level
 #'   for the Kruskal-Wallis test (default: 0.05).
-#' @param wilcox_alpha Numeric value between 0 and 1 specifying the significance
-#'   level for the pairwise Wilcoxon test (default: 0.05).
+#' @param wilcox_alpha Numeric value between 0 and 1 specifying the one-sided
+#'   significance level of the pairwise Wilcoxon tests (default: 0.05).
 #' @param lda_threshold Numeric value specifying the threshold on the absolute
 #'   logarithmic LDA score for discriminative features (default: 2.0).
 #' @param verbose Logical indicating whether to print progress messages (default: FALSE).
 #' @return A list of class \code{\link{run_lefse}} containing:
-#'   \item{lda}{A data frame with \code{Feature}, one \code{Mean (<class>)} column
-#'     per class, and \code{LDA score}.}
+#'   \item{lda}{A data frame of the features that pass both tests, with
+#'     \code{Feature}, \code{Enriched in} (the class with the highest mean),
+#'     one \code{Mean (<class>)} column per class, and \code{LDA score}.}
 #'   \item{summary_table}{A report-ready data frame of the discriminative
-#'     features: the columns of \code{lda} plus \code{p-value}, ordered by LDA
-#'     score.}
+#'     features: the columns of \code{lda} plus the Kruskal-Wallis
+#'     \code{p-value}, ordered by LDA score. Plot it with
+#'     \code{\link{plot_lefse}}.}
 #'   \item{parameters}{A list of the parameters used in the analysis.}
 #'   \item{call}{The matched call.}
 #' @details
-#' The LEfSe algorithm consists of three steps:
+#' The LEfSe algorithm consists of three steps (Segata et al., 2011), here
+#' following the defaults of the LEfSe software:
 #' \enumerate{
-#'   \item Kruskal-Wallis test to detect significantly abundant features between classes.
-#'   \item Pairwise Wilcoxon test to check consistency of biological trends
-#'     across subclasses within each class.
-#'   \item Linear Discriminant Analysis to estimate the effect size of each
-#'     significantly abundant feature.
+#'   \item Kruskal-Wallis test of each feature between the classes
+#'     (\code{alpha}).
+#'   \item Pairwise Wilcoxon tests for consistency: for each pair of classes,
+#'     every subclass of one class is compared with every subclass of the
+#'     other (without \code{subclass}, each class is its own subclass). When
+#'     both subclasses have at least 10 samples, the two-sided Wilcoxon
+#'     p-value must be below \code{2 * wilcox_alpha} (the direction is
+#'     checked separately, so this is a one-sided test at
+#'     \code{wilcox_alpha}); smaller subclasses are compared by their medians
+#'     only. All comparisons must agree in direction. A feature passes when
+#'     one class differs in this way from every other class (LEfSe's
+#'     "one-against-all" rule; with two classes, the two must differ).
+#'   \item Linear discriminant analysis to estimate the effect size of each
+#'     feature that passes both tests.
 #' }
 #' The LDA score of each feature is
-#' \eqn{\log_{10}\{1 + (|\Delta\bar{x}| + |w \cdot \Delta LD|)/2\}}, where
-#' \eqn{\Delta\bar{x}} is the largest difference in class means, \eqn{w} the
-#' unit-length first linear-discriminant coefficient
-#' (\code{\link[MASS]{lda}}) and \eqn{\Delta LD} the class separation along
-#' that discriminant (Segata et al., 2011). Unlike the original LEfSe, the
-#' LDA is fitted once (no bootstrap).
+#' \eqn{\log_{10}\{1 + \max_{a,b}(|\bar{x}_a - \bar{x}_b| + |w| \, |\bar{L}_a - \bar{L}_b|)/2\}},
+#' the maximum over pairs of classes \eqn{a, b}, where \eqn{\bar{x}} are the
+#' class means of the feature, \eqn{w} its coefficient in the unit-length
+#' first linear discriminant (\code{\link[MASS]{lda}}) and \eqn{\bar{L}} the
+#' class means along that discriminant. Unlike the LEfSe software, the LDA is
+#' fitted once (no bootstrap), and features that are constant within every
+#' class get a zero coefficient (LEfSe adds random noise to them).
 #'
 #' Scores depend on the scale of \code{x}. Original LEfSe scales each
 #' sample's relative abundances to sum to \eqn{10^6}; do the same (e.g.
 #' \code{x / rowSums(x) * 1e6}) for the default \code{lda_threshold = 2} to
 #' be meaningful. Higher values are assumed to indicate higher abundance.
+#' @note
+#' The data each design needs:
+#'
+#' | **Design** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Classes | `class` | 2 or more classes in `metadata` |
+#' | Classes with subclasses | `class`, `subclass` | Subclasses, e.g. sex, within each class |
+#'
+#' \code{x} holds non-negative relative abundances, samples in rows and
+#' features in columns; scale each sample to sum to 1e6
+#' (\code{x / rowSums(x) * 1e6}) for the default \code{lda_threshold = 2}.
+#' \code{metadata} has one row per sample in the same order. The Wilcoxon
+#' tests need 10 or more samples per subclass; smaller subclasses are
+#' compared by their medians only.
+#'
 #' @references
 #' Segata N, Izard J, Waldron L, et al. (2011). Metagenomic biomarker
 #'   discovery and explanation. \emph{Genome Biology}, 12(6), R60.
@@ -68,10 +97,10 @@
 #' meta <- data.frame(Group = rep(c("Control", "Case"), each = 20))
 #' x$taxon1[meta$Group == "Case"] <- x$taxon1[meta$Group == "Case"] + 30
 #'
-#' rel <- x / rowSums(x) * 1e6   # LEfSe scale
-#' res <- run_lefse(rel, meta, class = "Group", verbose = FALSE)
+#' rel <- x / rowSums(x) * 1e6
+#' res <- run_lefse(rel, meta, class = "Group")
 #' res$summary_table
-#'
+#' plot_lefse(res)
 #' @encoding UTF-8
 #' @export
 run_lefse <- function(x,
@@ -143,7 +172,8 @@ run_lefse <- function(x,
   
   # Check for missing values
   if (any(is.na(x))) {
-    warning("Input data contains missing values. Consider imputation before running LEfSe.", call. = FALSE)
+    warning("Input data contains missing values, so the LDA scores use the class-mean differences only. ",
+            "Consider imputation before running LEfSe.", call. = FALSE)
   }
   
   # Check for negative values (relative abundances should be non-negative)
@@ -195,61 +225,44 @@ run_lefse <- function(x,
     ), class = "run_lefse"))
   }
   
-  # Step 2: Pairwise Wilcoxon test for subclass consistency (if subclass provided)
-  msg("Step 2: Pairwise Wilcoxon test for subclass consistency...")
-  wilcox_pass <- rep(TRUE, ncol(x))  # Initialize all as TRUE
-  
-  if (!is.null(subclass) && any(!is.na(subclass_vec))) {
-    # Get unique subclasses
-    unique_subclasses <- unique(subclass_vec[!is.na(subclass_vec)])
-    msg("  Checking consistency across subclasses: ", paste(unique_subclasses, collapse = ", "))
-    
-    # For each feature passing KW, check pairwise Wilcoxon within each main class
-    for (feat_idx in which(kw_sig)) {
-      feature_vals <- x[, feat_idx]
-      passed <- TRUE
-      
-      # For each main class
-      unique_classes <- unique(class_vec[!is.na(class_vec)])
-      for (cl in unique_classes) {
-        cl_mask <- (class_vec == cl) & !is.na(class_vec)
-        if (sum(cl_mask) < 2) next  # Need at least 2 samples
-        
-        # Get subclass values for this class
-        cl_feature <- feature_vals[cl_mask]
-        cl_subclass <- subclass_vec[cl_mask]
-        
-        # Check each pair of subclasses
-        sub_classes <- unique(cl_subclass[!is.na(cl_subclass)])
-        if (length(sub_classes) >= 2) {
-          # Perform pairwise Wilcoxon tests
-          for (i in 1:(length(sub_classes)-1)) {
-            for (j in (i+1):length(sub_classes)) {
-              sub1_mask <- (cl_subclass == sub_classes[i]) & !is.na(cl_subclass)
-              sub2_mask <- (cl_subclass == sub_classes[j]) & !is.na(cl_subclass)
-              
-              if (sum(sub1_mask) >= 2 && sum(sub2_mask) >= 2) {
-                # Wilcoxon rank sum test
-                wilcox_p <- tryCatch({
-                  wilcox.test(cl_feature[sub1_mask], cl_feature[sub2_mask])$p.value
-                }, error = function(e) NA)
-                
-                if (!is.na(wilcox_p) && (wilcox_p >= wilcox_alpha)) {
-                  passed <- FALSE
-                  break
-                }
-              }
-            }
-            if (!passed) break
-          }
-        }
-        if (!passed) break
-      }
-      wilcox_pass[feat_idx] <- passed
+  # Step 2, as in the LEfSe software (Segata et al., 2011): for each pair of
+  # classes, every subclass of one class is compared with every subclass of
+  # the other (each class is its own subclass when `subclass` is NULL). When
+  # both subclasses have at least 10 samples, the Wilcoxon test must give
+  # p < 2 * wilcox_alpha (the direction is checked separately, so this is a
+  # one-sided test at wilcox_alpha); smaller subclasses are compared by their
+  # medians only. All comparisons must agree in direction, and after the
+  # first one the medians must differ. A feature passes when one class
+  # differs from every other class (LEfSe's default one-against-all rule).
+  msg("Step 2: pairwise Wilcoxon tests between the subclasses of different classes...")
+  wilcox_pass <- rep(FALSE, ncol(x))
+  cls     <- levels(factor(class_vec))
+  sub_key <- paste(class_vec, if (is.null(subclass)) "" else subclass_vec, sep = "\r")
+  subs    <- lapply(stats::setNames(cls, cls), function(cl)
+    unique(sub_key[!is.na(class_vec) & class_vec == cl]))
+  pair_differs <- function(v, c1, c2) {
+    dir <- NA
+    for (s1 in subs[[c1]]) for (s2 in subs[[c2]]) {
+      a <- stats::na.omit(v[sub_key == s1])
+      b <- stats::na.omit(v[sub_key == s2])
+      if (!length(a) || !length(b)) next
+      if (length(unique(c(a, b))) == 1L) return(FALSE)
+      sig <- min(length(a), length(b)) < 10L ||
+        isTRUE(suppressWarnings(stats::wilcox.test(a, b)$p.value) < 2 * wilcox_alpha)
+      if (!sig) return(FALSE)
+      lower <- stats::median(a) < stats::median(b)
+      if (is.na(dir)) dir <- lower
+      else if (lower != dir || stats::median(a) == stats::median(b)) return(FALSE)
     }
-    
-    msg("  Features passing Wilcoxon test: ", sum(wilcox_pass & kw_sig, na.rm = TRUE))
+    !is.na(dir)
   }
+  cl_pairs <- utils::combn(cls, 2L, simplify = FALSE)
+  for (j in which(kw_sig)) {
+    d <- vapply(cl_pairs, function(p) pair_differs(x[[j]], p[1L], p[2L]), logical(1))
+    wilcox_pass[j] <- any(vapply(cls, function(k)
+      all(d[vapply(cl_pairs, function(p) k %in% p, logical(1))]), logical(1)))
+  }
+  msg("  Features passing the Wilcoxon step: ", sum(wilcox_pass))
   
   # Features passing both tests
   final_sig <- kw_sig & wilcox_pass
@@ -302,78 +315,40 @@ run_lefse <- function(x,
     ), class = "run_lefse"))
   }
   
-  # Simple LDA implementation using MASS::lda if available, otherwise manual
-  lda_results <- tryCatch({
-    
-    xm <- as.matrix(lda_features)
-    lda_obj <- MASS::lda(x = xm, grouping = factor(lda_class))
-
-    # Class means: classes x features (matrix even when there is one feature)
-    means <- do.call(rbind, lapply(unique_classes, function(cl)
-      colMeans(xm[lda_class == cl, , drop = FALSE], na.rm = TRUE)))
-
-    # LEfSe effect size (Segata et al. 2011; as in Bioconductor 'lefser'):
-    # unit LD1 coefficients scaled by the class separation along LD1, averaged
-    # with the class-mean difference, then log10(1 + |.|).
-    # ponytail: single LDA fit, no bootstrap; multi-class uses the max pairwise
-    # range. Upgrade path: LEfSe's 30-round bootstrap of the LDA coefficients.
-    w      <- lda_obj$scaling[, 1]
-    w_unit <- w / sqrt(sum(w^2))
-    ld     <- as.vector(xm %*% w_unit)
-    ld_sep <- diff(range(tapply(ld, lda_class, mean)))
-    coeff  <- abs(w_unit * ld_sep); coeff[is.na(coeff)] <- 0
-    gm     <- apply(means, 2, function(m) diff(range(m)))
-
-    lda_df <- data.frame(feature = colnames(xm), stringsAsFactors = FALSE)
-    for (i in seq_along(unique_classes))
-      lda_df[[paste0("mean_", unique_classes[i])]] <- means[i, ]
-    lda_df$lda_score <- log10(1 + (gm + coeff) / 2)
-
-    lda_df
-  }, error = function(e) {
-    warning("LDA failed: ", e$message, ". Using effect size based on fold changes.", call. = FALSE)
-    # Fallback: compute effect size as log2(fold change) between group means
-    lda_df <- data.frame(
-      feature = colnames(lda_features),
-      stringsAsFactors = FALSE
-    )
-    
-    # Calculate mean for each class
-    class_means <- do.call(cbind, lapply(unique_classes, function(cl) {
-      colMeans(lda_features[lda_class == cl, , drop = FALSE], na.rm = TRUE)
-    }))
-    colnames(class_means) <- unique_classes
-    
-    # Add to dataframe
-    for (cl in unique_classes) {
-      lda_df[[paste0("mean_", cl)]] <- class_means[, cl]
-    }
-    
-    # Compute effect size as max(abs(log2(fold change))) between any two classes
-    effect_sizes <- apply(lda_features, 2, function(feature_vals) {
-      # Get means for each class
-      means <- tapply(feature_vals, lda_class, mean, na.rm = TRUE)
-      # Compute all pairwise log2 fold changes
-      fc_vals <- c()
-      if (length(means) >= 2) {
-        for (i in 1:(length(means)-1)) {
-          for (j in (i+1):length(means)) {
-            if (means[i] > 0 && means[j] > 0) {
-              fc_vals <- c(fc_vals, abs(log2(means[i] / means[j])))
-            }
-          }
-        }
-      }
-      if (length(fc_vals) > 0) {
-        max(fc_vals, na.rm = TRUE)
-      } else {
-        0
-      }
-    })
-    
-    lda_df$lda_score <- effect_sizes
-    lda_df
-  })
+  # LEfSe effect size (Segata et al., 2011): for each pair of classes, the
+  # mean of the class-mean difference and of the unit first linear
+  # discriminant coefficient times the separation of the two classes along
+  # it; the score is log10(1 + the largest of these over the pairs).
+  # simplified: one LDA fit, without LEfSe's 30 bootstrap rounds (upgrade
+  # path: average the pair scores over bootstrap subsamples). Features that
+  # are constant within every class, which MASS::lda() cannot use (LEfSe
+  # jitters them), get a zero coefficient, as do all features if the LDA fails.
+  xm    <- as.matrix(lda_features)
+  grp   <- factor(lda_class)
+  means <- do.call(rbind, lapply(levels(grp), function(cl)
+    colMeans(xm[grp == cl, , drop = FALSE], na.rm = TRUE)))
+  rownames(means) <- levels(grp)
+  w_unit <- numeric(ncol(xm))
+  usable <- !anyNA(xm) &
+    apply(xm - apply(xm, 2, function(v) stats::ave(v, grp)), 2, stats::sd) >= 1e-4
+  if (any(usable)) {
+    tryCatch({
+      # as in LEfSe, collinearity warnings (more features than samples) are muted
+      w <- suppressWarnings(MASS::lda(x = xm[, usable, drop = FALSE], grouping = grp))$scaling[, 1]
+      w_unit[usable] <- w / sqrt(sum(w^2))
+    }, error = function(e)
+      warning("LDA failed (", conditionMessage(e), "); LDA scores use the class-mean ",
+              "differences only.", call. = FALSE))
+  }
+  ld_mean <- tapply(as.vector(xm %*% w_unit), grp, mean)
+  pair_score <- vapply(utils::combn(levels(grp), 2L, simplify = FALSE), function(p)
+    (abs(means[p[1L], ] - means[p[2L], ]) + abs(w_unit) * abs(ld_mean[[p[1L]]] - ld_mean[[p[2L]]])) / 2,
+    numeric(ncol(xm)))
+  lda_results <- data.frame(feature = colnames(xm),
+                            enriched = levels(grp)[apply(means, 2, which.max)],
+                            stringsAsFactors = FALSE)
+  for (cl in levels(grp)) lda_results[[paste0("mean_", cl)]] <- means[cl, ]
+  lda_results$lda_score <- log10(1 + apply(matrix(pair_score, nrow = ncol(xm)), 1, max))
   
   # Filter by LDA threshold
   lda_significant <- lda_results$lda_score >= lda_threshold
@@ -393,6 +368,7 @@ run_lefse <- function(x,
   .report_names <- function(d) {
     nm <- names(d)
     nm[nm == "feature"]   <- "Feature"
+    nm[nm == "enriched"]  <- "Enriched in"
     nm[nm == "lda_score"] <- "LDA score"
     nm[nm == "pvalue"]    <- "p-value"
     is_mean <- startsWith(nm, "mean_")
@@ -412,7 +388,8 @@ run_lefse <- function(x,
       subclass = subclass,
       alpha = alpha,
       wilcox_alpha = wilcox_alpha,
-      lda_threshold = lda_threshold
+      lda_threshold = lda_threshold,
+      classes = levels(grp)
     ),
     call = match.call()
   )

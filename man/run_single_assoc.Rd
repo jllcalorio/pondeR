@@ -18,9 +18,12 @@ stratified analysis. If provided, tests are run within each level of each subgro
 \item{force_categorical}{A character vector of column names that should be
 treated as categorical even if they are stored as other types (e.g., integers).}
 
-\item{...}{Additional parameters passed forward to both \code{\link{binom.test}}
-and \code{\link{chisq.test}} (e.g., \code{p} for null hypothesis proportions
-or \code{conf.level}).}
+\item{...}{Additional arguments for \code{\link{binom.test}} (e.g.
+\code{conf.level}, \code{alternative}) or \code{\link{chisq.test}} (e.g.
+\code{simulate.p.value}); each test receives the arguments it accepts.
+The null proportion \code{p} goes to the binomial test when it is a
+single number, and to the goodness-of-fit test of a variable with as many
+levels as \code{p} has values.}
 }
 \value{
 A list with the following components:
@@ -29,7 +32,8 @@ A list with the following components:
 Columns are \code{Variable}, \code{Test}, \code{Proportion} (estimated
 proportion for binomial tests), \code{95\% CI lower}, \code{95\% CI upper}
 (binomial tests), \code{Statistic} (e.g. chi-squared value),
-\code{p-value}, \code{Note} and \code{Interpretation}, preceded by
+\code{p-value}, \code{ES measure}, \code{ES}, \code{Magnitude},
+\code{Note} and \code{Interpretation}, preceded by
 \code{Subgroup} and \code{Level} when \code{subgroup} is used.
 For tests where a specific metric is not applicable, its column will contain \code{NA}.
 \item \code{raw_results}: A named list containing the full test objects
@@ -42,20 +46,43 @@ to assess the distribution of levels. It automatically applies \code{\link{binom
 for binomial variables (exactly 2 levels) and \code{\link{chisq.test}} for multinomial
 variables (> 2 levels).
 }
+\details{
+\strong{Effect sizes.} The binomial test reports Cohen's h, the distance
+between the observed proportion \eqn{p} and the null proportion
+\eqn{p_0} (\code{p} in \code{...}, default 0.5) on the arcsine scale,
+\eqn{h = 2\arcsin\sqrt{p} - 2\arcsin\sqrt{p_0}}. The goodness-of-fit test
+reports Cohen's w, \eqn{w = \sqrt{\chi^2 / n}}. \code{Magnitude} uses the
+benchmarks of Cohen (1988), as in the \pkg{sampsizer} package: h 0.2
+small, 0.5 medium, 0.8 large; w 0.1, 0.3, 0.5. A value within 1\% of a
+benchmark takes its name, a value between two is labelled with both (e.g.
+\code{"small-to-medium"}), and a value below the first is
+\code{"below small"}.
+}
+\note{
+The test each variable gets. Variables are factor, character or logical
+columns with one row per subject (list numeric codes in
+\code{force_categorical}); missing values are ignored.\tabular{lll}{
+   \strong{Levels} \tab \strong{Test} \tab \strong{Null hypothesis} \cr
+   2 \tab Exact binomial test \tab The first level has proportion \code{p} (default 0.5) \cr
+   3 or more \tab Chi-square goodness of fit \tab The levels have proportions \code{p} (default equal) \cr
+}
+
+
+The first level is the first factor level, or the first alphabetically for
+character columns. With \code{subgroup}, each variable is tested within
+every level of each subgroup column.
+}
 \examples{
-# Example 1: Binomial test (exactly 2 levels)
-# Testing if the distribution of 'am' (Transmission) in mtcars is 50/50
 run_single_assoc(mtcars, y = "am", force_categorical = "am")
 
-# Example 2: Chi-squared test (more than 2 levels)
-# Testing if the distribution of 'Species' in iris is uniform
 run_single_assoc(iris, y = "Species")
 
-# Example 3: Subgroup analysis
-# Testing 'am' distribution stratified by 'vs' (Engine shape)
 run_single_assoc(mtcars, y = "am", subgroup = "vs", force_categorical = c("am", "vs"))
 }
 \references{
+Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
+Sciences} (2nd ed.). Lawrence Erlbaum Associates.
+
 Pearson K (1900). On the criterion that a given system of deviations from
 the probable in the case of a correlated system of variables is such that
 it can be reasonably supposed to have arisen from random sampling.

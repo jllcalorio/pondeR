@@ -264,7 +264,7 @@ skinfolds \eqn{\to} mm.
 
 The two WHO packages cover different age windows. The table below shows
 which package supplies the z-score for each index and age group:\tabular{llll}{
-   Index \tab 0 to < 5 years \tab 5 to < 20 years \tab \eqn{\geq} 20 years \cr
+   \strong{Index} \tab \strong{0 to < 5 years} \tab \strong{5 to < 20 years} \tab \strong{\eqn{\geq} 20 years} \cr
    BMIFA \tab \pkg{anthro} (\code{zbmi}) \tab \pkg{anthroplus} (\code{zbfa}) \tab raw BMI \cr
    WFA \tab \pkg{anthro} (\code{zwei}) \tab \pkg{anthroplus} (\code{zwfa}) \tab - \cr
    HFA \tab \pkg{anthro} (\code{zlen}) \tab \pkg{anthroplus} (\code{zhfa}) \tab - \cr
@@ -273,24 +273,6 @@ which package supplies the z-score for each index and age group:\tabular{llll}{
 
 
 All z-scores are stored in a unified \code{Z-score} column in the output.
-}
-
-\subsection{Partial results}{
-
-When a requested index cannot be computed because its required measurement
-column was not supplied, a warning is issued and that index is silently
-skipped. Required columns per index:
-\itemize{
-\item \code{wfa}   - \code{weight_col}
-\item \code{hfa}   - \code{height_col}
-\item \code{wfh}   - \code{weight_col} + \code{height_col}
-\item \code{bmifa} - \code{weight_col} + \code{height_col}
-\item \code{hcfa}  - \code{headcircumference_col}
-\item \code{acfa}  - \code{armcircumference_col}
-\item \code{tsfa}  - \code{tricepskinfold_col}
-\item \code{ssfa}  - \code{subscapularskinfold_col}
-\item \code{bmi}   - \code{weight_col} + \code{height_col}
-}
 }
 
 \subsection{Raw BMI (age-independent)}{
@@ -315,7 +297,7 @@ classified with these adult cut-offs for participants aged
 
 \subsection{WHO nutritional status classifications}{
 \subsection{Birth to 5 years}{\tabular{lll}{
-   Nutritional status \tab Index \tab Threshold \cr
+   \strong{Nutritional status} \tab \strong{Index} \tab \strong{Threshold} \cr
    Obese \tab WFH or BMIFA \tab > +3 SD \cr
    Overweight \tab WFH or BMIFA \tab > +2 SD and \eqn{\leq} +3 SD \cr
    Normal \tab WFH or BMIFA \tab \eqn{\geq} \eqn{-}2 SD and \eqn{\leq} +2 SD \cr
@@ -335,7 +317,7 @@ classified with these adult cut-offs for participants aged
 }
 
 \subsection{5 to 19 years - BMI-for-age only}{\tabular{ll}{
-   Nutritional status \tab Z-score threshold \cr
+   \strong{Nutritional status} \tab \strong{Z-score threshold} \cr
    Obesity \tab > +2 SD \cr
    Overweight \tab > +1 SD and \eqn{\leq} +2 SD \cr
    Normal \tab \eqn{\geq} \eqn{-}2 SD and \eqn{\leq} +1 SD \cr
@@ -355,7 +337,7 @@ message.
 For participants aged 20 years and above, nutritional status is derived from
 the computed BMI value directly (not from a z-score), and is only populated
 when \code{return} includes \code{"bmifa"}.\tabular{ll}{
-   Nutritional status \tab BMI threshold \cr
+   \strong{Nutritional status} \tab \strong{BMI threshold} \cr
    Moderate and severe thinness \tab < 17.0 kg/m\eqn{^2} \cr
    Underweight \tab \eqn{\geq} 17.0 and < 18.5 kg/m\eqn{^2} \cr
    Normal \tab \eqn{\geq} 18.5 and < 25.0 kg/m\eqn{^2} \cr
@@ -369,12 +351,27 @@ when \code{return} includes \code{"bmifa"}.\tabular{ll}{
 
 }
 }
+\note{
+The columns each index needs. Every index also needs \code{sex_col} (m/f
+or male/female, or set \code{male_code} and \code{female_code}) and a
+numeric, non-negative \code{age_col} in \code{age_unit}, with one row per
+person. A requested index whose columns are missing is skipped with a
+warning.\tabular{lll}{
+   \strong{Index (\code{return})} \tab \strong{Columns needed} \tab \strong{Ages with a z-score} \cr
+   \code{"wfa"} \tab \code{weight_col} \tab 0 to 10 years \cr
+   \code{"hfa"} \tab \code{height_col} \tab 0 to 19 years \cr
+   \code{"bmifa"} \tab \code{weight_col}, \code{height_col} \tab 0 to 19 years; BMI classes from 20 \cr
+   \code{"wfh"} \tab \code{weight_col}, \code{height_col} \tab Under 5 years \cr
+   \code{"hcfa"} \tab \code{headcircumference_col} \tab Under 5 years \cr
+   \code{"acfa"}, \code{"tsfa"}, \code{"ssfa"} \tab Arm, triceps or subscapular \tab Under 5 years \cr
+   \code{"bmi"} \tab \code{weight_col}, \code{height_col} \tab Any age: adult BMI classes \cr
+}
+}
 \examples{
 library(pondeR)
 
 if (requireNamespace("anthro", quietly = TRUE)) {
 
-  # --- Synthetic dataset (no external data file required) ----------------
   set.seed(42)
   n <- 50
   children <- data.frame(
@@ -386,7 +383,6 @@ if (requireNamespace("anthro", quietly = TRUE)) {
     oedema   = sample(c("n", "y"), n, replace = TRUE, prob = c(0.95, 0.05))
   )
 
-  # --- Multiple indices - returns a named list ---------------------------
   res <- run_anthroindex(
     x               = children,
     sex_col         = "sex",
@@ -404,7 +400,6 @@ if (requireNamespace("anthro", quietly = TRUE)) {
   head(res$wfa[,  c("Z-score", "Nutritional Status")])
   head(res$bmifa[, c("BMI", "Z-score", "Nutritional Status")])
 
-  # --- Single index - returns a plain data frame -------------------------
   wfa_only <- run_anthroindex(
     x               = children,
     sex_col         = "sex",
@@ -419,7 +414,6 @@ if (requireNamespace("anthro", quietly = TRUE)) {
   )
   head(wfa_only)
 
-  # --- Mixed-age dataset spanning all three age brackets ----------------
   if (requireNamespace("anthroplus", quietly = TRUE)) {
     mixed <- data.frame(
       sex    = c("Male", "Female", "Male"),
@@ -440,7 +434,6 @@ if (requireNamespace("anthro", quietly = TRUE)) {
     bmi_res[, c("age_yr", "BMI", "Z-score", "Nutritional Status")]
   }
 }
-
 }
 \references{
 WHO Multicentre Growth Reference Study Group (2006). \emph{WHO Child Growth

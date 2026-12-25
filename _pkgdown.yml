@@ -82,17 +82,21 @@ reference:
       - starts_with("plot_fcmetric")
       - starts_with("get_volcanodata")
       - starts_with("run_correl")
+      - starts_with("plot_correldiff")
       - starts_with("plot_heatmap")
       - starts_with("plot_dend")
       - starts_with("run_lefse")
 
   - title: "Predictive Modeling & Classification"
     desc: >
+      Linear regression with assumption checks,
       Regularized regression (Ridge, LASSO, and Elastic Net),
       Linear Mixed-Effect Model,
       Actor-Partner Interdependence Model for dyadic data,
       Logistic regression analysis and performance evaluation (AUC/AUROC).
     contents:
+      - starts_with("run_linreg")
+      - starts_with("plot_linreg")
       - starts_with("run_regreg")
       - starts_with("run_mixedmodel")
       - starts_with("plot_mixedmodel")
@@ -102,6 +106,19 @@ reference:
       - starts_with("run_auc")
       - starts_with("plot_oddsratio")
 
+  - title: "Designed Experiments & Time-to-Event Data"
+    desc: >
+      Group comparisons in blocked experiments with binomial or count
+      outcomes (generalized linear mixed models), repeated measurements of
+      the same units (generalized estimating equations), and time until an
+      event (Kaplan-Meier, log-rank, Cox).
+    contents:
+      - starts_with("run_glmm")
+      - starts_with("plot_glmm")
+      - starts_with("run_gee")
+      - starts_with("plot_gee")
+      - starts_with("run_survival")
+      - starts_with("plot_survival")
 
   - title: "Multivariate Exploration and Discrimination"
     desc: >
@@ -137,6 +154,15 @@ reference:
       - starts_with("save_excel")
       - starts_with("save_plots")
       - starts_with("render_metabolomics")
+
+  - title: "Point-and-click apps"
+    desc: >
+      Shiny apps that run the analyses (run_app) and the DIMS metabolomics
+      checks and preprocessing (run_dims_app) without code, export the results
+      to Excel and an HTML report, and write an R script that reproduces them.
+    contents:
+      - run_app
+      - run_dims_app
 
   - title: "Utilities & Helpers"
     desc: >

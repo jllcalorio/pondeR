@@ -14,5 +14,6 @@
 ^CODE_OF_CONDUCT\.md$
 ^Analysis results
 \.xlsx$
-^cran-comments\.md$
 ^run_aipm references$
+^\.claude$
+Rplots\.pdf$

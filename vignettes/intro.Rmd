@@ -38,10 +38,12 @@ knitr::kable(res$posthoc_result[c("Group 1", "Group 2", "Adjusted p-value", "Sig
 
 pondeR accepts a `dimsprepr::run_DIpreprocess()` result directly. The data,
 metadata, group column and QC samples are picked up for you, and QC samples are
-left out of group comparisons.
+left out of group comparisons. To keep the example quick, it uses at most the
+first 300 features of dimsprepr's example data.
 
 ```{r dimsprepr, eval = requireNamespace("dimsprepr", quietly = TRUE), fig.width = 7, fig.height = 5}
-di <- dimsprepr::run_DIpreprocess(dimsprepr::dims_data, dimsprepr::dims_metadata,
+x  <- dimsprepr::dims_data
+di <- dimsprepr::run_DIpreprocess(x[, seq_len(min(ncol(x), 300))], dimsprepr::dims_metadata,
                                   verbose = FALSE)
 di_fc   <- run_foldchange(di)
 di_diff <- run_diff(di, summary_table = TRUE)

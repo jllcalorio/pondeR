@@ -35,6 +35,24 @@ plot_diff(res, outcome = "Sepal.Length")$plots[[1]]
 run_correl(mtcars[c("mpg", "wt", "hp")], summary_table_only = TRUE)
 ```
 
+## Point-and-click apps
+
+```r
+pondeR::run_app()        # the analyses
+pondeR::run_dims_app()   # DIMS metabolomics: quality checks and preprocessing
+```
+
+The pondeR app runs the analyses without code: load a CSV or Excel file, a
+Google Sheets link or a template, choose an analysis, customize and download
+its plots, and download every result in one Excel workbook or HTML report.
+The DIMS app checks raw DIMS data (missing values, QC control charts, quality
+markers, QC PCA), preprocesses them with dimsprepr while comparing methods,
+checks the result before and after, and saves the processed data and the
+result, which the pondeR app opens. Their logs and R scripts reproduce the
+session, and a data fingerprint confirms that the same data are used. The
+apps need shiny, bslib and DT (`install.packages(c("shiny", "bslib", "DT"))`),
+and the DIMS app dimsprepr.
+
 ## Working with dimsprepr
 
 pondeR accepts a [dimsprepr](https://github.com/jllcalorio/dimsprepr)
@@ -81,8 +99,9 @@ as_gt(res$summary_table)
 |:--|:--|
 | Summary tables | `run_summarytable()`, `run_anthroindex()` |
 | Group comparisons | `run_diff()`, `plot_diff()`, `run_foldchange()`, `plot_volcano()`, `plot_fcmetric()`, `run_lefse()` |
-| Associations and correlations | `run_assoc()`, `run_single_assoc()`, `run_correl()`, `plot_heatmap()`, `plot_dend()` |
-| Modelling | `run_logreg()`, `run_regreg()`, `run_mixedmodel()`, `plot_mixedmodel()`, `run_apim()`, `plot_apim()`, `plot_oddsratio()`, `run_auc()` |
+| Associations and correlations | `run_assoc()`, `run_single_assoc()`, `run_correl()`, `run_correldiff()`, `plot_correldiff()`, `plot_heatmap()`, `plot_dend()` |
+| Modelling | `run_linreg()`, `plot_linreg()`, `run_logreg()`, `run_regreg()`, `run_mixedmodel()`, `plot_mixedmodel()`, `run_apim()`, `plot_apim()`, `plot_oddsratio()`, `run_auc()` |
+| Designed experiments and time-to-event | `run_glmm()`, `plot_glmm()`, `run_gee()`, `plot_gee()`, `run_survival()`, `plot_survival()` |
 | Multivariate analysis | `run_pca()`, `run_pls()`, `run_pcoa()`, `plot_score()`, `plot_scree()` |
 | Other figures | `plot_bar()`, `plot_meanmap()`, `plot_multi_y()`, `plot_relabund()` |
 | Content validity | `run_contentvalidity()`, `run_contentvaliditycvr()` |

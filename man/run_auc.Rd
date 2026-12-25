@@ -32,10 +32,15 @@ run_auc(
   xlab_size = NULL,
   ylab_size = NULL,
   legend_size = NULL,
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   min_vip = 1,
   up = 1.5,
   down = 0.6,
   p_value = 0.05,
+  compare = FALSE,
+  p_adjust_method = "holm",
   ...
 )
 }
@@ -150,6 +155,12 @@ it. Default \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 points for the title, subtitle, x-axis label, y-axis label and legend.
 Default \code{NULL} derives each from \code{base_size}.}
 
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
+
 \item{min_vip}{A single numeric value specifying the minimum VIP score for features to be considered.
 Only applied if a \code{\link{run_pls}} object is provided in the \code{x} list. Default \code{1.0}.}
 
@@ -166,6 +177,15 @@ the default is \code{0.6}.}
 \item{p_value}{A single numeric value specifying the maximum acceptable p-value for features.
 Only applied if a \code{\link{run_diff}} object is provided in the \code{x} list. Default \code{0.05}.}
 
+\item{compare}{Logical. If \code{TRUE}, compares the AUCs of every pair of
+predictors with the paired DeLong test (DeLong et al., 1988), on the rows
+complete for both. The number of pairs grows quickly (45 for 10
+predictors), so choose the predictors with \code{include_cols}. Default
+\code{FALSE}.}
+
+\item{p_adjust_method}{Method passed to \code{\link[stats]{p.adjust}} to
+adjust the p-values of the comparisons. Default \code{"holm"}.}
+
 \item{...}{Additional arguments forwarded to \code{pROC::roc()},
 \code{pROC::auc()}, or \code{pROC::ci()}.}
 }
@@ -177,13 +197,19 @@ analysed predictor.}
 \item{\code{auc_table}}{A report-ready \code{data.frame} with columns
 \code{Predictor}, \code{AUC}, the confidence limits (e.g.
 \code{95\% CI lower}, \code{95\% CI upper}), \code{Interpretation}
-(conventional label; see Details) and \code{Direction}. When a
+(conventional label; see Details), \code{Direction}, and \code{Cases}
+and \code{Controls} (the rows used for that predictor). When a
 \code{\link{run_diff}} object with effect sizes is supplied in the
 \code{x} list, \code{ES (95\% CI)} and \code{Magnitude} are added. When
 \code{compute_performance_metrics = TRUE}, \code{Sensitivity},
 \code{Specificity}, \code{PPV}, \code{NPV}, \code{Accuracy},
 \code{Youden index} and \code{Optimal cutoff} are included (all at the
 threshold that maximizes Youden's index: sensitivity + specificity - 1).}
+\item{\code{comparisons}}{When \code{compare = TRUE}, one row per pair
+of predictors: \code{Comparison}, \code{N} (rows complete for both),
+\code{AUC 1}, \code{AUC 2}, \code{Difference} with its confidence
+limits, \code{z}, \code{p-value}, \code{Adjusted p-value} and
+\code{Significance}; otherwise \code{NULL}.}
 \item{\code{plots}}{A named list of \code{ggplot} objects (or
 \code{NULL} when \code{plot = "none"}). The element \code{"combined"}
 is present for combined-mode plots; individual predictor names are used
@@ -221,7 +247,8 @@ significant figures is used.
 
 \strong{AUC interpretation}\cr
 The \code{Interpretation} column of \code{auc_table} labels each AUC
-using the conventional thresholds below. These are only a convention (a
+using the conventional thresholds below (Hosmer et al., 2013). These are
+only a convention (a
 rule of thumb), not a rule; acceptable discrimination depends on the
 clinical or scientific context, and the confidence interval should be
 considered alongside the point estimate.
@@ -236,6 +263,10 @@ considered alongside the point estimate.
 AUC values below 0.5 (possible when \code{direction} is forced) are labelled
 \code{"Worse than chance"}.
 
+\strong{Predictive values}\cr
+PPV, NPV and accuracy use the proportion of cases among the predictor's
+complete rows, so they hold only where the condition has that prevalence.
+
 \strong{Reference line}\cr
 A grey dashed diagonal line representing an AUC of 0.5 (random classifier)
 is always drawn.
@@ -244,72 +275,48 @@ is always drawn.
 For combined plots (\code{plot = "all"}) the legend is positioned at the
 bottom-right inside the plot area by default.
 }
+\note{
+The data each input needs. \code{y} is binary: two categories after
+\code{remove} (the control is \code{set_control}), or 0 (control) and 1
+(case). Predictors are numeric; other columns are skipped.\tabular{lll}{
+   \strong{Input} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   One data frame \tab \code{y} \tab \code{y} and the predictor columns \cr
+   Features and metadata \tab \code{metadata}, \code{y} \tab \code{y} in \code{metadata}; rows in the same order \cr
+   dimsprepr result \tab none \tab \code{y} defaults to its group; QC samples removed \cr
+   List of results \tab \code{x} \tab A dimsprepr result plus filtering results \cr
+   AUC comparisons \tab \code{compare = TRUE} \tab Two or more predictors \cr
+}
+
+
+A dimsprepr result is the output of \code{dimsprepr::run_DIpreprocess()}.
+In a list, \code{\link[=run_pls]{run_pls()}}, \code{\link[=run_foldchange]{run_foldchange()}} and \code{\link[=run_diff]{run_diff()}} results keep
+the features passing \code{min_vip}, \code{up}/\code{down} and
+\code{p_value}.
+}
 \examples{
-## -----------------------------------------------------------------------
-## Example 1 - numeric binary response (0/1), all predictors
-## -----------------------------------------------------------------------
 set.seed(42)
 n  <- 120
-df <- data.frame(
-  group    = sample(0:1, n, replace = TRUE),
-  marker_A = rnorm(n, mean = ifelse(sample(0:1, n, replace = TRUE) == 1, 1, 0)),
-  marker_B = rnorm(n),
-  marker_C = runif(n)
-)
+df <- data.frame(group = rep(0:1, each = n / 2))
+df$marker_A <- rnorm(n, mean = df$group)
+df$marker_B <- rnorm(n, mean = 0.5 * df$group)
+df$marker_C <- runif(n)
 
-res <- run_auc(x = df, y = "group", plot = "none")
-print(res$auc_table)
+res <- run_auc(df, y = "group")
+res$auc_table
 
-## -----------------------------------------------------------------------
-## Example 2 - categorical response, remove one group, combined plot
-## -----------------------------------------------------------------------
-df2 <- data.frame(
-  status   = sample(c("control", "case", "unknown"), n, replace = TRUE),
-  score_1  = rnorm(n),
-  score_2  = rnorm(n)
-)
+run_auc(df, y = "group", include_cols = c("marker_A", "marker_B"),
+        compare = TRUE)$comparisons
 
-res2 <- run_auc(
-  x           = df2,
-  y           = "status",
-  remove      = "unknown",
-  set_control = "control",
-  plot        = "none",
-  compute_ci  = FALSE
-)
-print(res2$auc_table)
+df2 <- data.frame(status  = sample(c("control", "case", "unknown"), n, replace = TRUE),
+                  score_1 = rnorm(n),
+                  score_2 = rnorm(n))
+run_auc(df2, y = "status", remove = "unknown", set_control = "control",
+        compute_ci = FALSE)$auc_table
 
-## -----------------------------------------------------------------------
-## Example 3 - access performance metrics at optimal Youden threshold
-## -----------------------------------------------------------------------
-res3 <- run_auc(
-  x                     = df,
-  y                     = "group",
-  plot                  = "none",
-  compute_performance_metrics = TRUE
-)
-# The auc_table now includes sensitivity, specificity, PPV, NPV, accuracy,
-# Youden index, and optimal threshold values
-head(res3$auc_table[, c("Predictor", "AUC", "Sensitivity", "Specificity",
-                        "PPV", "NPV", "Youden index")])
-
-## -----------------------------------------------------------------------
-## Example 4 - column names with spaces, select top-2 by AUC
-## -----------------------------------------------------------------------
-df4 <- data.frame(
-  `my group`  = sample(0:1, n, replace = TRUE),
-  `feature 1` = rnorm(n, mean = 0.5),
-  `feature 2` = rnorm(n),
-  check.names = FALSE
-)
-
-res4 <- run_auc(
-  x    = df4,
-  y    = "my group",
-  plot = "none"
-)
-print(res4$auc_table)
-
+df4 <- data.frame(`my group`  = df$group,
+                  `feature 1` = rnorm(n, mean = df$group),
+                  check.names = FALSE)
+run_auc(df4, y = "my group", plot = "all")$plots$combined
 }
 \references{
 Robin X, Turck N, Hainard A, et al. (2011). pROC: an open-source package
@@ -320,6 +327,9 @@ DeLong ER, DeLong DM, Clarke-Pearson DL (1988). Comparing the areas under
 two or more correlated receiver operating characteristic curves: a
 nonparametric approach. \emph{Biometrics}, 44(3), 837-845.
 \doi{10.2307/2531595}
+
+Hosmer DW, Lemeshow S, Sturdivant RX (2013). \emph{Applied Logistic
+Regression} (3rd ed.). Wiley. \doi{10.1002/9781118548387}
 
 Youden WJ (1950). Index for rating diagnostic tests. \emph{Cancer}, 3(1),
 32-35.

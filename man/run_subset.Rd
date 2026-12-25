@@ -58,7 +58,8 @@ that define additional grouping strata.}
 \item{left_to_right}{Logical; \code{TRUE} (default). For deterministic col pulls.}
 
 \item{seed}{An integer passed to \code{\link[=set.seed]{set.seed()}} for a reproducible draw. Default
-\code{NULL} leaves the random number generator alone.}
+\code{NULL} leaves the random number generator alone. The seed is set locally,
+so the session's random number stream is unchanged afterwards.}
 }
 \value{
 A named list of class \code{"run_subset"}.
@@ -85,6 +86,17 @@ into a single Cartesian product of categories (e.g.
 equally. This guarantees perfect joint balance.
 }
 }
+\note{
+The data each subset needs:\tabular{lll}{
+   \strong{Subset} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Rows or columns \tab \code{n}, \code{by} \tab Data frame, tibble or matrix \cr
+   Balanced categories \tab \code{match} \tab Categorical columns; rows with \code{NA} dropped \cr
+   Balanced groups \tab \code{match}, \code{group}, \code{balance} \tab Categorical \code{group} columns too \cr
+}
+
+
+Balancing applies to rows only (\code{by = "row"}).
+}
 \examples{
 set.seed(1)
 d <- data.frame(
@@ -96,34 +108,23 @@ d <- data.frame(
 )
 tab <- function(r) with(r$chosen, table(`Age Group`, Sex, Status))
 
-# 1. Simple random subset of 50 rows
 nrow(run_subset(d, n = 50)$chosen)
 
-# 2. Joint Age Group x Sex cells; Status is equal within every cell
-#    (Stunted == Non-stunted in each Age Group x Sex combination), but
-#    different cells may have different sizes.
 tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
                independent = FALSE))
 
-# 3. Default independent = TRUE balances each match column separately and
-#    unions the rows, so the joint cells are NOT guaranteed to be balanced.
 tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status"))
 
-# 4. Flip the direction: within each Status, Age Group x Sex cells are equal
 tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
                independent = FALSE, balance = "within_group"))
 
-# 4b. Fully equal: all Age Group x Sex x Status cells have the same count
 tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
                independent = FALSE, balance = "all"))
 
-# 5. Cap the size; a warning is raised if n cannot be reached
 nrow(run_subset(d, n = 40, match = "Sex", group = "Status")$chosen)
 
-# 6. Deterministic: first rows of each stratum
 run_subset(d, n = 10, match = "Sex", random = FALSE)$chosen
 
-# 7. Column subsetting
 names(run_subset(d, n = 2, by = "col", random = FALSE)$chosen)
 }
 \author{

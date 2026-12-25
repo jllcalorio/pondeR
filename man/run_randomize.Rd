@@ -108,7 +108,8 @@ repeated in the output.}
 
 \item{seed}{A single integer passed to \code{\link[base]{set.seed}} for a
 reproducible draw. Default \code{NULL} leaves the random number generator
-alone.}
+alone. The seed is set locally, so the session's random number stream is
+unchanged afterwards.}
 }
 \value{
 An object of the same class as \code{x}:
@@ -198,55 +199,44 @@ and so on. This mimics a fully randomized layout and avoids order effects in
 downstream analyses.
 }
 }
+\note{
+The data each mode needs:\tabular{lll}{
+   \strong{Mode} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Shuffle or sample \tab \code{n} or \code{p} \tab Data frame, tibble, matrix or vector \cr
+   Stratified sample \tab \code{per_group} \tab Data frame or matrix; categorical group columns \cr
+   Shuffle cell values \tab \code{per} \tab Data frame or matrix \cr
+}
+
+
+Group columns are character, factor or logical. \code{per = "all"} and
+\code{"row"} return mixed-type data as character; \code{"col"} keeps the
+column types.
+}
 \examples{
-## ------------------------------------------------------------------
-## 1. Shuffle all rows (default: p = 1)
-## ------------------------------------------------------------------
 run_randomize(mtcars)
 
-## ------------------------------------------------------------------
-## 2. Sample a fixed number of rows
-## ------------------------------------------------------------------
 run_randomize(mtcars, n = 5)
 
-## ------------------------------------------------------------------
-## 3. Sample a proportion of rows
-## ------------------------------------------------------------------
 run_randomize(mtcars, p = 0.25)
 
-## ------------------------------------------------------------------
-## 4. Sampling with replacement
-## ------------------------------------------------------------------
 run_randomize(mtcars, n = 10, replace = TRUE)
 
-## ------------------------------------------------------------------
-## 5. Randomize a vector
-## ------------------------------------------------------------------
 run_randomize(1:20, n = 8, seed = 42)
 
 run_randomize(c(a = 1, b = 2, c = 3, d = 4), p = 0.5, seed = 7)
 
-## ------------------------------------------------------------------
-## 6. Per-group: single column, explicit n
-## ------------------------------------------------------------------
 run_randomize(
   iris,
   per_group = list(list("Species", n = 10)),
   seed = 2024
 )
 
-## ------------------------------------------------------------------
-## 7. Per-group: single column, explicit p
-## ------------------------------------------------------------------
 run_randomize(
   iris,
   per_group = list(list("Species", p = 0.6)),
   seed = 2024
 )
 
-## ------------------------------------------------------------------
-## 8. Per-group: single column, n/p omitted - falls back to top-level n
-## ------------------------------------------------------------------
 run_randomize(
   iris,
   n = 5,
@@ -254,15 +244,6 @@ run_randomize(
   seed = 2024
 )
 
-## ------------------------------------------------------------------
-## 9. Per-group: two columns, joint = TRUE (default)
-##    Samples n = 2 from every unique cyl x gear combination.
-##    Expected combinations and row counts in mtcars:
-##      4:3 (1), 4:4 (8), 4:5 (2), 6:3 (2), 6:4 (4),
-##      6:5 (1), 8:3 (12), 8:5 (2)
-##    => returns 1+2+2+2+2+1+2+2 = 14 rows
-##       (4:3 and 6:5 are undersized; all their rows are returned)
-## ------------------------------------------------------------------
 mtcars2 <- mtcars
 mtcars2$cyl  <- factor(mtcars2$cyl)
 mtcars2$gear <- factor(mtcars2$gear)
@@ -274,12 +255,6 @@ run_randomize(
   seed = 99
 )
 
-## ------------------------------------------------------------------
-## 10. Per-group: two columns, joint = FALSE, cascading (default)
-##     Step 1 - group by cyl, take n = 2 per level => 6 rows
-##     Step 2 - group by gear, take n = 3 per level from those 6 rows
-##     Final row count depends on how many gear levels survived step 1
-## ------------------------------------------------------------------
 run_randomize(
   mtcars2,
   per_group = list(list(c("cyl", "gear"), n = c(2, 3))),
@@ -288,12 +263,6 @@ run_randomize(
   seed = 99
 )
 
-## ------------------------------------------------------------------
-## 11. Per-group: two columns, joint = FALSE, independent
-##     cyl sampled with n = 2 per level from original data  => row set A
-##     gear sampled with n = 3 per level from original data => row set B
-##     Returns union of A and B (rows qualifying under either column)
-## ------------------------------------------------------------------
 run_randomize(
   mtcars2,
   per_group = list(list(c("cyl", "gear"), n = c(2, 3))),
@@ -302,9 +271,6 @@ run_randomize(
   seed = 99
 )
 
-## ------------------------------------------------------------------
-## 12. Per-group: column name with special characters
-## ------------------------------------------------------------------
 df <- data.frame(
   `Age Group` = c("Young", "Young", "Middle", "Middle", "Old", "Old"),
   Score       = c(80, 85, 70, 75, 90, 95),
@@ -317,11 +283,7 @@ run_randomize(
   seed = 1L
 )
 
-## ------------------------------------------------------------------
-## 13. If both n and p are supplied, n takes priority (with warning)
-## ------------------------------------------------------------------
 run_randomize(iris, n = 10, p = 0.5, seed = 1L)
-
 }
 \author{
 John Lennon L. Calorio

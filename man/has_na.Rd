@@ -29,16 +29,15 @@ considered missing. For tabular inputs the entire table is scanned; for
 vectors or list inputs all elements are scanned after unlisting.
 }
 \examples{
-has_na(c(1, 2, NA, 4))          # TRUE
-has_na(c(1, 2, NaN, 4))         # TRUE
-has_na(c(1, 2, 0, 4))           # FALSE - 0 is not NA
-has_na(c(1, 2, 3))              # FALSE
+has_na(c(1, 2, NA, 4))
+has_na(c(1, 2, NaN, 4))
+has_na(c(1, 2, 0, 4))
+has_na(c(1, 2, 3))
 
 df <- data.frame(x = c(1, NA), y = c(3, 4))
-has_na(df)                       # TRUE
+has_na(df)
 
-has_na(mtcars)                   # FALSE
-
+has_na(mtcars)
 }
 \author{
 John Lennon L. Calorio

@@ -50,7 +50,9 @@ grouping, subgroups, subject IDs). When \code{NULL} (default),
 single data frame holds all columns (see Examples).}
 
 \item{outcome}{A character string or character vector naming the numeric
-outcome variable(s) found in \code{x}.}
+outcome variable(s) found in \code{x}. Missing or \code{NULL}: every
+numeric column of \code{x} except \code{group}, \code{within} and
+\code{subject_id}.}
 
 \item{group}{A character string naming the grouping variable found in
 \code{metadata}. May be \code{NULL} for pure within-subjects designs.}
@@ -73,7 +75,7 @@ non-\code{NULL}): required.
 two groups): optional but strongly recommended. When supplied,
 rows are sorted by subject within each group so that
 \code{group1[i]} and \code{group2[i]} refer to the same subject,
-and subject presence is verified across both groups. Without
+and subjects not measured in both groups are dropped. Without
 \code{subject_id}, row order is assumed to define the pairing
 (a warning is issued).
 }}
@@ -166,7 +168,10 @@ scientific notation, matching \code{\link{run_summarytable}}'s \code{zero_as_exp
 
 \item{verbose}{Logical. Print progress messages. Default \code{FALSE}.}
 
-\item{num_cores}{Integer or \code{"max"}. Default \code{1}.}
+\item{num_cores}{Integer or \code{"max"} (all cores but two). With several
+outcomes, the outcomes are analysed in parallel on this many cores (one
+core per outcome; random streams follow the caller's seed); with one
+outcome, the per-group normality checks are. Default \code{1}.}
 }
 \value{
 When \code{outcome} is a single string, a list of class
@@ -219,8 +224,13 @@ ANOVA-family test is used.
 \item \strong{Normality:} Shapiro-Wilk (n < 50) or Lilliefors (n >= 50)
 under \code{"auto"}. Per-group for 2-group comparisons; on model
 residuals for > 2 groups.
-\item \strong{Homogeneity of Variance:} Levene's test (\code{car});
-falls back to Bartlett's test if \code{car} is unavailable.
+\item \strong{Homogeneity of Variance:} Levene's test centred at the
+median (the Brown-Forsythe variant; \code{car::leveneTest()}). When it
+cannot be computed, unequal variances are assumed (Welch tests).
+\item \strong{Sphericity (RM / mixed ANOVA):} Mauchly's test; with
+\code{correction = "auto"} the Greenhouse-Geisser correction is applied
+to each within-subject effect whose Mauchly p-value is below
+\code{alpha_sphericity}.
 }
 
 \strong{Test Selection Logic (\code{test_type = "auto"}):}
@@ -239,50 +249,62 @@ Tukey HSD (ANOVA), Games-Howell (Welch's ANOVA), Dunn's test
 
 \strong{Effect Sizes:}
 Cohen's d / paired Cohen's d (t-tests), rank-biserial correlation
-(Wilcoxon/Mann-Whitney), eta-squared (ANOVA), epsilon-squared
-(Kruskal-Wallis), generalized or partial eta-squared (RM / Mixed ANOVA).
+(Wilcoxon/Mann-Whitney), eta-squared (ANOVA; Cohen's f is added to the
+interpretation), epsilon-squared (Kruskal-Wallis), generalized or partial
+eta-squared (RM / Mixed ANOVA).
+
+\strong{Effect Size Magnitude:} the absolute estimate is compared with
+the benchmarks of Cohen (1988), as used by the \pkg{sampsizer} package:
+d (also paired d) 0.2 small, 0.5 medium, 0.8 large, extended with 0.01
+very small, 1.2 very large and 2.0 huge (Sawilowsky, 2009); correlations
+(rank-biserial) 0.1, 0.3, 0.5; eta-squared, epsilon-squared and partial or
+generalized eta-squared 0.01, 0.06, 0.14, extended with 0.265 very large
+and 0.5 huge (Sawilowsky's d benchmarks converted). A value within 1\% of
+a benchmark takes its name, a value between two benchmarks is labelled
+with both (e.g. \code{"small-to-medium"}), and a value below the first is
+\code{"below small"} (or \code{"below very small"}).
 
 \strong{Non-Parametric Interpretation (Stochastic Dominance):}
 For non-parametric tests the \code{interpretation} column reads
 "X tends to have larger/smaller values than Y".
 }
 \note{
-\strong{Paired-test workflow:}
-\code{paired = TRUE} applies only to two-group comparisons. When the data
-are in long format (one row per observation, a group column, and a subject
-ID column), pass the data frame as \code{x} (with \code{metadata = NULL}
-or the same frame) and supply \code{subject_id}. The function will sort
-both groups by subject, verify that every subject appears in each group,
-and test normality on the within-subject differences. Example:
-\preformatted{
-  # sleep: 'extra' is outcome, 'group' is the two-level factor,
-  # 'ID' identifies the subject.
-  run_diff(sleep, outcome = "extra", group = "group",
-           paired = TRUE, subject_id = "ID")
+The data each design needs. The \code{outcome} is always numeric. All
+columns may sit in one data frame, or the outcomes in \code{x} and the
+design columns in \code{metadata}, with rows in the same order. Paired and
+repeated designs are in long format.\tabular{lll}{
+   \strong{Design} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   2 independent groups \tab \code{group} \tab One row per subject; 2 \code{group} levels \cr
+   3 or more groups \tab \code{group} \tab One row per subject; 3 or more \code{group} levels \cr
+   2 paired groups \tab \code{paired}, \code{subject_id} \tab One row per subject per group \cr
+   Repeated measures \tab \code{within}, \code{subject_id} \tab One row per subject per \code{within} level \cr
+   Mixed design \tab plus \code{group} \tab As above; each subject in one \code{group} level \cr
 }
-Without \code{subject_id}, pairs are assumed to be defined by row order
-within each group (a warning is emitted). Use \code{within} +
-\code{subject_id} instead of \code{paired} for repeated-measures ANOVA
-(> 2 time points / conditions).
+
+
+Paired groups (\code{paired = TRUE}): with \code{subject_id}, both groups
+are sorted by subject and subjects not measured in both are dropped (with a
+warning); without it, the k-th rows of the two groups form a pair, so both
+groups need the same number of rows (a warning is given). Normality is then
+tested on the within-subject differences (see the second example).
+Repeated measures: subjects without a value at every level of
+\code{within} are dropped. A group with fewer than \code{min_n_threshold}
+(3) observations gives a warning.
 }
 \examples{
-# 3+ groups (auto test selection); x serves as its own metadata
 res_iris <- run_diff(iris, outcome = "Sepal.Length", group = "Species")
 res_iris
 res_iris$posthoc_result
 
-# Paired (with subject alignment)
 run_diff(sleep, outcome = "extra", group = "group",
          paired = TRUE, subject_id = "ID")
 
 \donttest{
-# Several outcomes in one summary table, with separate x and metadata
 outcomes <- c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width")
 res_multi <- run_diff(iris[outcomes], iris["Species"], outcomes, "Species",
                       summary_table = TRUE)
 res_multi$summary_table
 
-# Repeated-measures and mixed ANOVA
 set.seed(1)
 df_long <- data.frame(
   ID        = factor(rep(1:12, each = 3)),
@@ -294,16 +316,30 @@ run_diff(df_long, outcome = "HeartRate", within = "Time", subject_id = "ID")
 run_diff(df_long, outcome = "HeartRate", group = "Group",
          within = "Time", subject_id = "ID")
 }
-
 }
 \references{
 Shapiro SS, Wilk MB (1965). An analysis of variance test for normality
 (complete samples). \emph{Biometrika}, 52(3-4), 591-611.
 \doi{10.1093/biomet/52.3-4.591}
 
+Lilliefors HW (1967). On the Kolmogorov-Smirnov test for normality with
+mean and variance unknown. \emph{Journal of the American Statistical
+Association}, 62(318), 399-402. \doi{10.1080/01621459.1967.10482916}
+
 Levene H (1960). Robust tests for equality of variances. In I. Olkin (Ed.),
 \emph{Contributions to Probability and Statistics} (pp. 278-292).
 Stanford University Press.
+
+Brown MB, Forsythe AB (1974). Robust tests for the equality of variances.
+\emph{Journal of the American Statistical Association}, 69(346), 364-367.
+\doi{10.1080/01621459.1974.10482955}
+
+Mauchly JW (1940). Significance test for sphericity of a normal n-variate
+distribution. \emph{The Annals of Mathematical Statistics}, 11(2),
+204-209. \doi{10.1214/aoms/1177731915}
+
+Greenhouse SW, Geisser S (1959). On methods in the analysis of profile
+data. \emph{Psychometrika}, 24(2), 95-112. \doi{10.1007/BF02289823}
 
 Welch BL (1947). The generalization of 'Student's' problem when several
 different population variances are involved. \emph{Biometrika}, 34(1-2),
@@ -316,6 +352,9 @@ approach. \emph{Biometrika}, 38(3-4), 330-336.
 Mann HB, Whitney DR (1947). On a test of whether one of two random
 variables is stochastically larger than the other. \emph{The Annals of
 Mathematical Statistics}, 18(1), 50-60. \doi{10.1214/aoms/1177730491}
+
+Wilcoxon F (1945). Individual comparisons by ranking methods.
+\emph{Biometrics Bulletin}, 1(6), 80-83. \doi{10.2307/3001968}
 
 Kruskal WH, Wallis WA (1952). Use of ranks in one-criterion variance
 analysis. \emph{Journal of the American Statistical Association},
@@ -334,9 +373,23 @@ Dunn OJ (1964). Multiple comparisons using rank sums. \emph{Technometrics},
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 Sciences} (2nd ed.). Lawrence Erlbaum Associates.
 
+Olejnik S, Algina J (2003). Generalized eta and omega squared statistics:
+measures of effect size for some common research designs.
+\emph{Psychological Methods}, 8(4), 434-447.
+\doi{10.1037/1082-989X.8.4.434}
+
+Sawilowsky SS (2009). New effect size rules of thumb. \emph{Journal of
+Modern Applied Statistical Methods}, 8(2), 597-599.
+\doi{10.22237/jmasm/1257035100}
+
 Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 effect size indices and standardized parameters. \emph{Journal of Open
 Source Software}, 5(56), 2815. \doi{10.21105/joss.02815}
+
+Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
+practical and powerful approach to multiple testing. \emph{Journal of the
+Royal Statistical Society: Series B}, 57(1), 289-300.
+\doi{10.1111/j.2517-6161.1995.tb02031.x}
 }
 \seealso{
 \code{\link[dimsprepr]{run_DIpreprocess}}, \code{\link{run_summarytable}}, \code{\link{get_volcanodata}}

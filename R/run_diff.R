@@ -45,6 +45,9 @@
   use_method <- if (method == "auto") {
     if (n < 50) "shapiro" else "lilliefors"
   } else method
+  # shapiro.test() takes 3 to 5000 values, lillie.test() more than 4
+  if (use_method == "shapiro" && n > 5000) use_method <- "lilliefors"
+  if (use_method == "lilliefors" && n < 5) use_method <- "shapiro"
 
   if (use_method == "shapiro") {
     res   <- stats::shapiro.test(data_vector)
@@ -54,16 +57,6 @@
                 warnings_list = warnings_list))
   }
 
-  # lilliefors
-  if (!requireNamespace("nortest", quietly = TRUE)) {
-    warnings_list <- c(warnings_list,
-      "Package 'nortest' not available. Falling back to Shapiro-Wilk test.")
-    res   <- stats::shapiro.test(data_vector)
-    p_val <- res$p.value
-    return(list(violated = p_val < alpha_normality, p_value = p_val,
-                method = "Shapiro-Wilk test (fallback)", label = label,
-                warnings_list = warnings_list))
-  }
   res   <- nortest::lillie.test(data_vector)
   p_val <- res$p.value
   list(violated = p_val < alpha_normality, p_value = p_val,
@@ -117,7 +110,8 @@
 
 
 # -----------------------------------------------------------------------------
-#' Run variance-homogeneity test (Levene or Bartlett fallback)
+#' Run the variance-homogeneity test (Levene's test centred at the median,
+#' i.e. the Brown-Forsythe variant, car's default)
 #'
 #' @param y Numeric outcome vector.
 #' @param grp Factor grouping vector.
@@ -131,29 +125,18 @@
 .check_variance <- function(y, grp, alpha_variance,
                             verbose, warnings_list) {
 
-  result <- tryCatch({
-    if (requireNamespace("car", quietly = TRUE)) {
-      list(p     = car::leveneTest(y, grp)$`Pr(>F)`[1],
-           name  = "Levene's test")
-    } else {
-      if (verbose)
-        message("Package 'car' not found. Using Bartlett's test.")
-      list(p     = stats::bartlett.test(x = y, g = grp)$p.value,
-           name  = "Bartlett's test")
-    }
-  }, error = function(e) {
-    list(p = 1, name = "Error (assumed homogeneous)")
-  })
-
-  if (result$name == "Error (assumed homogeneous)") {
-    warnings_list <- c(warnings_list,
-                       "Error in variance test. Assuming homogeneity.")
-    if (verbose) message("Error in variance test. Assuming homogeneity.")
+  p <- tryCatch(car::leveneTest(y, grp)$`Pr(>F)`[1], error = function(e) NA_real_)
+  # Without a p-value, assume unequal variances: the Welch tests stay valid
+  # when the variances are equal, the Student tests do not when they differ
+  if (is.na(p)) {
+    msg <- "Levene's test could not be computed; unequal variances assumed (Welch)."
+    warnings_list <- c(warnings_list, msg)
+    if (verbose) message(msg)
   }
 
-  list(p_value       = result$p,
-       test_name     = result$name,
-       violated      = !is.na(result$p) && result$p < alpha_variance,
+  list(p_value       = p,
+       test_name     = "Levene's test",
+       violated      = is.na(p) || p < alpha_variance,
        warnings_list = warnings_list)
 }
 
@@ -448,6 +431,33 @@
 #  SECTION 4 — RM / Mixed-ANOVA helper (unexported)
 # =============================================================================
 
+# Pairwise t-tests for one significant RM / mixed ANOVA effect (one or two
+# factors). Each subject gives one value per cell of the effect (its mean over
+# the other within factors), so a main effect compares marginal means and a
+# two-way interaction compares the levels of one factor (a within factor when
+# there is one) at each level of the other: simple effects, with p-values
+# adjusted within each level. Paired tests match values by subject, not by
+# row order. Expects every subject to have every within cell.
+.rm_posthoc <- function(df, dv, subject, eff, within, p_adjust_method) {
+  target <- c(intersect(eff, within), eff)[1]
+  by     <- setdiff(eff, target)
+  paired <- target %in% within
+  agg <- stats::aggregate(df[dv], df[c(subject, eff)], mean)
+  agg <- agg[do.call(order, unname(agg[c(by, subject, target)])), , drop = FALSE]
+  cm  <- stats::aggregate(agg[dv], agg[c(target, by)], mean)
+  key <- do.call(paste, c(cm[c(target, by)], sep = "\r"))
+  f   <- stats::as.formula(paste0("`", dv, "` ~ `", target, "`"))
+  if (length(by)) agg <- dplyr::group_by(agg, dplyr::across(dplyr::all_of(by)))
+  ph <- as.data.frame(rstatix::pairwise_t_test(agg, f, paired = paired,
+                                               p.adjust.method = p_adjust_method,
+                                               detailed = TRUE))
+  at <- if (length(by)) paste0("\r", ph[[by]]) else ""
+  ph$mean1 <- cm[[dv]][match(paste0(ph$group1, at), key)]
+  ph$mean2 <- cm[[dv]][match(paste0(ph$group2, at), key)]
+  ph$posthoc_test <- if (paired) "Pairwise t-test (paired)" else "Pairwise t-test (independent)"
+  ph
+}
+
 # -----------------------------------------------------------------------------
 #' Execute RM or mixed ANOVA and return a full run_diff-compatible result list
 #'
@@ -480,7 +490,19 @@
     warnings_list <- c(warnings_list, msg)
     if (verbose) message(msg)
   }
-  df_rm <- df_rm[cc_rm, , drop = FALSE]
+  df_rm <- droplevels(df_rm[cc_rm, , drop = FALSE])
+
+  # anova_test() silently drops subjects without a value in every within cell;
+  # drop them here so the post hoc tests and the summary use the same subjects
+  cell     <- interaction(df_rm[within], drop = TRUE)
+  complete <- tapply(cell, df_rm[[subject_id]], function(v) all(levels(cell) %in% v))
+  if (any(!complete, na.rm = TRUE)) {
+    msg <- sprintf("Removing %d subject(s) without a value at every level of %s.",
+                   sum(!complete, na.rm = TRUE), paste(within, collapse = " x "))
+    warnings_list <- c(warnings_list, msg)
+    if (verbose) message(msg)
+    df_rm <- droplevels(df_rm[df_rm[[subject_id]] %in% names(complete)[complete %in% TRUE], , drop = FALSE])
+  }
 
   # Safe internal column name to avoid formula-parsing issues
   safe_outcome         <- ".outcome_internal_"
@@ -530,9 +552,18 @@
     error = function(e) stop("rstatix::anova_test failed: ", e$message)
   )
 
-  aov_tbl <- as.data.frame(
-    rstatix::get_anova_table(aov_res, correction = correction)
-  )
+  aov_tbl <- as.data.frame(rstatix::get_anova_table(
+    aov_res, correction = if (correction == "auto") "none" else correction))
+  # rstatix's own "auto" corrects when Mauchly's p < 0.05; correct each effect
+  # whose p is below alpha_sphericity instead
+  sph_tbl  <- aov_res$`Mauchly's Test for Sphericity`
+  violated <- if (correction == "auto" && !is.null(sph_tbl))
+    as.character(sph_tbl$Effect[!is.na(sph_tbl$p) & sph_tbl$p < alpha_sphericity])
+  if (length(violated)) {
+    gg  <- as.data.frame(rstatix::get_anova_table(aov_res, correction = "GG"))
+    row <- match(violated, aov_tbl$Effect)
+    aov_tbl[row, ] <- gg[match(violated, gg$Effect), names(aov_tbl)]
+  }
 
   # Second effect-size pass when both "ges" and "pes" requested
   if (length(rm_effect_size) == 2) {
@@ -574,8 +605,10 @@
         stringsAsFactors = FALSE
       ))
       if (sph_dec == "VIOLATED") {
-        msg <- sprintf("Sphericity violated for '%s' (Mauchly p = %.4f). GG correction applied.",
-                       sph_eff, sph_p)
+        msg <- sprintf("Sphericity violated for '%s' (Mauchly p = %.4f); %s.", sph_eff, sph_p,
+                       switch(correction, auto = , GG = "Greenhouse-Geisser correction applied",
+                              HF = "Huynh-Feldt correction applied",
+                              "no correction applied (correction = \"none\")"))
         warnings_list <- c(warnings_list, msg)
         if (verbose) message("Warning: ", msg)
       }
@@ -603,15 +636,7 @@
     es_val   <- as.numeric(primary_row[[primary_es_col]])
     es_label <- if (primary_es_col == "ges") "Generalized eta-squared (ges)"
                 else                         "Partial eta-squared (pes)"
-    mag      <- if (es_val >= 0.14) "large" else if (es_val >= 0.06) "medium" else "small"
-    list(
-      estimate  = es_val,
-      ci_low    = NA_real_,
-      ci_high   = NA_real_,
-      magnitude = mag,
-      metric    = es_label,
-      interpretation = sprintf("Effect size: %s (%s = %.3f)", mag, primary_es_col, es_val)
-    )
+    .es_entry(es_val, NA_real_, NA_real_, "eta2", es_label)
   } else NULL
 
   # ---- 5.  Post-hoc ----------------------------------------------------------
@@ -623,35 +648,25 @@
 
     ph_list <- list()
     for (eff in sig_effects) {
-      eff_factors    <- trimws(strsplit(eff, ":")[[1]])
-      within_in_eff  <- intersect(eff_factors, within)
-      between_in_eff <- if (!is.null(group)) intersect(eff_factors, group) else character(0)
-      if (length(within_in_eff) == 0 && length(between_in_eff) == 0) next
+      eff_factors <- trimws(strsplit(eff, ":")[[1]])
+      if (!all(eff_factors %in% c(within, group))) next   # "(Intercept)"
+      if (length(eff_factors) > 2) {
+        warnings_list <- c(warnings_list, sprintf(
+          "No post hoc tests for the interaction '%s'; analyse subsets of the data.", eff))
+        next
+      }
 
-      ph_one <- tryCatch({
-        ph_formula <- stats::as.formula(
-          paste(safe_outcome, "~",
-                paste0("`", if (length(within_in_eff) > 0)
-                               within_in_eff[1] else between_in_eff[1], "`"))
-        )
-        rstatix::pairwise_t_test(
-          data            = df_rm,
-          formula         = ph_formula,
-          paired          = length(within_in_eff) > 0,
-          p.adjust.method = p_adjust_method,
-          detailed        = TRUE
-        ) |> as.data.frame()
-      }, error = function(e) {
-        msg <- paste0("Post-hoc failed for effect '", eff, "': ", e$message)
-        warnings_list <<- c(warnings_list, msg)
-        if (verbose) message(msg)
-        NULL
-      })
+      ph_one <- tryCatch(
+        .rm_posthoc(df_rm, safe_outcome, subject_id, eff_factors, within, p_adjust_method),
+        error = function(e) {
+          msg <- paste0("Post-hoc failed for effect '", eff, "': ", e$message)
+          warnings_list <<- c(warnings_list, msg)
+          if (verbose) message(msg)
+          NULL
+        })
 
       if (!is.null(ph_one) && nrow(ph_one) > 0) {
-        ph_one$effect       <- eff
-        ph_one$posthoc_test <- if (length(within_in_eff) > 0)
-          "Pairwise t-test (paired)" else "Pairwise t-test (independent)"
+        ph_one$effect  <- eff
         ph_list[[eff]] <- ph_one
       }
     }
@@ -687,15 +702,6 @@
                  sprintf("p = %.3f", posthoc_rm$p))
         )
       }
-
-      # marginal means for interpretation
-      mean_tbl <- stats::setNames(
-        as.numeric(tapply(df_rm[[safe_outcome]],
-                          df_rm[[within[1]]], mean, na.rm = TRUE)),
-        levels(as.factor(df_rm[[within[1]]]))
-      )
-      posthoc_rm$mean1 <- mean_tbl[match(posthoc_rm$group1, names(mean_tbl))]
-      posthoc_rm$mean2 <- mean_tbl[match(posthoc_rm$group2, names(mean_tbl))]
 
       posthoc_rm$interpretation <- ifelse(
         !posthoc_rm$significant %in% TRUE,
@@ -741,11 +747,12 @@
   if (verbose) {
     message("\n--- RM/Mixed ANOVA Results ---")
     message(sprintf("Design: %s", test_family))
-    print(aov_tbl)
+    show <- function(d) message(paste(utils::capture.output(print(d)), collapse = "\n"))
+    show(aov_tbl)
     if (!is.null(posthoc_rm) && nrow(posthoc_rm) > 0) {
       message(sprintf("\n--- Post-Hoc (Pairwise t-test, adj: %s) ---", p_adjust_method))
       sig_ph <- posthoc_rm[posthoc_rm$significant %in% TRUE, ]
-      if (nrow(sig_ph) > 0) print(sig_ph) else message("No significant pairwise differences.")
+      if (nrow(sig_ph) > 0) show(sig_ph) else message("No significant pairwise differences.")
     }
   }
 
@@ -798,6 +805,15 @@
 #  SECTION 5 — Effect-size helper (unexported)
 # =============================================================================
 
+# One effect size with its benchmark magnitude (see .es_bench); `extra` is
+# appended inside the brackets of the interpretation.
+.es_entry <- function(est, lo, hi, type, metric, extra = "") {
+  mag <- .es_label(est, type)
+  list(estimate = est, ci_low = lo, ci_high = hi, magnitude = mag, metric = metric,
+       interpretation = sprintf("Effect size: %s (%s = %.3f%s; %s)", mag, metric, est,
+                                extra, .es_source(mag, type)))
+}
+
 # -----------------------------------------------------------------------------
 #' Compute the appropriate effect size for a classical run_diff result
 #'
@@ -824,14 +840,8 @@
                     paired    = is_paired_fam,
                     verbose   = FALSE
                   )
-        interp <- effectsize::interpret(es, rules = "cohen1988")
-        list(estimate  = es$Cohens_d,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = if (is_paired_fam) "Cohen's d (paired)" else "Cohen's d",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation), es$Cohens_d))
+        .es_entry(es$Cohens_d, es$CI_low, es$CI_high, if (is_paired_fam) "dz" else "d",
+                  if (is_paired_fam) "Cohen's d (paired)" else "Cohen's d")
       } else {
         es     <- effectsize::rank_biserial(
                     x       = y[grp == groups[1]],
@@ -839,16 +849,9 @@
                     paired  = is_paired_fam,
                     verbose = FALSE
                   )
-        interp <- effectsize::interpret(es, rules = "funder2019")
-        list(estimate  = es$r_rank_biserial,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = if (is_paired_fam) "Rank-biserial correlation (paired)"
-                         else "Rank-biserial correlation",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation),
-                                      es$r_rank_biserial))
+        .es_entry(es$r_rank_biserial, es$CI_low, es$CI_high, "r",
+                  if (is_paired_fam) "Rank-biserial correlation (paired)"
+                  else "Rank-biserial correlation")
       }
     } else {
       # independent_anova
@@ -858,27 +861,18 @@
             "Eta-squared calculated from standard ANOVA (Welch's ANOVA used for test).")
           stats::aov(y ~ grp)
         } else fitted_model
-        es     <- effectsize::eta_squared(es_model, ci = 0.95, verbose = FALSE)
-        interp <- effectsize::interpret(es, rules = "field2013")
-        list(estimate  = es$Eta2,
-             ci_low    = es$CI_low,
-             ci_high   = es$CI_high,
-             magnitude = as.character(interp$Interpretation),
-             metric    = "Eta-squared",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation), es$Eta2))
+        # Two-sided intervals, like those of d and r (effectsize defaults
+        # to one-sided intervals for squared indices, with upper bound 1)
+        es     <- effectsize::eta_squared(es_model, ci = 0.95, alternative = "two.sided",
+                                          verbose = FALSE)
+        # Cohen's f (f^2 = eta2 / (1 - eta2)) is what G*Power asks for
+        .es_entry(es$Eta2, es$CI_low, es$CI_high, "eta2", "Eta-squared",
+                  sprintf(", Cohen's f = %.3f", sqrt(es$Eta2 / (1 - es$Eta2))))
       } else {
-        es     <- effectsize::rank_epsilon_squared(x = y, groups = grp,
-                                                   ci = 0.95, verbose = FALSE)
-        interp <- effectsize::interpret(es, rules = "field2013")
-        list(estimate  = es$rank_epsilon_squared,
-             ci_low    = if (!is.null(es$CI_low))  es$CI_low  else NA_real_,
-             ci_high   = if (!is.null(es$CI_high)) es$CI_high else NA_real_,
-             magnitude = as.character(interp$Interpretation),
-             metric    = "Rank epsilon-squared",
-             interpretation = sprintf("Effect size: %s (%.3f)",
-                                      as.character(interp$Interpretation),
-                                      es$rank_epsilon_squared))
+        es     <- effectsize::rank_epsilon_squared(x = y, groups = grp, ci = 0.95,
+                                                   alternative = "two.sided", verbose = FALSE)
+        .es_entry(es$rank_epsilon_squared, es$CI_low %||% NA_real_,
+                  es$CI_high %||% NA_real_, "eta2", "Rank epsilon-squared")
       }
     }
   }, error = function(e) {
@@ -926,8 +920,13 @@
 #'   \item \strong{Normality:} Shapiro-Wilk (n < 50) or Lilliefors (n >= 50)
 #'     under \code{"auto"}. Per-group for 2-group comparisons; on model
 #'     residuals for > 2 groups.
-#'   \item \strong{Homogeneity of Variance:} Levene's test (\code{car});
-#'     falls back to Bartlett's test if \code{car} is unavailable.
+#'   \item \strong{Homogeneity of Variance:} Levene's test centred at the
+#'     median (the Brown-Forsythe variant; \code{car::leveneTest()}). When it
+#'     cannot be computed, unequal variances are assumed (Welch tests).
+#'   \item \strong{Sphericity (RM / mixed ANOVA):} Mauchly's test; with
+#'     \code{correction = "auto"} the Greenhouse-Geisser correction is applied
+#'     to each within-subject effect whose Mauchly p-value is below
+#'     \code{alpha_sphericity}.
 #' }
 #'
 #' \strong{Test Selection Logic (\code{test_type = "auto"}):}
@@ -946,8 +945,20 @@
 #'
 #' \strong{Effect Sizes:}
 #' Cohen's d / paired Cohen's d (t-tests), rank-biserial correlation
-#' (Wilcoxon/Mann-Whitney), eta-squared (ANOVA), epsilon-squared
-#' (Kruskal-Wallis), generalized or partial eta-squared (RM / Mixed ANOVA).
+#' (Wilcoxon/Mann-Whitney), eta-squared (ANOVA; Cohen's f is added to the
+#' interpretation), epsilon-squared (Kruskal-Wallis), generalized or partial
+#' eta-squared (RM / Mixed ANOVA).
+#'
+#' \strong{Effect Size Magnitude:} the absolute estimate is compared with
+#' the benchmarks of Cohen (1988), as used by the \pkg{sampsizer} package:
+#' d (also paired d) 0.2 small, 0.5 medium, 0.8 large, extended with 0.01
+#' very small, 1.2 very large and 2.0 huge (Sawilowsky, 2009); correlations
+#' (rank-biserial) 0.1, 0.3, 0.5; eta-squared, epsilon-squared and partial or
+#' generalized eta-squared 0.01, 0.06, 0.14, extended with 0.265 very large
+#' and 0.5 huge (Sawilowsky's d benchmarks converted). A value within 1% of
+#' a benchmark takes its name, a value between two benchmarks is labelled
+#' with both (e.g. \code{"small-to-medium"}), and a value below the first is
+#' \code{"below small"} (or \code{"below very small"}).
 #'
 #' \strong{Non-Parametric Interpretation (Stochastic Dominance):}
 #' For non-parametric tests the \code{interpretation} column reads
@@ -963,7 +974,9 @@
 #'   \code{x} is used for both feature values and metadata - useful when a
 #'   single data frame holds all columns (see Examples).
 #' @param outcome A character string or character vector naming the numeric
-#'   outcome variable(s) found in \code{x}.
+#'   outcome variable(s) found in \code{x}. Missing or \code{NULL}: every
+#'   numeric column of \code{x} except \code{group}, \code{within} and
+#'   \code{subject_id}.
 #' @param group A character string naming the grouping variable found in
 #'   \code{metadata}. May be \code{NULL} for pure within-subjects designs.
 #' @param filter Optional character vector of levels in \code{group} to exclude
@@ -982,7 +995,7 @@
 #'       two groups): optional but strongly recommended. When supplied,
 #'       rows are sorted by subject within each group so that
 #'       \code{group1[i]} and \code{group2[i]} refer to the same subject,
-#'       and subject presence is verified across both groups. Without
+#'       and subjects not measured in both groups are dropped. Without
 #'       \code{subject_id}, row order is assumed to define the pairing
 #'       (a warning is issued).
 #'   }
@@ -1052,7 +1065,10 @@
 #'   to \code{0} at \code{n_digits} but are genuinely non-zero are shown in
 #'   scientific notation, matching \code{\link{run_summarytable}}'s \code{zero_as_exp}.
 #' @param verbose Logical. Print progress messages. Default \code{FALSE}.
-#' @param num_cores Integer or \code{"max"}. Default \code{1}.
+#' @param num_cores Integer or \code{"max"} (all cores but two). With several
+#'   outcomes, the outcomes are analysed in parallel on this many cores (one
+#'   core per outcome; random streams follow the caller's seed); with one
+#'   outcome, the per-group normality checks are. Default \code{1}.
 #'
 #' @return When \code{outcome} is a single string, a list of class
 #'   \code{"run_diff"} containing: \code{test_used}, \code{test_result},
@@ -1081,32 +1097,51 @@
 #' @seealso \code{\link[dimsprepr]{run_DIpreprocess}}, \code{\link{run_summarytable}}, \code{\link{get_volcanodata}}
 #' 
 #' @note
-#' \strong{Paired-test workflow:}
-#' \code{paired = TRUE} applies only to two-group comparisons. When the data
-#' are in long format (one row per observation, a group column, and a subject
-#' ID column), pass the data frame as \code{x} (with \code{metadata = NULL}
-#' or the same frame) and supply \code{subject_id}. The function will sort
-#' both groups by subject, verify that every subject appears in each group,
-#' and test normality on the within-subject differences. Example:
-#' \preformatted{
-#'   # sleep: 'extra' is outcome, 'group' is the two-level factor,
-#'   # 'ID' identifies the subject.
-#'   run_diff(sleep, outcome = "extra", group = "group",
-#'            paired = TRUE, subject_id = "ID")
-#' }
-#' Without \code{subject_id}, pairs are assumed to be defined by row order
-#' within each group (a warning is emitted). Use \code{within} +
-#' \code{subject_id} instead of \code{paired} for repeated-measures ANOVA
-#' (> 2 time points / conditions).
+#' The data each design needs. The \code{outcome} is always numeric. All
+#' columns may sit in one data frame, or the outcomes in \code{x} and the
+#' design columns in \code{metadata}, with rows in the same order. Paired and
+#' repeated designs are in long format.
+#'
+#' | **Design** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | 2 independent groups | `group` | One row per subject; 2 `group` levels |
+#' | 3 or more groups | `group` | One row per subject; 3 or more `group` levels |
+#' | 2 paired groups | `paired`, `subject_id` | One row per subject per group |
+#' | Repeated measures | `within`, `subject_id` | One row per subject per `within` level |
+#' | Mixed design | plus `group` | As above; each subject in one `group` level |
+#'
+#' Paired groups (\code{paired = TRUE}): with \code{subject_id}, both groups
+#' are sorted by subject and subjects not measured in both are dropped (with a
+#' warning); without it, the k-th rows of the two groups form a pair, so both
+#' groups need the same number of rows (a warning is given). Normality is then
+#' tested on the within-subject differences (see the second example).
+#' Repeated measures: subjects without a value at every level of
+#' \code{within} are dropped. A group with fewer than \code{min_n_threshold}
+#' (3) observations gives a warning.
 #'
 #' @references
 #' Shapiro SS, Wilk MB (1965). An analysis of variance test for normality
 #'   (complete samples). \emph{Biometrika}, 52(3-4), 591-611.
 #'   \doi{10.1093/biomet/52.3-4.591}
 #'
+#' Lilliefors HW (1967). On the Kolmogorov-Smirnov test for normality with
+#'   mean and variance unknown. \emph{Journal of the American Statistical
+#'   Association}, 62(318), 399-402. \doi{10.1080/01621459.1967.10482916}
+#'
 #' Levene H (1960). Robust tests for equality of variances. In I. Olkin (Ed.),
 #'   \emph{Contributions to Probability and Statistics} (pp. 278-292).
 #'   Stanford University Press.
+#'
+#' Brown MB, Forsythe AB (1974). Robust tests for the equality of variances.
+#'   \emph{Journal of the American Statistical Association}, 69(346), 364-367.
+#'   \doi{10.1080/01621459.1974.10482955}
+#'
+#' Mauchly JW (1940). Significance test for sphericity of a normal n-variate
+#'   distribution. \emph{The Annals of Mathematical Statistics}, 11(2),
+#'   204-209. \doi{10.1214/aoms/1177731915}
+#'
+#' Greenhouse SW, Geisser S (1959). On methods in the analysis of profile
+#'   data. \emph{Psychometrika}, 24(2), 95-112. \doi{10.1007/BF02289823}
 #'
 #' Welch BL (1947). The generalization of 'Student's' problem when several
 #'   different population variances are involved. \emph{Biometrika}, 34(1-2),
@@ -1119,6 +1154,9 @@
 #' Mann HB, Whitney DR (1947). On a test of whether one of two random
 #'   variables is stochastically larger than the other. \emph{The Annals of
 #'   Mathematical Statistics}, 18(1), 50-60. \doi{10.1214/aoms/1177730491}
+#'
+#' Wilcoxon F (1945). Individual comparisons by ranking methods.
+#'   \emph{Biometrics Bulletin}, 1(6), 80-83. \doi{10.2307/3001968}
 #'
 #' Kruskal WH, Wallis WA (1952). Use of ranks in one-criterion variance
 #'   analysis. \emph{Journal of the American Statistical Association},
@@ -1137,28 +1175,38 @@
 #' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 #'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
 #'
+#' Olejnik S, Algina J (2003). Generalized eta and omega squared statistics:
+#'   measures of effect size for some common research designs.
+#'   \emph{Psychological Methods}, 8(4), 434-447.
+#'   \doi{10.1037/1082-989X.8.4.434}
+#'
+#' Sawilowsky SS (2009). New effect size rules of thumb. \emph{Journal of
+#'   Modern Applied Statistical Methods}, 8(2), 597-599.
+#'   \doi{10.22237/jmasm/1257035100}
+#'
 #' Ben-Shachar MS, Ludecke D, Makowski D (2020). effectsize: Estimation of
 #'   effect size indices and standardized parameters. \emph{Journal of Open
 #'   Source Software}, 5(56), 2815. \doi{10.21105/joss.02815}
 #'
+#' Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
+#'   practical and powerful approach to multiple testing. \emph{Journal of the
+#'   Royal Statistical Society: Series B}, 57(1), 289-300.
+#'   \doi{10.1111/j.2517-6161.1995.tb02031.x}
+#'
 #' @examples
-#' # 3+ groups (auto test selection); x serves as its own metadata
 #' res_iris <- run_diff(iris, outcome = "Sepal.Length", group = "Species")
 #' res_iris
 #' res_iris$posthoc_result
 #'
-#' # Paired (with subject alignment)
 #' run_diff(sleep, outcome = "extra", group = "group",
 #'          paired = TRUE, subject_id = "ID")
 #'
 #' \donttest{
-#' # Several outcomes in one summary table, with separate x and metadata
 #' outcomes <- c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width")
 #' res_multi <- run_diff(iris[outcomes], iris["Species"], outcomes, "Species",
 #'                       summary_table = TRUE)
 #' res_multi$summary_table
 #'
-#' # Repeated-measures and mixed ANOVA
 #' set.seed(1)
 #' df_long <- data.frame(
 #'   ID        = factor(rep(1:12, each = 3)),
@@ -1170,7 +1218,6 @@
 #' run_diff(df_long, outcome = "HeartRate", group = "Group",
 #'          within = "Time", subject_id = "ID")
 #' }
-#'
 #' @export
 run_diff <- function(
     x,
@@ -1216,9 +1263,10 @@ run_diff <- function(
   }
   if (is.matrix(x)) x <- as.data.frame(x)
 
-  # --- Default outcome if not specified ---
+  # --- Default outcome: every numeric column except the design columns ---
   if (missing(outcome) || is.null(outcome)) {
-    outcome <- names(x)
+    outcome <- setdiff(names(x)[vapply(x, is.numeric, logical(1))],
+                       c(group, within, subject_id))
   }
 
   # --- Basic Alignment Validation --------------------------------------------
@@ -1274,30 +1322,43 @@ run_diff <- function(
     if (!is.logical(zero_as_exp) || length(zero_as_exp) != 1L)
       stop("'zero_as_exp' must be TRUE or FALSE.")
 
-    results <- lapply(outcome, function(oc) {
-      tryCatch(
-        .run_diff_single(
-          x = x, metadata = metadata, outcome = oc, group = group,
-          within = within,
-          subject_id = subject_id, paired = paired,
-          test_type = test_type, normality_method = normality_method,
-          alpha_normality = alpha_normality, alpha_variance = alpha_variance,
-          alpha_sphericity = alpha_sphericity,
-          type_sosquares = type_sosquares, rm_effect_size = rm_effect_size,
-          correction = correction, test_alpha = test_alpha,
-          min_n_threshold = min_n_threshold,
-          calculate_effect_size = calculate_effect_size,
-          perform_posthoc = perform_posthoc, p_adjust_method = p_adjust_method,
-          group_order = group_order, subgroup = subgroup,
-          verbose = verbose, num_cores = num_cores
-        ),
-        error = function(e) {
-          warning(paste0("run_diff failed for outcome '", oc, "': ", e$message),
-                  call. = FALSE)
-          NULL
-        }
-      )
-    })
+    # With several outcomes, num_cores parallelises across outcomes (each
+    # outcome then runs on one core). A failed outcome returns its message.
+    args <- list(
+      x = x, metadata = metadata, group = group, within = within,
+      subject_id = subject_id, paired = paired,
+      test_type = test_type, normality_method = normality_method,
+      alpha_normality = alpha_normality, alpha_variance = alpha_variance,
+      alpha_sphericity = alpha_sphericity,
+      type_sosquares = type_sosquares, rm_effect_size = rm_effect_size,
+      correction = correction, test_alpha = test_alpha,
+      min_n_threshold = min_n_threshold,
+      calculate_effect_size = calculate_effect_size,
+      perform_posthoc = perform_posthoc, p_adjust_method = p_adjust_method,
+      group_order = group_order, subgroup = subgroup,
+      verbose = verbose, num_cores = 1L
+    )
+    one <- function(oc) tryCatch(do.call(.run_diff_single, c(args, list(outcome = oc))),
+                                 error = function(e) conditionMessage(e))
+    # Ship only `args` to the workers, not this whole frame
+    environment(one) <- list2env(list(args = args), parent = environment(run_diff))
+    n_cores <- if (identical(num_cores, "max"))
+      max(1L, parallel::detectCores() - 2L, na.rm = TRUE) else as.integer(num_cores)
+    n_cores <- min(n_cores, length(outcome))
+    results <- if (n_cores > 1L) {
+      cl <- parallel::makeCluster(n_cores)
+      on.exit(parallel::stopCluster(cl), add = TRUE)
+      # Reproducible random streams (bootstrap CIs) given the caller's seed
+      parallel::clusterSetRNGStream(cl, sample.int(.Machine$integer.max, 1L))
+      parallel::parLapply(cl, outcome, one)
+    } else {
+      lapply(outcome, one)
+    }
+    failed <- vapply(results, is.character, logical(1))
+    for (i in which(failed))
+      warning(paste0("run_diff failed for outcome '", outcome[i], "': ", results[[i]]),
+              call. = FALSE)
+    results[failed] <- list(NULL)
     names(results) <- outcome
 
     if (summary_table) {
@@ -1397,6 +1458,7 @@ run_diff <- function(
 #' Print method for run_diff objects
 #' @param x An object from \code{\link{run_diff}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{x}, invisibly; called for its side effect of printing.
 #' @export
 print.run_diff <- function(x, ...) {
   # Multi-outcome result: show its summary table, or list the outcomes
@@ -1473,6 +1535,7 @@ print.run_diff <- function(x, ...) {
 #' Summary method for run_diff objects
 #' @param object An object from \code{\link{run_diff}}.
 #' @param ... Further arguments passed to or from other methods.
+#' @return \code{object}, invisibly; called for its side effect of printing.
 #' @export
 summary.run_diff <- function(object, ...) {
   if (is.null(object[["test_used"]])) return(print(object))
@@ -1602,6 +1665,8 @@ summary.run_diff <- function(object, ...) {
   if (is.null(metadata)) metadata <- x
   test_type         <- match.arg(test_type)
   normality_method  <- match.arg(normality_method)
+  rm_effect_size    <- match.arg(rm_effect_size, c("ges", "pes"), several.ok = TRUE)
+  correction        <- match.arg(correction, c("auto", "GG", "HF", "none"))
   warnings_list     <- character(0)
   
   # Capture parameters for return object
@@ -1644,6 +1709,8 @@ summary.run_diff <- function(object, ...) {
       warnings_list = warnings_list, parameters = parameters
     )
     if (!calculate_effect_size) rm_out$effect_size <- NULL
+    if (!is.null(subgroup))
+      rm_out$warnings <- c(rm_out$warnings, "'subgroup' is ignored in repeated-measures designs.")
     return(rm_out)
   }
 
@@ -1657,6 +1724,17 @@ summary.run_diff <- function(object, ...) {
   if (!is.null(group_order)) {
     if (!all(group_order %in% levels(grp))) stop("'group_order' levels not present in metadata.")
     grp <- factor(grp, levels = group_order)
+  }
+
+  # Without subject_id, the k-th rows of the two groups are a pair: number the
+  # pairs before rows with missing values go, so a missing value drops its pair
+  row_pairs <- paired && is.null(subject_id)
+  if (row_pairs) {
+    if (length(unique(table(droplevels(grp)))) > 1L)
+      stop("Without 'subject_id', paired tests need the same number of rows in each ",
+           "group (pairs are matched by row order); supply 'subject_id'.")
+    subject_id <- ".pair_"
+    metadata[[subject_id]] <- stats::ave(seq_along(grp), grp, FUN = seq_along)
   }
 
   cc <- stats::complete.cases(y, grp)
@@ -1673,13 +1751,6 @@ summary.run_diff <- function(object, ...) {
   metadata_cc <- metadata[cc, , drop = FALSE]
   groups   <- levels(grp)
   n_groups <- length(groups)
-  group_ns <- table(grp)
-  min_n    <- min(group_ns)
-
-  if (min_n < min_n_threshold)
-    warnings_list <- c(warnings_list,
-                       sprintf("Min sample size (%d) below threshold (%d).",
-                               min_n, min_n_threshold))
 
   if (n_groups == 2) {
     test_family <- if (paired) "paired_two_sample" else "independent_two_sample"
@@ -1687,38 +1758,45 @@ summary.run_diff <- function(object, ...) {
     if (paired) stop("For three or more paired groups, use `within` and `subject_id`.")
     test_family <- "independent_anova"
   }
-  if (paired && n_groups == 2 && group_ns[1] != group_ns[2])
-    stop("Paired tests require equal group sizes after removing missing values.")
 
   # --- Pair alignment by subject_id ------------------------------------------
   # When paired = TRUE, rows must be sorted so g1[i] <-> g2[i] is the same
-  # subject.  If subject_id is given, sort each group by that column and verify
-  # every subject appears in both groups.  Without subject_id, row order is
-  # assumed to define the pairing (a warning is emitted).
-  if (paired && n_groups == 2) {
-    if (!is.null(subject_id)) {
-      if (!subject_id %in% names(metadata_cc))
-        stop(sprintf("subject_id column '%s' not found in metadata.", subject_id))
-      subj_vec <- as.character(metadata_cc[[subject_id]])
-      subj1    <- subj_vec[grp == groups[1]]
-      subj2    <- subj_vec[grp == groups[2]]
-      ord1     <- order(subj1)
-      ord2     <- order(subj2)
-      if (!all(sort(subj1) == sort(subj2)))
-        stop("Subject IDs do not match between groups for paired analysis. ",
-             "Ensure every subject appears in exactly one row per group.")
-      idx1        <- which(grp == groups[1])[ord1]
-      idx2        <- which(grp == groups[2])[ord2]
-      y           <- y[c(idx1, idx2)]
-      grp         <- grp[c(idx1, idx2)]
-      metadata_cc <- metadata_cc[c(idx1, idx2), , drop = FALSE]
-    } else {
+  # subject. With subject_id, each group is sorted by subject and subjects not
+  # measured in both groups are dropped. Without it, row order is assumed to
+  # define the pairing (a warning is emitted).
+  if (paired) {
+    if (row_pairs)
       warnings_list <- c(warnings_list,
         paste0("paired = TRUE but 'subject_id' was not supplied. Pairs are assumed to be",
                " defined by row order within each group. Provide 'subject_id' to guarantee",
                " correct alignment."))
-    }
+    if (!subject_id %in% names(metadata_cc))
+      stop(sprintf("subject_id column '%s' not found in metadata.", subject_id))
+    subj_vec <- as.character(metadata_cc[[subject_id]])
+    subj1    <- subj_vec[grp == groups[1]]
+    subj2    <- subj_vec[grp == groups[2]]
+    if (anyDuplicated(stats::na.omit(subj1)) || anyDuplicated(stats::na.omit(subj2)))
+      stop("Each subject must have at most one row per group for a paired analysis.")
+    both   <- sort(intersect(stats::na.omit(subj1), stats::na.omit(subj2)))
+    n_drop <- length(subj_vec) - 2L * length(both)
+    if (n_drop > 0)
+      warnings_list <- c(warnings_list, sprintf(
+        "Removing %d row(s) of subjects not measured in both groups.", n_drop))
+    idx1        <- which(grp == groups[1])[match(both, subj1)]
+    idx2        <- which(grp == groups[2])[match(both, subj2)]
+    y           <- y[c(idx1, idx2)]
+    grp         <- grp[c(idx1, idx2)]
+    metadata_cc <- metadata_cc[c(idx1, idx2), , drop = FALSE]
   }
+
+  group_ns <- table(grp)
+  min_n    <- min(group_ns)
+  if (paired && min_n < 2)
+    stop("Paired tests need at least 2 subjects measured in both groups.")
+  if (min_n < min_n_threshold)
+    warnings_list <- c(warnings_list,
+                       sprintf("Min sample size (%d) below threshold (%d).",
+                               min_n, min_n_threshold))
 
   # --- Assumption checks -----------------------------------------------------
   normality_violated <- FALSE
@@ -1813,9 +1891,7 @@ summary.run_diff <- function(object, ...) {
 
   # --- Post-hoc --------------------------------------------------------------
   posthoc_result <- NULL
-  if (perform_posthoc && n_groups > 2 &&
-      !is.null(test_result) && test_result$p.value < test_alpha &&
-      requireNamespace("rstatix", quietly = TRUE)) {
+  if (perform_posthoc && n_groups > 2 && isTRUE(test_result$p.value < test_alpha)) {
     posthoc_result <- tryCatch({
       td <- data.frame(y = y, grp = grp)
       ph <- NULL
@@ -1861,19 +1937,33 @@ summary.run_diff <- function(object, ...) {
   if (!is.null(subgroup)) {
     subgroup_results <- list()
     for (sg_var in subgroup) {
+      if (!sg_var %in% names(metadata))
+        stop(sprintf("Subgroup variable '%s' not found in 'metadata'.", sg_var))
       sg_levels <- sort(unique(na.omit(as.character(metadata[[sg_var]]))))
       lvl_list  <- list()
       for (lvl in sg_levels) {
-        idx <- as.character(metadata[[sg_var]]) == lvl
-        if (sum(idx, na.rm = TRUE) < 2) next
-        # subgroup = NULL ends the recursion
+        idx <- which(as.character(metadata[[sg_var]]) == lvl)
+        if (length(idx) < 2) next
+        # Same settings as the whole-sample analysis; subgroup = NULL ends the
+        # recursion, and group_order keeps the groups present in the subgroup
         lvl_list[[lvl]] <- tryCatch({
           .run_diff_single(
             x = x[idx, , drop = FALSE], metadata = metadata[idx, , drop = FALSE],
-            outcome = outcome, group = group, paired = paired, test_type = test_type,
-            test_alpha = test_alpha, subgroup = NULL, verbose = FALSE
+            outcome = outcome, group = group, subject_id = subject_id, paired = paired,
+            test_type = test_type, normality_method = normality_method,
+            alpha_normality = alpha_normality, alpha_variance = alpha_variance,
+            test_alpha = test_alpha, min_n_threshold = min_n_threshold,
+            calculate_effect_size = calculate_effect_size,
+            perform_posthoc = perform_posthoc, p_adjust_method = p_adjust_method,
+            group_order = if (!is.null(group_order))
+              intersect(group_order, as.character(metadata[[group]][idx])),
+            subgroup = NULL, verbose = FALSE
           )
-        }, error = function(e) NULL)
+        }, error = function(e) {
+          warnings_list <<- c(warnings_list, sprintf("Subgroup %s = %s not analysed: %s",
+                                                     sg_var, lvl, conditionMessage(e)))
+          NULL
+        })
       }
       subgroup_results[[sg_var]] <- lvl_list
     }
@@ -1896,7 +1986,7 @@ summary.run_diff <- function(object, ...) {
     outcome            = outcome,
     group_var          = group,
     within_vars        = within,
-    subject_id_var     = subject_id,
+    subject_id_var     = if (!row_pairs) subject_id,
     groups             = groups,
     n_groups           = n_groups,
     group_ns           = group_ns,
@@ -2125,13 +2215,10 @@ summary.run_diff <- function(object, ...) {
 # -----------------------------------------------------------------------------
 #' Format a single numeric value, falling back to scientific notation when it
 #' would otherwise round to zero (mirrors run_summarytable's zero_as_exp).
-#' Whole numbers (e.g. df counts, exact-0/1 CI bounds) are shown bare, with
-#' no decimal places, regardless of \code{dig}.
 #' @noRd
 .format_num_simplify <- function(v, dig = 2, zero_as_exp = TRUE) {
   if (is.na(v)) return(NA_character_)
-  if (abs(v - round(v)) < 1e-8) return(formatC(round(v), format = "d"))
-  if (zero_as_exp && round(v, dig) == 0) {
+  if (zero_as_exp && v != 0 && round(v, dig) == 0) {
     sci <- formatC(v, digits = dig, format = "e")
     sci <- sub("e\\+0*", "e",  sci)
     sci <- sub("e-0*",   "e-", sci)
@@ -2170,9 +2257,11 @@ summary.run_diff <- function(object, ...) {
   if (is.na(x)) return(x)
   parts <- strsplit(x, ",\\s*")[[1]]
   nums  <- suppressWarnings(as.numeric(sub("^.*=\\s*", "", parts)))
-  paste(vapply(nums, .format_num_simplify, character(1),
-              dig = dig, zero_as_exp = zero_as_exp),
-       collapse = ", ")
+  # Whole df (counts) are shown bare
+  paste(vapply(nums, function(v)
+    if (!is.na(v) && v == round(v)) formatC(v, format = "d")
+    else .format_num_simplify(v, dig, zero_as_exp), character(1)),
+    collapse = ", ")
 }
 
 
