@@ -134,6 +134,21 @@
 #'   \item{\code{parameters}}{The inputs and the groups.}
 #' }
 #'
+#' @note
+#' The outcome each family needs:
+#'
+#' | **Outcome** | **`family`** | **`y`** | **`trials`** |
+#' |---|---|---|---|
+#' | Events out of trials | `"binomial"` | Whole numbers, 0 to `trials` | A number or a column |
+#' | Yes/no | `"binomial"` | 0/1 | `NULL` |
+#' | Count | `"poisson"` | Non-negative whole numbers | `NULL` |
+#'
+#' One row per experimental unit (arena, pot, cage). \code{group} has two or
+#' more groups. Each \code{random} column (a block, such as a colony) gets a
+#' random intercept; label nested blocks uniquely (e.g. "C1-arena1"). A
+#' yes/no outcome needs \code{random}, as its unit-level effect cannot be
+#' estimated.
+#'
 #' @references
 #' Abbott WS (1925). A method of computing the effectiveness of an
 #'   insecticide. \emph{Journal of Economic Entomology}, 18(2), 265-267.
@@ -169,8 +184,6 @@
 #'   \code{\link{run_logreg}}, \code{\link{run_mixedmodel}}
 #'
 #' @examplesIf requireNamespace("lme4", quietly = TRUE)
-#' # Food-access barrier assay: 5 ant colonies (blocks) x 4 conditions,
-#' # 20 workers released per arena; counts at 120 minutes
 #' set.seed(1)
 #' arenas <- expand.grid(condition = c("Untreated", "Blank", "Product", "Positive"),
 #'                       colony = paste0("C", 1:5), stringsAsFactors = FALSE)
@@ -185,11 +198,9 @@
 #' res
 #' res$descriptives
 #'
-#' # Planned comparisons only, for two outcomes
 #' run_glmm(arenas, y = c("inside", "immobile"), group = "condition", trials = 20,
 #'          random = "colony", comparisons = list(c("Product", "Blank"),
 #'                                                c("Product", "Untreated")))
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

@@ -38,8 +38,9 @@
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
 #' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
-#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the categories of a
-#'   categorical predictor in the effects plot, `0` elsewhere; `y_angle = 0`.
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `0`, or `45` for the categories
+#'   of a categorical predictor in the effects plot when together they are
+#'   longer than 40 characters; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Diagnostics.} \emph{Linearity}: the residuals should scatter
@@ -72,6 +73,17 @@
 #' @return A \code{ggplot} object, or a \pkg{patchwork} of several, which can
 #'   be modified or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Assumption checks | `"diagnostics"` | A [run_linreg()] result; one `model` |
+#' | Predicted outcome per predictor | `"effects"` | One `model` |
+#' | Coefficients with 95% CI | `"coefficients"` | One or more models |
+#'
+#' For a crude result, the coefficients plot shows every model by default.
+#'
 #' @references
 #' Cook RD (1977). Detection of influential observation in linear
 #'   regression. \emph{Technometrics}, 19(1), 15-18.
@@ -96,14 +108,12 @@
 #' d$am <- factor(d$am, labels = c("auto", "manual"))
 #' fit <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"))
 #'
-#' plot_linreg(fit)                          # assumption checks
+#' plot_linreg(fit)
 #' plot_linreg(fit, type = "effects")
 #' plot_linreg(fit, type = "coefficients")
 #'
-#' # Crude models: every crude coefficient in one forest plot
 #' crude <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"), crude = TRUE)
 #' plot_linreg(crude, type = "coefficients")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
@@ -308,7 +318,7 @@ plot_linreg <- function(x, model = NULL, type = c("diagnostics", "effects", "coe
                                  size = 0.5, linewidth = 0.9)
     }
     p <- p + ggplot2::labs(x = v, y = ylab) + thm
-    if (!num && tilt_names) p <- p + ggplot2::theme(axis.text.x = .angle_text(45))
+    if (!num && tilt_names) p <- p + ggplot2::theme(axis.text.x = .angle_text(.cat_angle(lv)))
     p
   })
   note <- "Other predictors held at their means; points are partial residuals."

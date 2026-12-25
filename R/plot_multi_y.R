@@ -222,8 +222,8 @@
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
 #' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
-#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` when `x_axis`
-#'   holds categories, `0` when it holds numbers or dates; `y_angle = 0`.
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `0`, or `45` when `x_axis`
+#'   holds categories whose names together are longer than 40 characters; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Dual-axis implementation.}
@@ -252,6 +252,16 @@
 #'
 #' @return A \code{\link[ggplot2]{ggplot}} object.
 #'
+#' @note
+#' Data needed (wide format):
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per x-axis value (and `facet` level), e.g. per time point |
+#' | `x_axis` | Numeric, date or categorical column |
+#' | Y columns | Numeric; drawn as given (bars show the values, not counts) |
+#' | `facet` | Optional categorical column; one panel per level |
+#'
 #' @references
 #' Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
@@ -261,7 +271,6 @@
 #'   \url{https://jfly.uni-koeln.de/color/}
 #'
 #' @examples
-#' # --- Basic: area on primary, two lines on primary, faceted by Year ---
 #' set.seed(42)
 #' df <- data.frame(
 #'   Year         = factor(rep(c("2021", "2022"), each = 20)),
@@ -283,7 +292,6 @@
 #'   title         = NULL
 #' )
 #'
-#' # --- Dual axis: cases on primary, viral load on secondary ---
 #' plot_multi_y(
 #'   x                  = df,
 #'   x_axis             = "Week No.",
@@ -293,7 +301,6 @@
 #'   y_lab_secondary    = "GC/L",
 #'   facet              = "Year"
 #' )
-#'
 #' @author John Lennon L. Calorio
 #' @export
 plot_multi_y <- function(
@@ -638,7 +645,7 @@ plot_multi_y <- function(
 
   # ---- 16. Theme -----------------------------------------------------------
   x_names <- is.character(x[[x_axis]]) || is.factor(x[[x_axis]])
-  p <- p + .ponder_theme(theme, sizes, font_family, x_angle %||% if (x_names) 45 else 0, y_angle) +
+  p <- p + .ponder_theme(theme, sizes, font_family, x_angle %||% if (x_names) .cat_angle(x[[x_axis]]) else 0, y_angle) +
     ggplot2::theme(
       legend.position    = legend_pos,
       legend.title       = ggplot2::element_blank(),

@@ -66,7 +66,6 @@ dif <- run_diff(x, meta, outcome = names(x), group = "Species",
                 summary_table = TRUE, verbose = FALSE)
 
 get_volcanodata(fc, dif, filter = FALSE)
-
 }
 \references{
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral

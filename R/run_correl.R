@@ -8,12 +8,18 @@
 
 #' @noRd
 .detect_ordinal <- function(v) {
-  is.ordered(v) || (is.factor(v) && !.detect_binary(as.integer(v)))
+  is.ordered(v) && !.detect_binary(v)
+}
+
+# Unordered categories (factor, character or logical with more than 2 values)
+#' @noRd
+.detect_nominal <- function(v) {
+  !is.numeric(v) && !is.ordered(v) && !.detect_binary(v)
 }
 
 #' @noRd
 .is_continuous <- function(v) {
-  is.numeric(v) && !.detect_binary(v) && !is.integer(v)
+  is.numeric(v) && !.detect_binary(v)
 }
 
 #' @noRd
@@ -85,6 +91,8 @@
   bin_y  <- .detect_binary(vy)
   ord_x  <- .detect_ordinal(vx)
   ord_y  <- .detect_ordinal(vy)
+  nom_x  <- .detect_nominal(vx)
+  nom_y  <- .detect_nominal(vy)
   cont_x <- .is_continuous(vx)
   cont_y <- .is_continuous(vy)
   n      <- sum(!is.na(vx) & !is.na(vy))
@@ -94,17 +102,16 @@
   norm_y_viol <- isTRUE(norm_result_y$violated)
 
   if (bin_x && bin_y)  return("phi")
+  # Unordered categories have no direction: Cramer's V with other categories,
+  # and no correlation with a numeric variable (compare groups instead)
+  if (nom_x || nom_y) return(if (cont_x || cont_y) "none" else "cramerv")
   if (xor(bin_x, bin_y) && (cont_x || cont_y)) return("pointbiserial")
-  if ((ord_x && ord_y)) {
+  # Ordered categories (a binary variable counts as two ordered categories):
+  # polychoric or polyserial correlation
+  if (ord_x || ord_y) {
     if (requireNamespace("polycor", quietly = TRUE)) return("poly")
     return("spearman")
   }
-  if (xor(ord_x, ord_y) && (cont_x || cont_y)) {
-    if (requireNamespace("polycor", quietly = TRUE)) return("poly")
-    return("spearman")
-  }
-  if ((!is.ordered(vx) && is.factor(vx) && nlevels(vx) > 2L) ||
-      (!is.ordered(vy) && is.factor(vy) && nlevels(vy) > 2L)) return("cramerv")
   if (cont_x && cont_y) {
     if (norm_x_viol || norm_y_viol) {
       if (!no_kendall && (n < 30 || ties > 0.2)) return("kendall")
@@ -113,42 +120,6 @@
     return("pearson")
   }
   return("spearman")
-}
-
-#' @noRd
-.check_normality_correl <- function(data_vector,
-                                     label          = NULL,
-                                     method         = "auto",
-                                     alpha_normality = 0.05) {
-  n <- length(stats::na.omit(data_vector))
-  if (n < 3L)
-    return(list(violated = TRUE,  p_value = NA_real_,
-                method   = "Insufficient data", label = label))
-
-  use_method <- if (method == "auto") {
-    if (n < 50L) "shapiro" else "lilliefors"
-  } else method
-
-  if (use_method == "shapiro") {
-    res   <- stats::shapiro.test(stats::na.omit(data_vector))
-    p_val <- res$p.value
-    return(list(violated = p_val < alpha_normality, p_value = p_val,
-                method   = "Shapiro-Wilk test", label = label))
-  }
-
-  if (!requireNamespace("nortest", quietly = TRUE)) {
-    warning("Package 'nortest' not available; falling back to Shapiro-Wilk.",
-            call. = FALSE)
-    res   <- stats::shapiro.test(stats::na.omit(data_vector))
-    p_val <- res$p.value
-    return(list(violated = p_val < alpha_normality, p_value = p_val,
-                method   = "Shapiro-Wilk test (fallback)", label = label))
-  }
-
-  res   <- nortest::lillie.test(stats::na.omit(data_vector))
-  p_val <- res$p.value
-  list(violated = p_val < alpha_normality, p_value = p_val,
-       method   = "Lilliefors (K-S) test", label = label)
 }
 
 #' @noRd
@@ -161,18 +132,32 @@
   vy_c <- vy[complete_idx]
   n    <- length(vx_c)
 
-  norm_x <- .check_normality_correl(vx_c, xname, normality_method,
-                                     alpha_normality)
-  norm_y <- .check_normality_correl(vy_c, yname, normality_method,
-                                     alpha_normality)
-
-
+  # Normality matters only for choosing among the methods for two numeric
+  # variables (and shapiro.test() takes numbers only)
+  norm <- function(v, nm)
+    if (method == "auto" && .is_continuous(v))
+      .check_normality(v, nm, normality_method, alpha_normality)
   resolved_method <- if (method == "auto") {
-    .auto_method(vx_c, vy_c, norm_x, norm_y, no_kendall = no_kendall)
+    .auto_method(vx_c, vy_c, norm(vx_c, xname), norm(vy_c, yname), no_kendall = no_kendall)
   } else method
+
+  # Rank and product-moment methods use the level order of ordered factors
+  # and of binary categories
+  if (resolved_method %in% c("pearson", "spearman", "kendall")) {
+    codes <- function(v)
+      if (is.ordered(v) || (!is.numeric(v) && .detect_binary(v))) as.integer(factor(v)) else v
+    vx_c <- codes(vx_c)
+    vy_c <- codes(vy_c)
+  }
 
   result <- tryCatch({
     switch(resolved_method,
+      none = {
+        warning(sprintf(paste0("'%s' and '%s': no correlation between unordered categories ",
+                               "and a numeric variable; compare the groups with run_diff()."),
+                        xname, yname), call. = FALSE)
+        list(estimate = NA_real_, p.value = NA_real_, conf.int = c(NA_real_, NA_real_))
+      },
       pearson = {
         args <- c(list(x = vx_c, y = vy_c, method = "pearson"), cor_args)
         do.call(stats::cor.test, args)
@@ -244,32 +229,34 @@
       },
       cramerv = {
         tbl <- table(vx_c, vy_c)
-        cs  <- suppressWarnings(stats::chisq.test(tbl))
-        n_t <- sum(tbl)
-        k   <- min(nrow(tbl), ncol(tbl))
-        v   <- sqrt(cs$statistic / (n_t * (k - 1L)))
-        list(estimate  = unname(v),
+        cs  <- suppressWarnings(stats::chisq.test(tbl, correct = FALSE))
+        # Classic V with a two-sided interval
+        v   <- effectsize::cramers_v(tbl, adjust = FALSE, ci = 0.95, alternative = "two.sided")
+        list(estimate  = v[[1L]],
              p.value   = cs$p.value,
-             conf.int  = c(NA_real_, NA_real_),
+             conf.int  = c(v$CI_low, v$CI_high),
              method    = "Cramer's V",
-             k         = k)
+             k         = min(dim(tbl)))
       },
       poly = {
         if (!requireNamespace("polycor", quietly = TRUE))
           stop("Package 'polycor' is required for method = 'poly'. ",
                "Install it with: install.packages('polycor')", call. = FALSE)
-        both_ord <- .detect_ordinal(vx_c) && .detect_ordinal(vy_c)
-        if (both_ord) {
-          res <- polycor::polychor(vx_c, vy_c, std.err = TRUE)
-          list(estimate = res$rho, p.value = NA_real_,
-               conf.int = c(NA_real_, NA_real_), method = "Polychoric")
+        # Polyserial when one variable is numeric with more than 2 values,
+        # polychoric otherwise (a binary variable is two ordered categories)
+        if (.is_continuous(vx_c) || .is_continuous(vy_c)) {
+          cont <- .is_continuous(vx_c)
+          res  <- polycor::polyserial(if (cont) vx_c else vy_c, if (cont) vy_c else vx_c,
+                                      std.err = TRUE)
         } else {
-          cont_v <- if (is.numeric(vx_c) && !.detect_ordinal(vx_c)) vx_c else vy_c
-          ord_v  <- if (.detect_ordinal(vx_c)) vx_c else vy_c
-          res    <- polycor::polyserial(cont_v, ord_v, std.err = TRUE)
-          list(estimate = res$rho, p.value = NA_real_,
-               conf.int = c(NA_real_, NA_real_), method = "Polyserial")
+          res <- polycor::polychor(vx_c, vy_c, std.err = TRUE)
         }
+        # Wald test of rho = 0, and a Wald interval on the Fisher z scale
+        # (delta method) so that it stays within -1 and 1
+        se <- sqrt(res$var[1L, 1L])
+        hw <- stats::qnorm(0.975) * se / (1 - res$rho^2)
+        list(estimate = res$rho, p.value = 2 * stats::pnorm(-abs(res$rho / se)),
+             conf.int = tanh(atanh(res$rho) + c(-hw, hw)))
       },
       stop("Unknown method: '", resolved_method, "'.", call. = FALSE)
     )
@@ -317,7 +304,8 @@
 #'   to correlate. Column names may contain special characters.
 #' @param y A character vector naming one or more columns in \code{x} to use as
 #'   primary variables. When both \code{y} and \code{z} are \code{NULL},
-#'   all pairwise correlations among numeric columns of \code{x} are computed.
+#'   all pairwise correlations among the columns of \code{x} are computed,
+#'   except character columns (convert categories to factors to include them).
 #'   When only \code{y} is supplied, correlations among variables in \code{y}
 #'   and between \code{y} and all other columns are returned.
 #' @param z A single character string naming a second column in \code{x}.
@@ -405,20 +393,32 @@
 #'                        many ties \cr
 #'   Point-biserial  \tab One continuous, one binary variable \cr
 #'   Phi             \tab Both binary \cr
-#'   Cramer's V      \tab Both nominal (multi-category) factors \cr
-#'   Polychoric      \tab Both ordered factors (requires \pkg{polycor}) \cr
+#'   Cramer's V      \tab An unordered (nominal) factor with more than two
+#'                        levels and another categorical variable \cr
+#'   Polychoric      \tab An ordered factor and another ordered factor or a
+#'                        binary variable (requires \pkg{polycor}) \cr
 #'   Polyserial      \tab One ordered factor, one continuous
 #'                        (requires \pkg{polycor}) \cr
+#'   None            \tab A nominal factor and a numeric variable: no
+#'                        correlation is defined (\code{NA} with a warning);
+#'                        compare the groups with \code{\link{run_diff}} \cr
 #' }
+#' Numeric columns (integer or double) with more than two distinct values are
+#' continuous; columns with two distinct values are binary. Without
+#' \pkg{polycor}, Spearman's rho on the level order replaces the polychoric
+#' and polyserial correlations.
 #'
 #' Normality is assessed via Shapiro-Wilk (\eqn{n < 50}) or Lilliefors
 #' (\eqn{n \ge 50}; requires \pkg{nortest}). Confidence intervals for Spearman's
 #' rho and Kendall's tau use the Fisher z transformation with the standard
 #' errors of Fieller, Hartley and Pearson (1957).
 #'
-#' Confidence intervals for Cramer's V and polychoric/polyserial correlations
-#' are not available and are returned as \code{NA}. When \code{summary_table_only = TRUE},
-#' the function returns a flat data frame instead of the structured list.
+#' Cramer's V is the classic (unadjusted) index, with the two-sided interval of
+#' \pkg{effectsize}. Polychoric and polyserial correlations are tested with
+#' the Wald test of their standard error from \pkg{polycor}, and their
+#' intervals are Wald intervals on the Fisher z scale. When
+#' \code{summary_table_only = TRUE}, the function returns a flat data frame
+#' instead of the structured list.
 #'
 #' \strong{P-value adjustment:} When \code{summary_table_only = TRUE} and the number
 #' of variable pairs is greater than 1, p-values are adjusted using the method
@@ -490,6 +490,22 @@
 #' categories) against Cohen's benchmarks for w (0.1, 0.3, 0.5) under both
 #' options.
 #'
+#' @note
+#' How to store each variable. Rows are subjects; missing values are dropped
+#' pair by pair.
+#'
+#' | **Variable** | **Store it as** |
+#' |---|---|
+#' | Continuous | Numeric with 3 or more distinct values |
+#' | Binary | Any type with exactly 2 distinct values |
+#' | Ordinal | Ordered factor with 3 or more levels, e.g. `factor(x, ordered = TRUE)` |
+#' | Nominal | Unordered factor with 3 or more levels |
+#' | Identifiers, free text | Character: skipped unless `y` is given |
+#'
+#' Pairs: every pair of columns (default), each \code{y} with every other
+#' column, or each \code{y} with \code{z}. Details give the method each pair
+#' gets.
+#'
 #' @references
 #' Akoglu H. User's guide to correlation coefficients. Turk J Emerg Med. 
 #' 2018 Aug 7;18(3):91-93. doi: 10.1016/j.tjem.2018.08.001. PMID: 30191186; 
@@ -537,29 +553,20 @@
 #'   an \code{Interpretation} column when requested.
 #'
 #' @examples
-#' ## Basic pairwise correlations (all numeric columns)
 #' run_correl(mtcars)
 #'
-#' ## Correlate one variable against all others
 #' run_correl(mtcars, y = "mpg")
 #'
-#' ## Single pair
 #' run_correl(mtcars, y = "mpg", z = "wt")
 #'
-#' ## Specify method explicitly
 #' run_correl(mtcars, method = "spearman")
 #'
-#' ## Exclude specific levels before analysis
-#' df <- mtcars
-#' df$cyl <- as.numeric(factor(df$cyl))
-#' run_correl(df, remove = list("cyl" ~ c("4", "6")))
+#' run_correl(mtcars[c("mpg", "wt", "gear")], y = "mpg", remove = list("gear" ~ "5"))
 #'
-#' ## Access individual output tables
 #' res <- run_correl(mtcars)
 #' res$correlations
 #' res$p_values
 #' res$correlations_masked
-#'
 #' @author John Lennon L. Calorio
 #' @export
 run_correl <- function(x,
@@ -749,8 +756,14 @@ run_correl <- function(x,
   pairs <- if (!is.null(y) && !is.null(z)) {
     lapply(y, function(v) c(v, z))
   } else {
-    # Pairwise combinations of all columns
-    combs <- utils::combn(col_names, 2L, simplify = FALSE)
+    # Pairwise combinations of all columns; without `y`, character columns
+    # (identifiers, free text) are skipped
+    if (is.null(y)) {
+      chr <- col_names[vapply(x, is.character, logical(1))]
+      if (length(chr)) message("Skipping character column(s): ", paste(chr, collapse = ", "))
+      col_names <- setdiff(col_names, chr)
+    }
+    combs <- if (length(col_names) >= 2L) utils::combn(col_names, 2L, simplify = FALSE) else list()
     if (!is.null(y)) {
       # Filter to pairs where at least one variable is in y
       Filter(function(p) {
@@ -939,20 +952,7 @@ run_correl <- function(x,
       
       res_df$Method <- NULL
       
-      # Map internal method names to display labels for a cleaner footnote
-      method_labels <- c(
-        pearson       = "Pearson",
-        spearman      = "Spearman",
-        kendall       = "Kendall",
-        pointbiserial = "Point-biserial",
-        phi           = "Phi",
-        cramerv       = "Cramer's V",
-        poly          = "Polychoric/Polyserial"
-      )
-
-      display_names <- method_labels[names(m_sup)]
-      # Fallback to original name if not in mapping
-      display_names[is.na(display_names)] <- names(m_sup)[is.na(display_names)]
+      display_names <- .correl_method_label(names(m_sup))
 
       footnote <- paste0(
         "Note: ",
@@ -997,7 +997,7 @@ run_correl <- function(x,
 .correl_method_label <- function(m) {
   labels <- c(pearson = "Pearson", spearman = "Spearman", kendall = "Kendall",
               pointbiserial = "Point-biserial", phi = "Phi", cramerv = "Cramer's V",
-              poly = "Polychoric/Polyserial")
+              poly = "Polychoric/Polyserial", none = "None")
   out <- unname(labels[m])
   out[is.na(out)] <- m[is.na(out)]
   out
@@ -1019,6 +1019,7 @@ run_correl <- function(x,
 #'   returned (invisibly) is unchanged, so p-values remain numeric for
 #'   downstream filtering.
 #' @param ... Additional arguments passed to \code{print.data.frame}.
+#' @return \code{x}, invisibly; called for its side effect of printing.
 #' @export
 print.run_correl <- function(x, format_p = TRUE, ...) {
   # Full-list results (summary_table_only = FALSE) display their long table

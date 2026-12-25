@@ -53,26 +53,7 @@ one row per feature (must contain the columns named by \code{y} and
 \code{\link{run_diff}()} result (with \code{summary_table = TRUE}).
 Column names may contain special characters.
 
-\strong{List input - supported combinations:}
-\describe{
-\item{\code{list(fc = <run_foldchange>, diff = <run_diff>)}}{
-Both objects are supplied. Fold changes are sourced from
-\code{\link{run_foldchange}()}'s \code{$summary_table}
-and p-values are sourced from
-\code{\link{run_diff}()}'s \code{$summary_table}, matched on feature name.
-When \code{\link{run_foldchange}()} produced more than one pairwise
-comparison, the \code{Comparison} column is automatically used as
-\code{group}, overlaying all comparisons on a single plot with
-distinct colours. This is the recommended usage.}
-\item{\code{list(fc = <run_foldchange>)}}{
-Fold-change object only. Log2 fold changes are available but p-values are unavailable; all features are
-classified as non-significant and the significance threshold line is
-not meaningful. A warning is issued.}
-\item{\code{list(diff = <run_diff>)}}{
-Differential-analysis object only. Fold changes are set to 1
-(\eqn{\log_2 \text{FC} = 0}) for all features; the x-axis is not
-meaningful. A warning is issued.}
-}
+The Note shows which lists are accepted.
 
 When a list is supplied, the arguments \code{y}, \code{z},
 \code{features}, and \code{group} are set automatically and do not need
@@ -218,10 +199,22 @@ significance (y-axis). Designed to integrate directly with the output of
 all comparisons are overlaid on a single plot with distinct colours per
 group, saving publication space.
 }
+\note{
+The input each volcano plot needs:\tabular{lll}{
+   \strong{Input} \tab \strong{Fold change from} \tab \strong{P-value from} \cr
+   \code{list(fc = ..., diff = ...)} \tab \code{fc} \tab \code{diff} (recommended) \cr
+   \code{list(fc = ...)} \tab \code{fc} \tab None: nothing is significant \cr
+   \code{list(diff = ...)} \tab None: all set to 1 \tab \code{diff} \cr
+   Data frame, one row per feature \tab Column \code{y} (raw) \tab Column \code{z} (raw) \cr
+}
+
+
+\code{fc} is a \code{\link[=run_foldchange]{run_foldchange()}} result and \code{diff} a \code{\link[=run_diff]{run_diff()}}
+result with several outcomes and \code{summary_table = TRUE}; they are
+matched by feature name. Several \code{fc} comparisons are overlaid in one
+plot, coloured by comparison. A list with one result gives a warning.
+}
 \examples{
-## -----------------------------------------------------------------------
-## Example 1 - minimal synthetic data, no group
-## -----------------------------------------------------------------------
 set.seed(42)
 n   <- 200
 dat <- data.frame(
@@ -233,9 +226,6 @@ dat <- data.frame(
 res <- plot_volcano(x = dat, y = "fold_change", z = "pvalue")
 print(res$plots[[1]])
 
-## -----------------------------------------------------------------------
-## Example 2 - asymmetric thresholds as raw fold changes, with labels
-## -----------------------------------------------------------------------
 ann <- setNames(c("feat_1", "feat_2", "feat_3"),
                 c("Marker A", "Marker B", "Marker C"))
 
@@ -250,9 +240,6 @@ res2 <- plot_volcano(
 )
 print(res2$plots[[1]])
 
-## -----------------------------------------------------------------------
-## Example 3 - multi-group overlay
-## -----------------------------------------------------------------------
 set.seed(7)
 dat_multi <- data.frame(
   feature    = rep(paste0("feat_", seq_len(50)), 3),
@@ -274,10 +261,6 @@ res3 <- plot_volcano(
 )
 print(res3$plots[[1]])
 
-## -----------------------------------------------------------------------
-## Example 4 - threshold-based annotation (annotate2)
-## -----------------------------------------------------------------------
-# Label everything with a 4-fold change that is also significant (p < 0.05)
 res4 <- plot_volcano(
   x         = dat,
   y         = "fold_change",
@@ -288,7 +271,6 @@ res4 <- plot_volcano(
   down      = 0.5
 )
 print(res4$plots[[1]])
-
 }
 \references{
 Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a

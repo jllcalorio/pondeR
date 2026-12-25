@@ -109,8 +109,9 @@
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
 #' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
-#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the group names
-#'   (`0` when `horizontal = TRUE`, which puts them on the y axis);
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `0`, or `45` when the
+#'   group names together are longer than 40 characters (always `0` when
+#'   `horizontal = TRUE`, which puts them on the y axis);
 #'   `y_angle = 0`.
 #' @param ... Additional arguments passed to \code{ggboxplot} or
 #'   \code{ggviolin} from \pkg{ggpubr}.
@@ -128,6 +129,20 @@
 #'
 #' 
 #' @seealso \code{\link[dimsprepr]{run_DIpreprocess}}, \code{\link{run_diff}}
+#'
+#' @note
+#' The data each plot needs:
+#'
+#' | **Plot** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Independent groups | `outcome`, `group` | One row per subject; 2 or more groups |
+#' | Paired groups | `paired = TRUE` | 2 groups; the k-th rows of each form a pair |
+#' | One plot per subgroup | `subgroup` | Categorical column(s) |
+#' | From [run_diff()] | `x` | Several outcomes, with `summary_table = TRUE` |
+#'
+#' The \code{outcome} columns are numeric. Without \code{metadata},
+#' \code{group} and \code{subgroup} are columns of \code{x}. To pair by a
+#' subject ID, or for repeated measures, analyse with [run_diff()].
 #'
 #' @references
 #' Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.
@@ -149,7 +164,6 @@
 #'   6(3), 241-252. \doi{10.1080/00401706.1964.10490181}
 #'
 #' @examples
-#' # Example 1: Box plot with mean dot and mean value annotation
 #' results <- plot_diff(
 #'   x            = PlantGrowth,
 #'   outcome      = "weight",
@@ -159,7 +173,6 @@
 #' )
 #' print(results$plots$weight)
 #'
-#' # Example 2: Larger text and omnibus p-value annotation
 #' results2 <- plot_diff(
 #'   x             = PlantGrowth,
 #'   outcome       = "weight",
@@ -169,7 +182,6 @@
 #' )
 #' print(results2$plots$weight)
 #'
-#' # Example 3: Paired comparison with numeric p-values
 #' sleep_data    <- sleep
 #' sleep_data$ID <- rep(1:10, 2)
 #' results3 <- plot_diff(
@@ -181,7 +193,6 @@
 #'   format_p_numeric = 4
 #' )
 #' print(results3$plots$extra)
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
@@ -453,13 +464,12 @@ plot_diff <- function(x,
       if (!all(req_cols %in% names(posthoc_data))) {
         warning(paste("Missing expected columns in post-hoc results for", var))
       } else {
-        stat_result_plot <- posthoc_data |>
-          dplyr::select(group1, group2, p.adj, p.adj.signif) |>
-          dplyr::mutate(
-            y.position = y_max_plot + y_range * (0.05 + bracket_spacing * (dplyr::row_number() - 1))
-          )
+        stat_result_plot <- dplyr::select(posthoc_data, group1, group2, p.adj, p.adj.signif)
         if (hide_ns)
           stat_result_plot <- dplyr::filter(stat_result_plot, p.adj < test_alpha)
+        # Stack the brackets shown, with no gaps for the hidden ones
+        stat_result_plot$y.position <- y_max_plot +
+          y_range * (0.05 + bracket_spacing * (seq_len(nrow(stat_result_plot)) - 1))
       }
     } else if (n_groups == 2) {
       p_sig <- .signif_stars(main_test_p_val)
@@ -511,7 +521,8 @@ plot_diff <- function(x,
     # 6c. Base plot
     # -------------------------------------------------------------------------
     base_theme <- .ponder_theme(theme, sizes, font_family,
-                                x_angle %||% if (horizontal) 0 else 45, y_angle) +
+                                x_angle %||% if (horizontal) 0 else .cat_angle(plot_data[[safe_group]]),
+                                y_angle) +
       ggplot2::theme(legend.position = "none")
 
     p <- if (plot_type == "boxplot") {
@@ -564,15 +575,19 @@ plot_diff <- function(x,
       }))
       names(agg_df)[1] <- safe_group
 
-      p <- p + ggplot2::geom_text(
+      # On a translucent white box, so box lines and points do not cross it
+      p <- p + ggplot2::geom_label(
         data    = agg_df,
         mapping = ggplot2::aes(
           x     = .data[[safe_group]],
           y     = agg_val,
           label = agg_lbl
         ),
-        vjust  = -0.7,
+        vjust  = -0.5,
         color  = agg_color,
+        fill   = "#FFFFFFD9",
+        linewidth = 0,
+        label.padding = ggplot2::unit(0.1, "lines"),
         size   = .pt_to_mm(sizes$label * 0.9),
         inherit.aes = FALSE
       )
@@ -621,7 +636,7 @@ plot_diff <- function(x,
       # Default: just above the highest bracket (label grows upwards, vjust = 0)
       n_br      <- nrow(stat_result_plot)
       global_y  <- if (!is.null(global_p_position)) global_p_position
-                   else if (n_br > 0) y_max_plot + y_range * (0.08 + bracket_spacing * n_br)
+                   else if (n_br > 0) max(stat_result_plot$y.position) + y_range * (0.03 + bracket_spacing)
                    else y_max_plot
       global_x  <- if (!is.null(global_p_x)) global_p_x else n_groups * 0.95
       gp_name   <- if (!is.null(global_p_label)) global_p_label

@@ -156,21 +156,27 @@ column dendrogram above the heatmap. Arguments accepted by
 \code{\link{plot_dend}} (e.g. \code{agglomeration_method},
 \code{line_color}) are forwarded automatically via \code{...}.
 }
+\note{
+Data needed, as in \code{\link[=run_correl]{run_correl()}}: one row per subject and at least two
+variables, stored as\tabular{ll}{
+   \strong{Variable} \tab \strong{Store it as} \cr
+   Continuous \tab Numeric with 3 or more distinct values \cr
+   Binary \tab Any type with exactly 2 distinct values \cr
+   Ordinal \tab Ordered factor \cr
+   Nominal \tab Unordered factor with 3 or more levels \cr
+   Identifiers, free text \tab Character: skipped \cr
+}
+}
 \examples{
-## Basic heatmap
 plot_heatmap(mtcars)
 
-## Masked, lower triangle only
 plot_heatmap(mtcars, out = "masked", show_triangle = "lower")
 
-## Show coefficients
 plot_heatmap(mtcars, show_coef = TRUE, mark_x = TRUE)
 
-## With dendrograms
 if (requireNamespace("ggdendro", quietly = TRUE)) {
   plot_heatmap(mtcars, show_dend = TRUE)
 }
-
 }
 \references{
 Ward JH (1963). Hierarchical grouping to optimize an objective function.

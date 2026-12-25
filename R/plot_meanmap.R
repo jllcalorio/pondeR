@@ -136,6 +136,16 @@
 #'       \code{NULL}).}
 #'   }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x` | Numeric; samples in rows, named variables in columns |
+#' | `metadata` | One row per sample, same order; holds `group` (2 or more groups) |
+#' | `sig_vars` | Optional column names of `x` to mark, e.g. significant in [run_diff()] |
+#' | Units | Set `scale_vars = "zscore"` when variables differ in units |
+#'
 #' @references
 #' Ward JH (1963). Hierarchical grouping to optimize an objective function.
 #'   \emph{Journal of the American Statistical Association}, 58(301), 236-244.
@@ -147,7 +157,6 @@
 #'
 #' @examplesIf requireNamespace("ggdendro", quietly = TRUE)
 #' \donttest{
-#' ## Basic example: iris mean intensity by species
 #' data(iris)
 #' num_part <- iris[, 1:4]
 #' meta_part <- data.frame(Species = iris$Species)
@@ -160,7 +169,6 @@
 #' )
 #' print(p)
 #'
-#' ## With cluster colouring and significance markers
 #' p2 <- plot_meanmap(
 #'   x                = num_part,
 #'   metadata         = meta_part,
@@ -173,7 +181,6 @@
 #' )
 #' print(p2)
 #'
-#' ## Custom group order and colour palette
 #' p3 <- plot_meanmap(
 #'   x           = num_part,
 #'   metadata    = meta_part,
@@ -185,7 +192,6 @@
 #' )
 #' print(p3)
 #' }
-#'
 #' @author John Lennon L. Calorio
 #' @export
 plot_meanmap <- function(

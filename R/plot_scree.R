@@ -80,6 +80,14 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' Input needed:
+#'
+#' | **Plot** | **`what`** | **Input needed** |
+#' |---|---|---|
+#' | Variance explained (%) | `"variance"` | A [run_pca()] result |
+#' | Eigenvalues | `"eigen"` | A [run_pca()] result |
+#'
 #' @references
 #' Cattell, R.B. (1966). The scree test for the number of factors.
 #' *Multivariate Behavioral Research*, 1(2), 245-276.
@@ -99,7 +107,6 @@
 #' plot_scree(pca, verbose = FALSE)
 #' plot_scree(pca, what = "eigen", type = "both", title = "PCA Eigenvalues",
 #'            verbose = FALSE)
-#'
 plot_scree <- function(
     pca_result,
     title             = "Scree Plot",

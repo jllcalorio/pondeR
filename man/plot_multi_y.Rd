@@ -176,8 +176,8 @@ label, y-axis labels, tick labels, legend and facet strips. Default
 default).}
 
 \item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
-e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} when \code{x_axis}
-holds categories, \code{0} when it holds numbers or dates; \code{y_angle = 0}.}
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{0}, or \code{45} when \code{x_axis}
+holds categories whose names together are longer than 40 characters; \code{y_angle = 0}.}
 }
 \value{
 A \code{\link[ggplot2]{ggplot}} object.
@@ -214,8 +214,16 @@ manual colour scale always has matching levels.
 The default \code{c("hist", "area", "line", "dot")} places histograms at
 the back, then areas, then lines, with dots in the foreground.
 }
+\note{
+Data needed (wide format):\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab One per x-axis value (and \code{facet} level), e.g. per time point \cr
+   \code{x_axis} \tab Numeric, date or categorical column \cr
+   Y columns \tab Numeric; drawn as given (bars show the values, not counts) \cr
+   \code{facet} \tab Optional categorical column; one panel per level \cr
+}
+}
 \examples{
-# --- Basic: area on primary, two lines on primary, faceted by Year ---
 set.seed(42)
 df <- data.frame(
   Year         = factor(rep(c("2021", "2022"), each = 20)),
@@ -237,7 +245,6 @@ plot_multi_y(
   title         = NULL
 )
 
-# --- Dual axis: cases on primary, viral load on secondary ---
 plot_multi_y(
   x                  = df,
   x_axis             = "Week No.",
@@ -247,7 +254,6 @@ plot_multi_y(
   y_lab_secondary    = "GC/L",
   facet              = "Year"
 )
-
 }
 \references{
 Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.

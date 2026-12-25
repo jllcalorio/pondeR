@@ -203,7 +203,7 @@ test_that("figures save in every format, and a zip holds every plot", {
   }
   z <- a$zip_plots(list(list(name = "A01 plot", plot = p), list(name = "A01 plot", plot = p)),
                    withr::local_tempfile(fileext = ".zip"), dpi = 72)
-  expect_identical(zip::zip_list(z)$filename, c("A01_plot.png", "A01_plot_1.png"))
+  expect_identical(utils::unzip(z, list = TRUE)$Name, c("A01_plot.png", "A01_plot_1.png"))
   attr(p, "size") <- c(9, 6)
   expect_identical(a$plot_size(p), c(9, 6))
   expect_identical(a$plot_size(p, 5, 4), c(5, 4))
@@ -214,7 +214,7 @@ test_that("figures save in every format, and a zip holds every plot", {
 test_that("the angles of all plots start empty when the plots start from different angles", {
   a <- app()
   all <- a$plot_opt_specs(a$spec_plot_calls(a$SPECS$diff))$.all
-  expect_null(all$x_angle$default)           # plot_diff: 45, or 0 when horizontal
+  expect_null(all$x_angle$default)           # plot_diff: 0, or 45 for long group names
   expect_identical(all$y_angle$default, 0)
 })
 
@@ -285,9 +285,11 @@ test_that("DIMS preprocessing runs, its result feeds the analyses, and combinati
     expect_gt(length(r$plots), 0, label = sp$id)
     expect_false(any(vapply(r$plot_src, is.null, TRUE)), label = sp$id)   # each plot can be customized
   }
-  qv <- utils::modifyList(test_values(a, a$DIMS_SPECS$qc_pca, dctx), list(stage = "data_imputed"))
-  expect_true(any(grepl("di$data_imputed", a$run_analysis(a$DIMS_SPECS$qc_pca, qv, dctx, 2)$code, fixed = TRUE)))
-  expect_error(a$run_analysis(a$DIMS_SPECS$ba_rsd, list(), list(data = data, map = m)), "Preprocess the data first")
+  if (!is.null(a$DIMS_SPECS$qc_pca)) {   # dimsprepr after 1.0.1
+    qv <- utils::modifyList(test_values(a, a$DIMS_SPECS$qc_pca, dctx), list(stage = "data_imputed"))
+    expect_true(any(grepl("di$data_imputed", a$run_analysis(a$DIMS_SPECS$qc_pca, qv, dctx, 2)$code, fixed = TRUE)))
+  }
+  expect_error(a$run_analysis(a$DIMS_SPECS$ba_dist, list(), list(data = data, map = m)), "Preprocess the data first")
   # the processed data of every stage, with the sample information
   st <- a$di_stage(run$obj, "data_nonpls")
   expect_identical(names(st)[1:2], c("Sample", "Group"))
@@ -435,6 +437,7 @@ test_that("the app's server loads data, changes it, runs analyses and keeps the 
 test_that("the DIMS app's server loads data, finds the sample information, checks and preprocesses", {
   skip_on_cran()
   for (p in c("shiny", "bslib", "DT", "readxl", "dimsprepr")) skip_if_not_installed(p)
+  skip_if_not("plot_missing" %in% getNamespaceExports("dimsprepr"), "dimsprepr lacks the QC plots")
   dims_dir <- file.path(dirname(app_dir()), "dimsapp")
   skip_if_not(dir.exists(dims_dir))
   a <- app()   # the server sees its own variables only, not the app's functions

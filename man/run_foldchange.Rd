@@ -135,10 +135,22 @@ The returned list exposes \code{fc_table}, \code{log2fc_table}, and
 \code{shifted_data} in a consistent format that \code{\link{plot_volcano}()} can
 consume directly.
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x} \tab Numeric; samples in rows, features in columns \cr
+   Scale \tab Positive values, not log-transformed or scaled \cr
+   \code{metadata} \tab One row per sample, same order; holds \code{group} \cr
+   \code{group} \tab 2 or more groups; k groups give k(k - 1)/2 comparisons \cr
+   dimsprepr result \tab \code{from} picks the stage; keep \code{"normalized"} \cr
+}
+
+
+Fold changes are ratios of group means, so logged or centred data give
+meaningless ratios. A dimsprepr result is the output of
+\code{dimsprepr::run_DIpreprocess()}.
+}
 \examples{
-## -----------------------------------------------------------------------
-## Example 1 - basic usage with iris
-## -----------------------------------------------------------------------
 data(iris)
 x_iris  <- iris[, 1:4]
 meta_iris <- data.frame(Species = iris$Species)
@@ -151,9 +163,6 @@ res <- run_foldchange(
 print(res$fc_table)
 print(res$log2fc_table)
 
-## -----------------------------------------------------------------------
-## Example 2 - custom order, filter one level, select two features
-## -----------------------------------------------------------------------
 res2 <- run_foldchange(
   x        = x_iris,
   metadata = meta_iris,
@@ -165,9 +174,6 @@ res2 <- run_foldchange(
 print(res2$comparisons)
 print(res2$fc_table)
 
-## -----------------------------------------------------------------------
-## Example 3 - data with special characters in column names
-## -----------------------------------------------------------------------
 set.seed(1)
 n   <- 60
 xsc <- data.frame(
@@ -179,7 +185,6 @@ meta_sc <- data.frame(group = rep(c("Healthy", "Disease"), each = 30))
 
 res3 <- run_foldchange(x = xsc, metadata = meta_sc, group = "group")
 print(res3$fc_table)
-
 }
 \references{
 Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a

@@ -27,14 +27,13 @@ elements (e.g., character, logical) are silently skipped. \code{NA} values
 are not counted as zero.
 }
 \examples{
-has_zero(c(1, 0, 3))            # TRUE
-has_zero(c(1, 2, 3))            # FALSE
-has_zero(c(NA, 0, 1))           # TRUE - NA is not zero, but 0 is present
-has_zero(c(NA, NA))             # FALSE
+has_zero(c(1, 0, 3))
+has_zero(c(1, 2, 3))
+has_zero(c(NA, 0, 1))
+has_zero(c(NA, NA))
 
 df <- data.frame(x = c(1, 0), y = c(3, 4))
-has_zero(df)                     # TRUE
-
+has_zero(df)
 }
 \author{
 John Lennon L. Calorio

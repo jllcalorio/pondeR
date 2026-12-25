@@ -57,7 +57,6 @@
 #'                 summary_table = TRUE, verbose = FALSE)
 #'
 #' get_volcanodata(fc, dif, filter = FALSE)
-#'
 #' @author John Lennon L. Calorio
 #' 
 #' @seealso

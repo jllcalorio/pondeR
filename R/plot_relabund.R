@@ -193,6 +193,20 @@
 #' @return A \code{ggplot} object, also drawn to the active graphics device,
 #'   or a \pkg{patchwork} object when \code{group_panel = TRUE}.
 #'
+#' @note
+#' The data each plot needs. \code{x} has samples in rows and features in
+#' columns; \code{metadata} has one row per sample in the same order.
+#'
+#' | **Bars** | **Arguments** | **Data needed in `x`** |
+#' |---|---|---|
+#' | Each sample | `show_x_as` (sample IDs) | Proportions (rows sum to 1) |
+#' | Samples in brackets | `group_brackets` | As above |
+#' | Each group | `group_aggregate = TRUE` | Raw counts |
+#' | Values as supplied | `ignore_normalization = TRUE` | Any values, e.g. CLR |
+#'
+#' With \code{group_aggregate = TRUE}, \code{show_x_as} names the group
+#' column instead.
+#'
 #' @references
 #' Aitchison J (1982). The statistical analysis of compositional data.
 #'   \emph{Journal of the Royal Statistical Society: Series B}, 44(2),
@@ -213,20 +227,16 @@
 #' meta <- data.frame(SampleID = paste0("S", 1:10),
 #'                    Group    = rep(c("Control", "Treatment"), each = 5))
 #'
-#' # Group-aggregated relative abundance (raw counts are normalized)
 #' plot_relabund(counts, metadata = meta, show_x_as = "Group",
 #'               group_aggregate = TRUE, limit = 4L)
 #'
-#' # Individual samples with group brackets
 #' plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
 #'               group_aggregate = FALSE,
 #'               group_brackets = Group ~ c("Control", "Treatment"), limit = 4L)
 #'
-#' # Individual samples plus a group-average panel with one shared legend
 #' plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
 #'               group_brackets = Group ~ c("Control", "Treatment"),
 #'               group_panel = TRUE, limit = 4L, sort = "high")
-#'
 #' @author John Lennon L. Calorio
 #'
 #'

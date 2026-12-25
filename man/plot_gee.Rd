@@ -59,6 +59,13 @@ are told apart by point shape as well as colour. Without the group-by-time
 interaction, the contrasts are the same at every time and are drawn as a
 forest plot. Add titles or relabel axes with \code{ggplot2::labs()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Group means over time \tab \code{"trajectories"} \tab A \code{\link[=run_gee]{run_gee()}} result \cr
+   Group comparisons over time \tab \code{"contrasts"} \tab A \code{\link[=run_gee]{run_gee()}} result \cr
+}
+}
 \examples{
 set.seed(1)
 d <- expand.grid(time = c(5, 15, 30, 60, 120),
@@ -71,7 +78,6 @@ res <- run_gee(d, y = "inside", group = "condition", time = "time", id = "arena"
                trials = 20, covariates = "colony", time_effect = "log", ref = "Blank")
 plot_gee(res)
 plot_gee(res, type = "contrasts")
-
 }
 \references{
 Okabe M, Ito K (2008). \emph{Color Universal Design (CUD): How to make

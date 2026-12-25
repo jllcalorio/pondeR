@@ -87,6 +87,17 @@ the zeros, the counts may be zero-inflated (Loeys et al., 2012).
 
 Add titles or relabel axes with \code{ggplot2::labs()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Actor and partner effects \tab \code{"effects"} \tab A \code{\link[=run_apim]{run_apim()}} result \cr
+   Observed and expected counts \tab \code{"counts"} \tab \code{\link[=run_apim]{run_apim()}} with a count outcome \cr
+}
+
+
+A count outcome is fitted with \code{family = "poisson"} or
+\code{"negbin"}. For a result with several outcomes, \code{y} picks one.
+}
 \examples{
 set.seed(1)
 n <- 40
@@ -103,7 +114,6 @@ fit <- run_apim(couples, y = "pursuits", indep = "satisfaction",
 plot_apim(fit)
 plot_apim(fit, type = "counts")
 
-# Several features: choose the one to plot with `y`
 metab <- data.frame(
   Cortisol = 2 + 0.05 * couples$satisfaction + rnorm(2 * n, 0, 0.3),
   Lactate  = 3 + rnorm(2 * n, 0, 0.3)
@@ -111,7 +121,6 @@ metab <- data.frame(
 res <- run_apim(metab, metadata = couples, indep = "satisfaction",
                 dyad = "couple", role = "gender", family = "gaussian")
 plot_apim(res, y = "Cortisol")
-
 }
 \references{
 Atkins DC, Gallop RJ (2007). Rethinking how family researchers model

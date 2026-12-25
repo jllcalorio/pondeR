@@ -73,6 +73,18 @@
 #'     and confidence limits, or \code{NULL} if \code{agreement = FALSE}.}
 #' }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | Experts |
+#' | Columns | Items |
+#' | Cells | Numeric relevance ratings from `low` to `high` (default 1 to 4) |
+#' | Relevant rating | `threshold` or above (default 3) |
+#' | Missing ratings | Allowed only with `na.rm = TRUE` |
+#' | Gwet's AC1 and AC2 | Two or more experts; package \pkg{irrCAC} |
+#'
 #' @references
 #' Aiken, L. R. (1985). Three coefficients for analyzing the reliability and
 #' validity of ratings. \emph{Educational and Psychological Measurement},
@@ -134,7 +146,6 @@
 #'   result$items
 #'   result$scale
 #' }
-#'
 #' @export
 run_contentvalidity <- function(
     x,

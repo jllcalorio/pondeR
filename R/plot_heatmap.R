@@ -92,6 +92,18 @@
 #' @return A \code{ggplot2} object, or a \pkg{patchwork} composite when
 #'   \code{show_dend = TRUE}.
 #'
+#' @note
+#' Data needed, as in [run_correl()]: one row per subject and at least two
+#' variables, stored as
+#'
+#' | **Variable** | **Store it as** |
+#' |---|---|
+#' | Continuous | Numeric with 3 or more distinct values |
+#' | Binary | Any type with exactly 2 distinct values |
+#' | Ordinal | Ordered factor |
+#' | Nominal | Unordered factor with 3 or more levels |
+#' | Identifiers, free text | Character: skipped |
+#'
 #' @references
 #' Ward JH (1963). Hierarchical grouping to optimize an objective function.
 #'   \emph{Journal of the American Statistical Association}, 58(301), 236-244.
@@ -101,20 +113,15 @@
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
 #'
 #' @examples
-#' ## Basic heatmap
 #' plot_heatmap(mtcars)
 #'
-#' ## Masked, lower triangle only
 #' plot_heatmap(mtcars, out = "masked", show_triangle = "lower")
 #'
-#' ## Show coefficients
 #' plot_heatmap(mtcars, show_coef = TRUE, mark_x = TRUE)
 #'
-#' ## With dendrograms
 #' if (requireNamespace("ggdendro", quietly = TRUE)) {
 #'   plot_heatmap(mtcars, show_dend = TRUE)
 #' }
-#'
 #' @author John Lennon L. Calorio
 #' 
 #' @seealso \code{\link{run_correl}}, \code{\link{plot_dend}}

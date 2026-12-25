@@ -57,8 +57,12 @@ test_that("function overrides are validated", {
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = c(1, 2))), "Name every argument")
   expect_error(pondeR:::.wf_check_overrides(list(run_pca = list(x = 1))), "not allowed")
   # dimsprepr's diagnostic plots take settings, but not the data or the pipeline's rule
-  expect_equal(pondeR:::.wf_check_overrides(list(plot_qc_markers = list(plot_what = "m1")))$plot_qc_markers$plot_what, "m1")
-  expect_error(pondeR:::.wf_check_overrides(list(plot_missing = list(threshold = 0.5))), "not allowed")
+  if ("plot_qc_markers" %in% getNamespaceExports("dimsprepr")) {
+    expect_equal(pondeR:::.wf_check_overrides(list(plot_qc_markers = list(plot_what = "m1")))$plot_qc_markers$plot_what, "m1")
+    expect_error(pondeR:::.wf_check_overrides(list(plot_missing = list(threshold = 0.5))), "not allowed")
+  } else {
+    expect_error(pondeR:::.wf_check_overrides(list(plot_missing = list(threshold = 0.5))), "newer dimsprepr")
+  }
   expect_equal(pondeR:::.wf_merge(list(a = 1, b = 2), list(b = NULL))$b, NULL)
   # the workflow sets the groups compared and the shared thresholds itself
   expect_error(pondeR:::.wf_check_overrides(list(run_foldchange = list(filter = "A"))), "not allowed")
@@ -163,7 +167,9 @@ test_that("the re-computed filters follow dimsprepr's order and reproduce its fe
   # the RSD is judged on every drift-corrected feature, the variance on those that passed it
   expect_setequal(names(pd$rsd), colnames(di$data_corrected))
   expect_setequal(names(pd$variance), pd$rsd_kept)
-  expect_equal(pd$imputed_cells, nrow(di$data_corrected) * length(pd$rsd_kept))
+  # dimsprepr >= 1.0.0.9000 imputes the features that passed the RSD filter; earlier ones all of them
+  expect_equal(pd$imputed_cells, nrow(di$data_corrected) *
+                 if (pd$imputed_last) length(pd$rsd_kept) else ncol(di$data_corrected))
 })
 
 test_that("conditioning QCs are set aside as such, not as outliers, and leave the sample check", {

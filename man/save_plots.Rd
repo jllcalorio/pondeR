@@ -113,14 +113,11 @@ export of plotly objects requires \pkg{plotly} with a working
 out <- tempdir()
 p <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point()
 
-# Single ggplot
 save_plots(p, filename = "scatter", folder = out, width = 4, height = 3,
            dpi = 72)
 
-# Named list: list names become file names; base-R plots as functions
 save_plots(list(scatter = p, hist_mpg = function() hist(mtcars$mpg)),
            folder = out, format = "png", width = 4, height = 3, dpi = 72)
-
 }
 \references{
 Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.

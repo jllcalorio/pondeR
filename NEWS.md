@@ -34,6 +34,37 @@
 * `run_assoc()`: `association` has one row per measure. 2x2 tables report
   phi, Cohen's h and the odds ratio; phi and Cramer's V are labelled as
   Cohen's w (`w = V * sqrt(k - 1)`), and odds ratios with Chen et al. (2010).
+* `run_assoc()` reports the classic (unadjusted) phi and Cramer's V, the
+  indices that Cohen's benchmarks describe, with two-sided 95% intervals
+  (effectsize's defaults are bias-adjusted, with one-sided intervals up to
+  1). A table with a zero cell gets the Haldane-Anscombe correction (0.5
+  added to every cell) for its odds ratio, which was infinite. The paired
+  odds ratio of McNemar's test, b / c, has the exact interval from the
+  binomial proportion b / (b + c) (Fagerland et al., 2014) instead of a Wald
+  interval.
+* `run_diff()`: confidence intervals of eta-squared, epsilon-squared and the
+  repeated-measures eta-squared are two-sided, like those of d and r
+  (effectsize's defaults are one-sided, with upper bound 1).
+* `run_linreg()` and `run_logreg()`: the VIF of a categorical predictor with
+  several dummies is the generalized VIF raised to the power 1/df
+  (GVIF^(1/df); Fox and Monette, 1992), on the scale of an ordinary VIF, so
+  the threshold of 5 suits every predictor. Before, the raw GVIF was
+  compared with that threshold.
+* `run_mixedmodel()`: confidence intervals of the fixed effects use the
+  Satterthwaite t distribution of the p-values (estimate +/- t * SE) instead
+  of the normal distribution, so an interval excludes 0 exactly when
+  p < 0.05; small samples get wider intervals.
+* `run_correl()` takes factor columns by their kind: unordered factors with
+  more than two levels get Cramer's V with each other and no coefficient
+  (method `"None"`) with numeric or ordered columns, which have no order to
+  correlate; ordered factors get polychoric or polyserial correlations, and
+  two-level factors point-biserial or phi coefficients. Before, an unordered
+  factor got Cramer's V with every column, numeric ones included.
+* `run_lefse()` tests subclass consistency as LEfSe does (Segata et al.,
+  2011): a feature is kept only if every pair of subclasses from two
+  different classes differs significantly in the same direction. Before,
+  the subclasses of each class were compared with each other.
+  `summary_table` gains `Enriched in`, the class with the highest mean.
 
 ## New features
 
@@ -63,8 +94,9 @@
 
 * Every plot function takes the same style arguments: `theme`, `base_size`,
   `font_family` and the new `x_angle` and `y_angle`, the angles of the tick
-  labels in degrees (45 for category names on the x axis by default, 0 for
-  numbers). `plot_diff()` gains `theme` (default `"classic"`, its look so
+  labels in degrees. By default category names on the x axis stay level and
+  tilt to 45 degrees only when together they are longer than 40 characters;
+  numbers stay level. `plot_diff()` gains `theme` (default `"classic"`, its look so
   far); `plot_bar()`, `plot_dend()`, `plot_diff()`, `plot_fcmetric()`,
   `plot_heatmap()`, `plot_meanmap()`, `plot_multi_y()`, `plot_volcano()` and
   `run_auc()` gain `font_family`. `plot_heatmap(clab_angle)`,
@@ -238,19 +270,89 @@
   (e.g. a = one-way ANOVA, b = Welch's ANOVA, c = Kruskal-Wallis) so letters
   mean the same test across tables; the whole key is listed in the footnote.
 
+* `plot_lefse()` draws a `run_lefse()` result as the standard LEfSe plot:
+  bars of the LDA scores, coloured by the class each feature is enriched in.
+* `run_mixedmodel()` adds `combined_anova`: the Type III F-test of every
+  model term (Satterthwaite degrees of freedom), adjusted across features.
+  A factor with three or more levels gets one omnibus test instead of only
+  its separate coefficients.
+* `run_survival()` adds `rmst`: the differences in restricted mean survival
+  time up to `tau` between every pair of groups, with 95% intervals and
+  adjusted p-values (Royston and Parmar, 2013). They stay valid when the
+  hazards are not proportional, which the printed advice now points to.
+* `run_auc(compare = TRUE)` compares the AUCs of every pair of predictors
+  with the paired DeLong test, on the rows complete for both, with p-values
+  adjusted by `p_adjust_method`.
+
 ## Bug fixes
+
+* `run_auc()` computed the PPV, NPV and accuracy of every predictor with
+  the prevalence of the full data, so they were wrong for a predictor with
+  missing values. Each predictor now uses its own cases and controls, which
+  `auc_table` reports (`Cases`, `Controls`).
+* `run_diff()` with `within` paired the post hoc t-tests of repeated
+  measures by row order, so shuffling the rows changed them. They now pair
+  by subject (replicates are averaged first). Subjects without a value in
+  every within-subject cell are dropped with a warning, as the ANOVA
+  requires, and `correction = "auto"` corrects only the effects
+  whose Mauchly test is significant.
+* `run_diff(paired = TRUE, subject_id = )` stopped when a subject was
+  measured in one group only (for example, after a missing value); such
+  subjects are now dropped with a warning. Without `subject_id`, groups of
+  different sizes stop with a clear message.
+* `run_diff()`: when Levene's test cannot be computed, unequal variances are
+  assumed (Welch) instead of stopping. Shapiro-Wilk falls back to Lilliefors
+  above 5000 values, and Lilliefors to Shapiro-Wilk below 5. Subgroup
+  analyses now use every setting of the call.
+* `run_summarytable(paired = TRUE)` gave McNemar's test the table of the
+  variable by `split_by` instead of the table of pairs. Pairs are now
+  matched by row order within the two levels of `split_by`.
+* `run_summarytable(sort_categorical_variables_by = "frequency")` put the
+  missing-value counts of each `split_by` group in another group's column:
+  the columns stay in level order, only the levels of the summarised
+  variables are sorted. With `categorical_statistics = "percent"`, the
+  percentages took the decimals of the counts (`n_digits_categorical[1]`),
+  and whole percentages lost their `%` sign.
+* `run_assoc(paired = TRUE)` failed when the two measurements had different
+  levels (e.g. no "yes" before treatment); the table now uses every level of
+  both.
+* `run_single_assoc()` passed every argument in `...` to both tests, so
+  `conf.level` stopped the chi-squared test; each test now gets the
+  arguments it accepts. The interval columns follow `conf.level`, and a
+  missing column stops with a clear message.
+* `run_linreg()` and `run_logreg()` with `iterate = TRUE` fitted the models
+  on different rows when predictors had different missing values, so their
+  fit statistics were not comparable; all models now use the rows complete
+  for every predictor. The stepwise VIF check includes the confounders.
+* `run_regreg()`, `run_randomize()`, `run_subset()` and
+  `render_metabolomics()` no longer change the random number stream of the
+  session: their `seed` is set locally (withr, now imported).
+* With dimsprepr 1.0.1, the version submitted to CRAN, `run_dims_app()`
+  offered plots and options that only later versions have, and the report's
+  audit re-computed the quality filters in the order of those versions (its
+  log warned that the audit table may differ). Such plots and options are
+  now hidden, a report override naming one stops with a message, and the
+  audit follows the preprocessing order of the installed version.
+* `render_metabolomics()` failed under `R CMD check --as-cran` (and so in
+  `devtools::check()`), which sets `_R_CHECK_MBCS_CONVERSION_FAILURE_`:
+  the width of figure titles was measured on the `pdf()` device, which
+  cannot encode the Greek letters of some titles (e.g. "eta-squared").
+* `plot_diff()` stacks the brackets of the comparisons it shows without
+  gaps (hidden non-significant ones left empty rows), and puts the mean and
+  median labels on a white box, readable over the points.
 
 * With a dimsprepr 1.0.0.9000 result, which imputes after normalizing,
   `run_pcoa()`, `run_foldchange(from = "normalized")` and the report's group
   means and ROC curves used the normalized data before imputation, so
   `run_pcoa()` failed on missing values. They now use the normalized,
   imputed data, as with dimsprepr 1.0.0.
-* `render_metabolomics()` follows dimsprepr's new preprocessing order (drift
-  correction, QC-RSD filter on the measured corrected values, normalization,
-  imputation, transformation, variance filter over the study samples). It
-  stopped with "'x' must be a matrix or data frame" in `run_filterRSD()`,
-  because `data_imputed` now holds only the final features. The report's
-  preprocessing sections are in the new order too.
+* `render_metabolomics()` follows the preprocessing order of the installed
+  dimsprepr. Later versions than 1.0.1 run drift correction, the QC-RSD
+  filter on the measured corrected values, normalization, imputation,
+  transformation and a variance filter over the study samples; with them the
+  report stopped with "'x' must be a matrix or data frame" in
+  `run_filterRSD()`, because `data_imputed` holds only the final features.
+  The report's preprocessing sections describe the order used.
 * `plot_scree()`: the variance and cumulative labels of PC1, which have the
   same value, were drawn on top of each other. With both shown, variance
   labels now sit below their points and cumulative labels above.
@@ -290,6 +392,15 @@
 
 ## Documentation
 
+* The help pages of the `run_*()` and `plot_*()` functions have a Note with
+  a table of the data each one needs, with a row for every design, model
+  family or input it accepts (for example the independent, paired,
+  repeated-measures and mixed designs of `run_diff()`). The app launchers and
+  the converters `run_move_names()`, `run_relabel()` and `run_vector2df()`,
+  which take a single input, have none.
+* `run_lefse()` asks for samples scaled to sum to 1e6, the scale of LEfSe
+  that the default `lda_threshold = 2` assumes. The help for `x` asked for
+  proportions summing to 1, with which no LDA score can reach 2.
 * Help pages no longer lose text after a percent sign. With markdown
   roxygen, a written `\%` became `\\%`, which comments out the rest of the
   line: the `plot_relabund()` page was broken (warnings when building the
@@ -298,10 +409,23 @@
   silently dropped words.
 * `run_mixedmodel()` explains that a random intercept can hide negative
   within-dyad dependence, and points to `run_apim()` for dyadic data.
+* Examples contain no comments, and `render_metabolomics()` has one.
+* The vignette uses at most the first 300 features of dimsprepr's example
+  data, so it builds in seconds with every dimsprepr version (the full data
+  of later versions took minutes).
+* `run_pls(permI)` explains that a permutation p-value cannot fall below
+  1 / `permI` (0.05 with the default 20), and `run_regreg(standardize)` that
+  predictors in their original units need `standardize = TRUE`.
+* References added for the methods used: Lilliefors (1967), Brown and
+  Forsythe (1974), Mauchly (1940), Greenhouse and Geisser (1959), Wilcoxon
+  (1945), Olejnik and Algina (2003) and Benjamini and Hochberg (1995) in
+  `run_diff()`; Fagerland et al. (2014), Haldane (1956) and Anscombe (1956)
+  in `run_assoc()`; Fox and Monette (1992) in `run_linreg()` and
+  `run_logreg()`; Hosmer, Lemeshow and Sturdivant (2013) in `run_auc()`.
 
 # pondeR 1.0.0
 
-First CRAN release.
+First release.
 
 ## Breaking changes
 

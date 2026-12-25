@@ -116,6 +116,14 @@
 #'   (multi-term with \code{facet_wrap}). The object can be passed to
 #'   \code{\link{save_plots}()} or modified with standard \code{ggplot2} additions.
 #'
+#' @note
+#' Input needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x` | A [run_mixedmodel()] result with at least one fitted feature |
+#' | `term` | Fixed-effect terms to show; default every term except the intercept |
+#'
 #' @references
 #' Bates D, Machler M, Bolker B, Walker S (2015). Fitting linear mixed-effects
 #'   models using lme4. \emph{Journal of Statistical Software}, 67(1), 1-48.
@@ -144,7 +152,6 @@
 #'
 #' plot_mixedmodel(fit)
 #' plot_mixedmodel(fit, label_features = "glucose", label_box = TRUE)
-#'
 #' @author John Lennon L. Calorio
 #'
 #'

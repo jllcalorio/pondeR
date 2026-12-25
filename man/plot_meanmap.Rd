@@ -192,10 +192,18 @@ appropriate. For raw intensities on very different scales, use
 \code{scale_vars = "zscore"} to make the colour gradient interpretable
 across all rows.
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x} \tab Numeric; samples in rows, named variables in columns \cr
+   \code{metadata} \tab One row per sample, same order; holds \code{group} (2 or more groups) \cr
+   \code{sig_vars} \tab Optional column names of \code{x} to mark, e.g. significant in \code{\link[=run_diff]{run_diff()}} \cr
+   Units \tab Set \code{scale_vars = "zscore"} when variables differ in units \cr
+}
+}
 \examples{
 \dontshow{if (requireNamespace("ggdendro", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 \donttest{
-## Basic example: iris mean intensity by species
 data(iris)
 num_part <- iris[, 1:4]
 meta_part <- data.frame(Species = iris$Species)
@@ -208,7 +216,6 @@ p <- plot_meanmap(
 )
 print(p)
 
-## With cluster colouring and significance markers
 p2 <- plot_meanmap(
   x                = num_part,
   metadata         = meta_part,
@@ -221,7 +228,6 @@ p2 <- plot_meanmap(
 )
 print(p2)
 
-## Custom group order and colour palette
 p3 <- plot_meanmap(
   x           = num_part,
   metadata    = meta_part,

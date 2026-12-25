@@ -90,7 +90,7 @@ for Fisher's/McNemar's).}
 \item{residuals}{Pearson residuals as a data frame (\code{NULL} for
 Fisher's/McNemar's).}
 \item{stdres}{Standardized residuals as a data frame (\code{NULL} for
-Fisher's/McNemar's). Values beyond \\u00b1 1.96 or \\u00b1 2.58 indicate cells
+Fisher's/McNemar's). Values beyond \eqn{\pm}{+/-}1.96 or \eqn{\pm}{+/-}2.58 indicate cells
 contributing to significance.}
 \item{association}{Data frame with one row per measure of association:
 \code{Metric}, \code{Estimate}, \code{95\% CI lower},
@@ -124,14 +124,18 @@ contingency table.
 }
 
 \strong{Test Selection Logic (\code{test_type = "auto"} for independent samples):}
-The choice between Chi-square and Fisher's test is based on Cochran's rule.
+The choice between Chi-square and Fisher's test is based on the expected
+cell counts.
 \itemize{
 \item The function first calculates expected frequencies via a Chi-square
 check.
 \item If \emph{any} cell has an expected frequency below
 \code{expected_freq_threshold} (default 5), Fisher's Exact Test is used.
+This is stricter than Cochran's (1954) rule, which accepts up to 20\% of
+cells below 5 when none is below 1.
 \item Otherwise, Pearson's Chi-square Test is used.
 }
+Unused factor levels (empty rows or columns) are dropped before testing.
 
 \strong{Post-Hoc Tests:}
 For a significant result on a table where one dimension is binary (2 x C or
@@ -144,10 +148,15 @@ R x 2), pairwise Fisher's tests are performed via
 \item \strong{Phi}, \strong{Cohen's h} and the \strong{odds ratio} for
 2x2 independent tables. Cohen's h compares the proportion of the first
 level of \code{var1} between the two levels of \code{var2}, so
-\code{var2} is treated as the grouping variable.
+\code{var2} is treated as the grouping variable. With a zero cell, 0.5
+is added to every cell for the odds ratio (Haldane-Anscombe correction).
 \item \strong{Cramer's V} for RxC independent tables (larger than 2x2).
-\item \strong{Odds ratio (paired)} for 2x2 paired (McNemar's) tables.
+\item \strong{Odds ratio (paired)} for 2x2 paired (McNemar's) tables:
+the ratio of the discordant counts, with the exact confidence interval
+of the binomial proportion of discordant pairs.
 }
+Phi and Cramer's V are the classic, unadjusted indices, with two-sided
+confidence intervals (\code{effectsize} with \code{adjust = FALSE}).
 
 \strong{Magnitude} uses the benchmarks of the \pkg{sampsizer} package:
 phi and Cramer's V through Cohen's w (\eqn{w = \phi}, and
@@ -158,22 +167,33 @@ Chen, 2010). A value within 1\% of a benchmark takes its name, a value
 between two is labelled with both (e.g. \code{"small-to-medium"}), and a
 value below the first is \code{"below small"}.
 }
+\note{
+The data each design needs:\tabular{lll}{
+   \strong{Design} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Independent samples \tab \code{var1}, \code{var2} \tab One row per subject; factor or character columns \cr
+   Paired samples \tab \code{paired = TRUE} \tab Wide format: before in \code{var1}, after in \code{var2} \cr
+   Counts per cell \tab \code{weight} \tab One row per combination of levels; numeric counts \cr
+}
+
+
+Numbers coding categories need \code{force_categorical = TRUE}. A test
+needs at least a 2 x 2 table after empty levels are dropped. McNemar's
+test (paired) needs two levels in total, such as "Yes" and "No" before and
+after. Post hoc tests need a 2 x C or R x 2 table larger than 2 x 2.
+}
 \examples{
-# --- Example 1: 2x2 Independent Test (Auto -> Chi-square) ---
 data(mtcars)
 res <- run_assoc(x = mtcars, var1 = "am", var2 = "vs",
                  force_categorical = TRUE)
 print(res)
 summary(res)
 
-# --- Example 2: RxC Independent Test ---
 data(HairEyeColor)
 he <- as.data.frame.table(HairEyeColor)
 he_male <- he[he$Sex == "Male", ]
 res_hair <- run_assoc(x = he_male, var1 = "Hair", var2 = "Eye", weight = "Freq")
 summary(res_hair)
 
-# --- Example 3: Paired 2x2 (McNemar's) ---
 set.seed(42)
 N <- 100
 before <- sample(c("No", "Yes"), N, replace = TRUE, prob = c(0.7, 0.3))
@@ -185,12 +205,10 @@ res_paired <- run_assoc(x = paired_df, var1 = "before", var2 = "after",
                          paired = TRUE)
 summary(res_paired)
 
-# --- Example 4: Force Chi-square ---
 res_chisq <- run_assoc(x = mtcars, var1 = "am", var2 = "vs",
                         test_type = "chisq", continuity_correction = TRUE,
                         force_categorical = TRUE)
 print(res_chisq)
-
 }
 \references{
 Pearson K (1900). On the criterion that a given system of deviations from
@@ -206,6 +224,17 @@ Society}, 85(1), 87-94. \doi{10.2307/2340521}
 McNemar Q (1947). Note on the sampling error of the difference between
 correlated proportions or percentages. \emph{Psychometrika}, 12(2),
 153-157. \doi{10.1007/BF02295996}
+
+Fagerland MW, Lydersen S, Laake P (2014). Recommended tests and confidence
+intervals for paired binomial proportions. \emph{Statistics in
+Medicine}, 33(16), 2850-2875. \doi{10.1002/sim.6148}
+
+Haldane JBS (1956). The estimation and significance of the logarithm of a
+ratio of frequencies. \emph{Annals of Human Genetics}, 20(4), 309-311.
+\doi{10.1111/j.1469-1809.1955.tb01285.x}
+
+Anscombe FJ (1956). On estimating binomial response relations.
+\emph{Biometrika}, 43(3-4), 461-464. \doi{10.1093/biomet/43.3-4.461}
 
 Cochran WG (1954). Some methods for strengthening the common chi-squared
 tests. \emph{Biometrics}, 10(4), 417-451. \doi{10.2307/3001616}

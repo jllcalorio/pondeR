@@ -38,8 +38,9 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 default).}
 
 \item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
-e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} for the group names of
-\code{type = "estimates"}, \code{0} for the ratios of \code{type = "comparisons"};
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{0}, or \code{45} for the group names of
+\code{type = "estimates"} when together they are longer than 40 characters;
+\code{0} for the ratios of \code{type = "comparisons"};
 \code{y_angle = 0}.}
 }
 \value{
@@ -62,6 +63,16 @@ zero), so it can sit away from the middle of the observed points; see
 events) in every unit are left out, because their ratio is not finite;
 the caption names them. Add titles or relabel axes with
 \code{ggplot2::labs()}.
+}
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Unit values and group estimates \tab \code{"estimates"} \tab A \code{\link[=run_glmm]{run_glmm()}} result \cr
+   Pairwise odds or rate ratios \tab \code{"comparisons"} \tab A \code{\link[=run_glmm]{run_glmm()}} result with finite ratios \cr
+}
+
+
+For a result with several outcomes, \code{y} picks one.
 }
 \examples{
 \dontshow{if (requireNamespace("lme4", quietly = TRUE)) withAutoprint(\{ # examplesIf}

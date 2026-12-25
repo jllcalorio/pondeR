@@ -180,9 +180,24 @@ per unit (binomial) or the value, its mean, SD, standard error, and t-based
 the number of units. With few units this interval can extend below 0\% or
 above 100\%; the model-based interval in \code{estimates} cannot.
 }
+\note{
+The outcome each family needs:\tabular{llll}{
+   \strong{Outcome} \tab \strong{\code{family}} \tab \strong{\code{y}} \tab \strong{\code{trials}} \cr
+   Events out of trials \tab \code{"binomial"} \tab Whole numbers, 0 to \code{trials} \tab A number or a column \cr
+   Yes/no \tab \code{"binomial"} \tab 0/1 \tab \code{NULL} \cr
+   Count \tab \code{"poisson"} \tab Non-negative whole numbers \tab \code{NULL} \cr
+   Continuous \tab \code{"gaussian"} \tab Numbers \tab \code{NULL} \cr
+}
+
+
+Long format: one row per unit (\code{id}) and time, at most one row per
+unit and time. \code{time} is numeric with two or more distinct values
+(positive for \code{time_effect = "log"}), \code{group} has two or more
+groups, and \code{covariates} are numeric or categorical. The model needs
+fewer parameters than units; with time as a factor and the interaction it
+has groups x times.
+}
 \examples{
-# Food-access barrier assay: 5 colonies x 4 conditions = 20 arenas,
-# 20 workers each; workers inside the protected zone at 5 to 120 minutes
 set.seed(1)
 d <- expand.grid(time = c(5, 15, 30, 60, 120),
                  condition = c("Untreated", "Blank", "Product", "Positive"),
@@ -192,14 +207,11 @@ shift <- c(Untreated = 0, Blank = -0.2, Product = -1, Positive = -2)[d$condition
 d$inside <- rbinom(nrow(d), 20, plogis(-1 + shift + 0.3 * log(d$time / 30) +
                                       rnorm(20, 0, 0.4)[as.integer(factor(d$arena))]))
 
-# 20 arenas cannot support 4 x 5 time-specific means plus colonies,
-# so time enters as log(time)
 res <- run_gee(d, y = "inside", group = "condition", time = "time", id = "arena",
                trials = 20, covariates = "colony", time_effect = "log",
                ref = "Blank", reduction = "Untreated")
 res
 res$contrasts[res$contrasts$Time == 120, ]
-
 }
 \references{
 Abbott WS (1925). A method of computing the effectiveness of an

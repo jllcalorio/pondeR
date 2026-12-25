@@ -180,6 +180,13 @@ dense plots), it is used automatically. Install with
 \code{install.packages("ggrepel")}. If absent, \code{geom_text} is used
 with a slight upward nudge.
 }
+\note{
+Input needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x} \tab A \code{\link[=run_mixedmodel]{run_mixedmodel()}} result with at least one fitted feature \cr
+   \code{term} \tab Fixed-effect terms to show; default every term except the intercept \cr
+}
+}
 \examples{
 \dontshow{if (requireNamespace("lmerTest", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 set.seed(42)

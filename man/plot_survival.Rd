@@ -59,6 +59,13 @@ them), and marks adjusted log-rank \eqn{p < .05}, \eqn{.01}, \eqn{.001}
 with \code{*}, \code{**}, \code{***}. Add titles or relabel axes with
 \code{ggplot2::labs()}, e.g. \code{labs(y = "Barrier not yet crossed")}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Kaplan-Meier curves \tab \code{"km"} \tab A \code{\link[=run_survival]{run_survival()}} result \cr
+   Hazard ratios \tab \code{"forest"} \tab A \code{\link[=run_survival]{run_survival()}} result with finite hazard ratios \cr
+}
+}
 \examples{
 \dontshow{if (requireNamespace("survival", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 set.seed(3)

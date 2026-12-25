@@ -51,6 +51,11 @@
   else ggplot2::element_text(angle = angle, hjust = if (abs(a) == 90) 0.5 else 1, vjust = 0.5, ...)
 }
 
+# Default angle of category names on the x axis: level, unless together they
+# are longer than 40 characters.
+# simplified: the room the names need also depends on the figure width
+.cat_angle <- function(labels) if (sum(nchar(unique(as.character(labels))), na.rm = TRUE) > 40) 45 else 0
+
 # The theme used by every plot_* function; `sizes` comes from .text_sizes().
 # `x_angle` and `y_angle` turn the tick labels (NULL: unchanged).
 .ponder_theme <- function(theme = "nature", sizes = .text_sizes(),

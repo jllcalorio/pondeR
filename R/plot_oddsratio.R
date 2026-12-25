@@ -93,12 +93,21 @@
 #' @seealso \code{\link{run_logreg}}, \code{\link{plot_volcano}},
 #'   \code{\link{plot_diff}}
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per odds ratio, e.g. per predictor |
+#' | `or` | Numeric, above 0: odds ratios, not log odds |
+#' | `low`, `high` | Optional numeric confidence limits, both or neither |
+#' | `feature_col` | Labels; default the row names |
+#'
 #' @references
 #' Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
 #'
 #' @examples
-#' # -- Basic usage: OR only -----------------------------------------------------
 #' df_basic <- data.frame(
 #'   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
 #'   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -108,7 +117,6 @@
 #'
 #' plot_oddsratio(x = df_basic, or = "OR")
 #'
-#' # -- With confidence intervals ------------------------------------------------
 #' df_ci <- data.frame(
 #'   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
 #'   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -127,7 +135,6 @@
 #'   plot_title  = "Logistic Regression: Odds Ratios"
 #' )
 #'
-#' # -- Special-character column names -------------------------------------------
 #' df_special <- data.frame(
 #'   check.names = FALSE,
 #'   "OR (adjusted)" = c(0.73, 1.88, 1.05),
@@ -143,7 +150,6 @@
 #'   high = "Upper 95% CI"
 #' )
 #'
-#' # -- Custom colors and theme --------------------------------------------------
 #' plot_oddsratio(
 #'   x      = df_ci,
 #'   or     = "OR",
@@ -157,7 +163,6 @@
 #'   x_label    = "Odds Ratio (95% CI)",
 #'   y_label    = "Predictor"
 #' )
-#'
 #'
 #' @export
 plot_oddsratio <- function(

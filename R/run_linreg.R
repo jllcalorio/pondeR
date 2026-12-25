@@ -38,16 +38,20 @@
 #' @param iterate Logical; if \code{TRUE}, fits one model for every
 #'   combination of \code{indep} (each with all \code{confounders}). For
 #'   \code{indep = c("A", "B")} the models are \code{A}, \code{B} and
-#'   \code{A + B}. Ignored when \code{crude = TRUE}. Default \code{FALSE}.
+#'   \code{A + B}. All models use the rows complete for \code{y} and every
+#'   predictor, so that their fit statistics are comparable. Ignored when
+#'   \code{crude = TRUE}. Default \code{FALSE}.
 #' @param crude Logical; if \code{TRUE}, fits a separate simple regression for
 #'   each variable in \code{indep}, giving unadjusted (crude) coefficients.
 #'   \code{confounders}, \code{iterate} and \code{stepwise} are then ignored
 #'   (with a warning). Default \code{FALSE}.
 #' @param add_vif Logical; if \code{TRUE} (default), adds variance inflation
-#'   factors from \code{car::vif()}: the generalized VIF (GVIF) for
-#'   categorical predictors with more than one dummy, repeated on each of its
-#'   rows, and the usual VIF otherwise, as in \code{\link{run_logreg}}. VIF
-#'   needs at least two predictors and is \code{NA} otherwise.
+#'   factors from \code{car::vif()}: the usual VIF, or for a categorical
+#'   predictor with more than one dummy the generalized VIF raised to the
+#'   power 1/df (\eqn{GVIF^{1/df}}, Fox and Monette, 1992), repeated on each
+#'   of its rows. \eqn{GVIF^{1/df}} is on the scale of an ordinary VIF, so the
+#'   threshold of 5 suits every predictor. VIF needs at least two predictors
+#'   and is \code{NA} otherwise.
 #' @param robust Logical; if \code{TRUE}, the standard errors, confidence
 #'   intervals, t and p values and the overall F test use the HC3
 #'   heteroscedasticity-consistent covariance matrix (\code{car::hccm()};
@@ -145,6 +149,21 @@
 #' \code{crude = TRUE} by the variable, and with \code{iterate = TRUE} by the
 #' combination of \code{indep}.
 #'
+#' @note
+#' Data needed. Every model type (adjusted, \code{crude}, \code{iterate},
+#' \code{stepwise}) takes the same layout.
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per subject (independent observations) |
+#' | `y` | Numeric; for a binary outcome use [run_logreg()] |
+#' | Numeric predictors | Enter as they are: the change in `y` per unit |
+#' | Categorical predictors | Factor, character or logical; reference: first level or `ref_levels` |
+#' | Missing values | Rows missing `y` or a predictor are dropped |
+#'
+#' Repeated measurements of the same subjects need [run_mixedmodel()] or
+#' [run_gee()].
+#'
 #' @references
 #' Breusch TS, Pagan AR (1979). A simple test for heteroscedasticity and
 #'   random coefficient variation. \emph{Econometrica}, 47(5), 1287-1294.
@@ -163,6 +182,10 @@
 #' Durbin J, Watson GS (1950). Testing for serial correlation in least
 #'   squares regression. I. \emph{Biometrika}, 37(3/4), 409-428.
 #'   \doi{10.2307/2332391}
+#'
+#' Fox J, Monette G (1992). Generalized collinearity diagnostics. \emph{Journal
+#'   of the American Statistical Association}, 87(417), 178-183.
+#'   \doi{10.1080/01621459.1992.10475190}
 #'
 #' Fox J, Weisberg S (2019). \emph{An R Companion to Applied Regression}, 3rd
 #'   ed. Sage.
@@ -183,22 +206,17 @@
 #' d <- mtcars
 #' d$am <- factor(d$am, labels = c("auto", "manual"))
 #'
-#' # Adjusted model
 #' fit <- run_linreg(d, y = "mpg", confounders = "am", indep = c("wt", "hp"))
 #' fit
 #' fit$coefficients
 #' fit$assumptions
 #'
-#' # Robust (HC3) standard errors
 #' run_linreg(d, y = "mpg", indep = c("wt", "hp"), robust = TRUE)$coefficients
 #'
-#' # Crude (unadjusted) coefficients, one model per variable
 #' crude <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"), crude = TRUE)
 #' crude$fit
 #'
-#' # Every combination of the candidate predictors
 #' run_linreg(d, y = "mpg", indep = c("wt", "hp", "qsec"), iterate = TRUE)$fit
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
@@ -269,6 +287,13 @@ run_linreg <- function(x, y, confounders = NULL, indep = NULL, ref_levels = NULL
   x <- .apply_level_maps(x, ref_levels, "ref_levels")
 
   # ---- models to fit -----------------------------------------------------------
+  # Models compared by AIC or R2 must share their rows
+  if (iterate && !crude) {
+    cc <- stats::complete.cases(x[c(y, all_vars)])
+    if (!all(cc)) message(sprintf("iterate: %d row(s) with a missing value in 'y' or a predictor ",
+                                  sum(!cc)), "are left out of every model.")
+    x <- x[cc, , drop = FALSE]
+  }
   fit_lm <- function(pv)
     stats::lm(stats::as.formula(paste0("`", y, "` ~ ", paste0("`", pv, "`", collapse = " + "))),
               data = x)
@@ -413,7 +438,9 @@ print.run_linreg <- function(x, digits = 3L, ...) {
 .lr_vif <- function(fit) {
   v <- tryCatch(car::vif(fit), error = function(e) NULL)
   if (is.null(v)) return(NULL)
-  if (is.matrix(v)) v <- v[, "GVIF"]
+  # GVIF^(1/Df) for factors with several dummies: on the scale of an ordinary
+  # VIF, so one threshold suits every predictor (Fox and Monette, 1992)
+  if (is.matrix(v)) v <- v[, "GVIF^(1/(2*Df))"]^2
   stats::setNames(as.numeric(v), gsub("`", "", names(v)))
 }
 

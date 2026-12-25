@@ -32,7 +32,8 @@ to correlate. Column names may contain special characters.}
 
 \item{y}{A character vector naming one or more columns in \code{x} to use as
 primary variables. When both \code{y} and \code{z} are \code{NULL},
-all pairwise correlations among numeric columns of \code{x} are computed.
+all pairwise correlations among the columns of \code{x} are computed,
+except character columns (convert categories to factors to include them).
 When only \code{y} is supplied, correlations among variables in \code{y}
 and between \code{y} and all other columns are returned.}
 
@@ -172,20 +173,32 @@ Kendall         \tab Ordinal or continuous, non-normal, \eqn{n < 30} or
 many ties \cr
 Point-biserial  \tab One continuous, one binary variable \cr
 Phi             \tab Both binary \cr
-Cramer's V      \tab Both nominal (multi-category) factors \cr
-Polychoric      \tab Both ordered factors (requires \pkg{polycor}) \cr
+Cramer's V      \tab An unordered (nominal) factor with more than two
+levels and another categorical variable \cr
+Polychoric      \tab An ordered factor and another ordered factor or a
+binary variable (requires \pkg{polycor}) \cr
 Polyserial      \tab One ordered factor, one continuous
 (requires \pkg{polycor}) \cr
+None            \tab A nominal factor and a numeric variable: no
+correlation is defined (\code{NA} with a warning);
+compare the groups with \code{\link{run_diff}} \cr
 }
+Numeric columns (integer or double) with more than two distinct values are
+continuous; columns with two distinct values are binary. Without
+\pkg{polycor}, Spearman's rho on the level order replaces the polychoric
+and polyserial correlations.
 
 Normality is assessed via Shapiro-Wilk (\eqn{n < 50}) or Lilliefors
 (\eqn{n \ge 50}; requires \pkg{nortest}). Confidence intervals for Spearman's
 rho and Kendall's tau use the Fisher z transformation with the standard
 errors of Fieller, Hartley and Pearson (1957).
 
-Confidence intervals for Cramer's V and polychoric/polyserial correlations
-are not available and are returned as \code{NA}. When \code{summary_table_only = TRUE},
-the function returns a flat data frame instead of the structured list.
+Cramer's V is the classic (unadjusted) index, with the two-sided interval of
+\pkg{effectsize}. Polychoric and polyserial correlations are tested with
+the Wald test of their standard error from \pkg{polycor}, and their
+intervals are Wald intervals on the Fisher z scale. When
+\code{summary_table_only = TRUE}, the function returns a flat data frame
+instead of the structured list.
 
 \strong{P-value adjustment:} When \code{summary_table_only = TRUE} and the number
 of variable pairs is greater than 1, p-values are adjusted using the method
@@ -257,30 +270,37 @@ w (\eqn{w = V\sqrt{k - 1}}, with \eqn{k} the smaller number of
 categories) against Cohen's benchmarks for w (0.1, 0.3, 0.5) under both
 options.
 }
+\note{
+How to store each variable. Rows are subjects; missing values are dropped
+pair by pair.\tabular{ll}{
+   \strong{Variable} \tab \strong{Store it as} \cr
+   Continuous \tab Numeric with 3 or more distinct values \cr
+   Binary \tab Any type with exactly 2 distinct values \cr
+   Ordinal \tab Ordered factor with 3 or more levels, e.g. \code{factor(x, ordered = TRUE)} \cr
+   Nominal \tab Unordered factor with 3 or more levels \cr
+   Identifiers, free text \tab Character: skipped unless \code{y} is given \cr
+}
+
+
+Pairs: every pair of columns (default), each \code{y} with every other
+column, or each \code{y} with \code{z}. Details give the method each pair
+gets.
+}
 \examples{
-## Basic pairwise correlations (all numeric columns)
 run_correl(mtcars)
 
-## Correlate one variable against all others
 run_correl(mtcars, y = "mpg")
 
-## Single pair
 run_correl(mtcars, y = "mpg", z = "wt")
 
-## Specify method explicitly
 run_correl(mtcars, method = "spearman")
 
-## Exclude specific levels before analysis
-df <- mtcars
-df$cyl <- as.numeric(factor(df$cyl))
-run_correl(df, remove = list("cyl" ~ c("4", "6")))
+run_correl(mtcars[c("mpg", "wt", "gear")], y = "mpg", remove = list("gear" ~ "5"))
 
-## Access individual output tables
 res <- run_correl(mtcars)
 res$correlations
 res$p_values
 res$correlations_masked
-
 }
 \references{
 Akoglu H. User's guide to correlation coefficients. Turk J Emerg Med.

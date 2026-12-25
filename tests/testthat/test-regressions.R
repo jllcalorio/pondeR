@@ -1,4 +1,4 @@
-# One check per bug fixed during the CRAN review
+# One check per bug fixed during the package review
 
 iv <- droplevels(iris[iris$Species != "setosa", ])
 
@@ -38,7 +38,9 @@ test_that("every plot function takes the same style arguments, and the angles tu
     expect_true(all(c("base_size", "font_family", "x_angle", "y_angle") %in% a), info = fn)
     if (fn != "plot_meanmap") expect_true("theme" %in% a, info = fn)
   }
-  expect_equal(plot_bar(mtcars, x_axis = "cyl")$theme$axis.text.x$angle, 45)   # names: 45
+  expect_equal(plot_bar(mtcars, x_axis = "cyl")$theme$axis.text.x$angle, 0)    # short names: level
+  long <- data.frame(g = rep(c("a rather long category name", "another long category name"), 3))
+  expect_equal(plot_bar(long, x_axis = "g")$theme$axis.text.x$angle, 45)        # long names: tilted
   expect_equal(plot_bar(mtcars, x_axis = "cyl", flip = TRUE)$theme$axis.text.x$angle, 0)
   th <- plot_bar(mtcars, x_axis = "cyl", x_angle = 90, y_angle = 30)$theme
   expect_equal(c(th$axis.text.x$angle, th$axis.text.x$hjust, th$axis.text.y$angle), c(90, 1, 30))
@@ -260,4 +262,116 @@ test_that("run_logreg applies Firth when a continuous predictor separates the ou
   r <- suppressWarnings(run_logreg(d, y = "g", indep = "z", ref = "a", crude = TRUE))
   expect_true(any(r$`Firth Corrected` %in% TRUE))
   expect_lt(r$OR[r$Predictor %in% "z"], 100)   # finite, shrunken estimate instead of a diverging one
+})
+
+# Statistics review -------------------------------------------------------------
+
+test_that("repeated-measures post hoc tests pair by subject, not by row order", {
+  set.seed(1)
+  d <- data.frame(ID = factor(rep(1:12, each = 3)), Time = factor(rep(c("T1", "T2", "T3"), 12)),
+                  y = rnorm(36, 70, 5) + rep(c(0, 3, 6), 12))
+  p <- function(dd) run_diff(dd, outcome = "y", within = "Time", subject_id = "ID")$posthoc_result$`p-value`
+  expect_equal(p(d), p(d[sample(nrow(d)), ]))
+})
+
+test_that("paired tests drop the subjects measured in one group only", {
+  r <- run_diff(sleep[-1, ], outcome = "extra", group = "group", paired = TRUE, subject_id = "ID")
+  expect_match(r$warnings, "not measured in both groups", all = FALSE)
+  expect_equal(unname(r$test_result$parameter), 8)
+})
+
+test_that("run_correl takes factors: polyserial, Cramer's V and no coefficient for nominal vs numeric", {
+  skip_if_not_installed("polycor")
+  set.seed(1)
+  d <- data.frame(a = rnorm(60), b = factor(sample(c("lo", "mid", "hi"), 60, TRUE)),
+                  s = factor(sample(c("M", "F"), 60, TRUE)))
+  d$o <- factor(cut(d$a + rnorm(60, sd = 0.5), 4, labels = FALSE), ordered = TRUE)
+  r <- suppressWarnings(run_correl(d, summary_table_only = TRUE))
+  key <- paste(r[["Variable 1"]], r[["Variable 2"]])
+  expect_identical(r$Method[key == "a b"], "None")
+  expect_identical(r$Method[key == "b s"], "Cramer's V")
+  expect_equal(r$Correlation[key == "a o"], polycor::polyserial(d$a, d$o, std.err = TRUE)$rho,
+               tolerance = 1e-6)
+})
+
+test_that("LEfSe keeps only features that differ consistently in every subclass", {
+  set.seed(1)
+  meta <- data.frame(Group = rep(c("A", "B", "C"), length.out = 60), Sex = rep(c("F", "M"), each = 30))
+  x <- as.data.frame(matrix(rpois(60 * 5, 30), 60, dimnames = list(NULL, paste0("t", 1:5))))
+  x$t1[meta$Group == "A"] <- x$t1[meta$Group == "A"] + 40
+  x$t2[meta$Group == "A" & meta$Sex == "F"] <- x$t2[meta$Group == "A" & meta$Sex == "F"] + 60
+  r <- run_lefse(x / rowSums(x) * 1e6, meta, class = "Group", subclass = "Sex")
+  expect_true("t1" %in% r$summary_table$Feature)
+  expect_false("t2" %in% r$summary_table$Feature)
+  expect_s3_class(plot_lefse(r), "ggplot")
+})
+
+test_that("the VIF of a factor is GVIF^(1/df), on the scale of an ordinary VIF", {
+  d <- transform(mtcars, cyl = factor(cyl))
+  r <- run_linreg(d, y = "mpg", indep = c("wt", "cyl", "disp"))
+  ref <- car::vif(stats::lm(mpg ~ wt + cyl + disp, d))["cyl", "GVIF^(1/(2*Df))"]^2
+  expect_equal(unique(r$coefficients$VIF[startsWith(r$coefficients$Predictor, "cyl")]), ref)
+})
+
+test_that("mixed-model CIs agree with the Satterthwaite t-tests, and terms get omnibus F-tests", {
+  skip_if_not_installed("lmerTest")
+  set.seed(7)
+  meta <- data.frame(id = factor(rep(1:6, each = 3)), time = factor(rep(c("t0", "t1", "t2"), 6)))
+  x <- data.frame(a = rep(rnorm(6), each = 3) + rnorm(18) + (meta$time == "t2") * 1.5)
+  m <- run_mixedmodel(x, meta, formula = ".feature ~ time + (1 | id)", subject_col = "id")
+  fe <- m$combined_fixed_effects
+  expect_equal(fe[["95% CI lower"]], fe$Estimate - stats::qt(0.975, fe$df) * fe[["Std. error"]])
+  expect_equal(m$combined_anova$F, anova(m$a$model)[["F value"]])
+})
+
+test_that("run_survival compares restricted mean survival times", {
+  skip_if_not_installed("survival")
+  d <- survival::lung
+  d$status <- d$status - 1
+  r <- run_survival(d, "time", "status", "sex", tau = 500)
+  km <- summary(survival::survfit(survival::Surv(time, status) ~ sex, data = d), rmean = 500)$table
+  expect_equal(r$rmst[["RMST difference"]], unname(km[2, "rmean"] - km[1, "rmean"]))
+})
+
+test_that("run_auc uses each predictor's own rows for PPV and compares AUCs by DeLong", {
+  set.seed(5)
+  d <- data.frame(g = rep(0:1, c(70, 30)))
+  d$a <- rnorm(100, d$g)
+  d$b <- rnorm(100, 0.4 * d$g)
+  d$b[d$g == 0][1:40] <- NA
+  r <- run_auc(d, y = "g", compare = TRUE)
+  rb <- r$roc_list$b
+  pos <- rb$predictor >= r$auc_table[["Optimal cutoff"]][2]
+  expect_equal(r$auc_table$PPV[2], sum(pos & rb$response == 1) / sum(pos))
+  expect_equal(r$auc_table$Controls, c(70, 30))
+  expect_equal(r$comparisons$N, 60)
+})
+
+test_that("run_assoc gives finite odds ratios with a zero cell and an exact paired CI", {
+  tb <- data.frame(x = rep(c("a", "b"), c(20, 20)), y = rep(c("y", "n", "y", "n"), c(10, 10, 20, 0)))
+  a <- run_assoc(tb, "x", "y")$association
+  expect_equal(a$Estimate[a$Metric == "Odds ratio"], (10.5 * 20.5) / (10.5 * 0.5))
+  pr <- data.frame(before = rep(c("y", "y", "n", "n"), c(10, 12, 3, 15)),
+                   after  = rep(c("y", "n", "y", "n"), c(10, 12, 3, 15)))
+  p  <- run_assoc(pr, "before", "after", paired = TRUE)$association
+  ci <- stats::binom.test(3, 15)$conf.int
+  expect_equal(unlist(p[p$Metric == "Odds ratio (paired)", c("Estimate", "95% CI lower", "95% CI upper")],
+                      use.names = FALSE), c(3 / 12, ci / (1 - ci)))
+})
+
+
+test_that("run_summarytable keeps each missing count in its group's column and the % of whole percentages", {
+  d <- data.frame(g = rep(c("A", "B"), c(10, 30)), v = c(rep(NA, 5), 1:5, rep(NA, 3), 1:27),
+                  s = c(rep(c("x", "y"), c(4, 6)), rep(c("x", "y"), c(14, 16))))
+  r <- run_summarytable(d, split_by = "g", sort_categorical_variables_by = "frequency")[["_data"]]
+  expect_equal(unlist(r[r$label == "No data/missing", c("stat_1", "stat_2")], use.names = FALSE),
+               c("5 (50%)", "3 (10%)"))
+  p <- run_summarytable(d, split_by = "g", categorical_statistics = "percent")[["_data"]]
+  expect_equal(unlist(p[p$label == "x", c("stat_1", "stat_2")], use.names = FALSE), c("40%", "46.67%"))
+})
+
+test_that("the report measures titles with Greek letters under R CMD check --as-cran", {
+  withr::local_envvar(c("_R_CHECK_MBCS_CONVERSION_FAILURE_" = "TRUE"))
+  p <- ggplot2::ggplot() + ggplot2::labs(title = paste("Batch explains \u03b7\u00b2 of PC1;", strrep("x", 80)))
+  expect_s3_class(.wf_fit(p, 3), "ggplot")
 })

@@ -242,16 +242,29 @@ The \code{"nature"} theme (default) is a clean, publication-ready style with a w
 background, minimal gridlines, and no top/right panel border - suitable for
 journal figures. Other options map directly to their ggplot2 equivalents.
 }
+\note{
+The input each score plot needs:\tabular{lll}{
+   \strong{Input} \tab \strong{\code{color_by}} \tab \strong{Axes} \cr
+   \code{\link[=run_pca]{run_pca()}} result \tab Optional; default \code{group} \tab Principal components \cr
+   \code{\link[=run_pls]{run_pls()}} result \tab Optional; default \code{group} \tab OPLS-DA: predictive (PC1), orthogonal (PC2) \cr
+   \code{\link[=run_pcoa]{run_pcoa()}} result \tab Required \tab Principal coordinates \cr
+}
+
+
+The default \code{color_by} is the \code{group} of the fitted model. For
+\code{\link[=run_pcoa]{run_pcoa()}}, \code{color_by} names a column of \code{metadata}, which
+comes from that result or is given here with one row per sample in the
+original order. A categorical \code{color_by} gives groups, with ellipses
+for groups of 3 or more points; a numeric one gives a colour gradient.
+}
 \examples{
 meta <- data.frame(Sample = rownames(iris), Species = iris$Species)
 pca  <- run_pca(scale(iris[, 1:4]), meta, group = "Species", verbose = FALSE)
 
 plot_score(pca, color_by = "Species", points_from = "Sample")
 
-# PC2 vs PC3, classic theme, outliers flagged
 plot_score(pca, pc = c(2, 3), color_by = "Species", points_from = "Sample",
            show_outliers = TRUE, theme = "classic")
-
 }
 \references{
 Mardia, K.V., Kent, J.T., & Bibby, J.M. (1979). \emph{Multivariate Analysis}.

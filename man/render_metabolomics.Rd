@@ -200,6 +200,17 @@ from \code{run_foldchange} (\code{up}, \code{down}), \code{run_diff}
 (\code{min_vip}), and every table and figure uses them.
 }
 
+\examples{
+\donttest{
+pkgs <- c("quarto", "dimsprepr", "DT", "htmltools", "ropls", "glmnet", "caret", "knitr")
+if (rlang::is_installed(pkgs) && !is.null(quarto::quarto_path())) {
+  x <- dimsprepr::dims_data
+  report <- render_metabolomics(x[, seq_len(min(ncol(x), 300))], dimsprepr::dims_metadata,
+                                run_diff(num_cores = 1),
+                                output_dir = tempdir())
+}
+}
+}
 \seealso{
 \code{\link{run_pca}}, \code{\link{run_pls}},
 \code{\link{run_foldchange}}, \code{\link{run_diff}},

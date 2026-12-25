@@ -74,6 +74,20 @@
 #'   \item{\code{parameters}}{The inputs and the two groups.}
 #' }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per subject; each subject in one group (independent groups) |
+#' | `group` | Exactly two groups; drop others with `remove` |
+#' | Variables | Numeric columns |
+#' | Group size | At least 4 complete rows per group; 10 or more for usable p-values |
+#' | `method = "spearman"` | For ranks, ordinal scores or skewed data |
+#'
+#' The test does not apply to two correlations from the same subjects
+#' (dependent correlations).
+#'
 #' @references
 #' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 #'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
@@ -88,17 +102,14 @@
 #' @seealso \code{\link{plot_correldiff}}, \code{\link{run_correl}}
 #'
 #' @examples
-#' # Is the weight-mileage correlation different in automatic and manual cars?
 #' d <- mtcars
 #' d$am <- factor(d$am, labels = c("automatic", "manual"))
 #' res <- run_correldiff(d, y = "wt", z = "mpg", group = "am")
 #' res
 #' res$comparisons
 #'
-#' # Several pairs, with features in x and the group in metadata
 #' run_correldiff(iris[1:4], metadata = iris["Species"], group = "Species",
 #'                remove = list("Species" ~ "setosa"), method = "spearman")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

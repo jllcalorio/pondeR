@@ -148,8 +148,8 @@ test_that("run_linreg matches lm() and reports Cohen's f2", {
   expect_named(run_linreg(d, y = "mpg", indep = c("wt", "cyl"), crude = TRUE)$models,
                c("wt", "cyl"))
   st <- run_linreg(d, y = "mpg", indep = c("disp", "cyl", "hp", "wt"), stepwise = TRUE)
-  expect_equal(st$stepwise_removed$Removed, c("disp", "cyl"))          # VIF 12.9, then GVIF 5.1
-  expect_equal(names(st$models), "hp + wt")
+  expect_equal(st$stepwise_removed$Removed, "disp")          # VIF 12.9; cyl GVIF 5.1 on 2 df = 2.3 stays
+  expect_equal(names(st$models), "cyl + hp + wt")
   expect_output(print(r), "Assumption checks")
 })
 

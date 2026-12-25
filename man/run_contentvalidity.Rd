@@ -95,6 +95,17 @@ weights) are computed once across all items, with experts as raters, using
 scale level because item-level coefficients based on a handful of raters
 are degenerate.
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab Experts \cr
+   Columns \tab Items \cr
+   Cells \tab Numeric relevance ratings from \code{low} to \code{high} (default 1 to 4) \cr
+   Relevant rating \tab \code{threshold} or above (default 3) \cr
+   Missing ratings \tab Allowed only with \code{na.rm = TRUE} \cr
+   Gwet's AC1 and AC2 \tab Two or more experts; package \pkg{irrCAC} \cr
+}
+}
 \examples{
 if (requireNamespace("contentValidity", quietly = TRUE) &&
     requireNamespace("irrCAC", quietly = TRUE)) {
@@ -107,7 +118,6 @@ if (requireNamespace("contentValidity", quietly = TRUE) &&
   result$items
   result$scale
 }
-
 }
 \references{
 Aiken, L. R. (1985). Three coefficients for analyzing the reliability and

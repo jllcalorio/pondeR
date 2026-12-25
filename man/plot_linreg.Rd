@@ -53,8 +53,9 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 default).}
 
 \item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
-e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} for the categories of a
-categorical predictor in the effects plot, \code{0} elsewhere; \code{y_angle = 0}.}
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{0}, or \code{45} for the categories
+of a categorical predictor in the effects plot when together they are
+longer than 40 characters; \code{y_angle = 0}.}
 }
 \value{
 A \code{ggplot} object, or a \pkg{patchwork} of several, which can
@@ -101,19 +102,28 @@ omitted.
 Add titles or relabel axes with \code{ggplot2::labs()}; for the
 multi-panel figures use \code{patchwork::plot_annotation()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Assumption checks \tab \code{"diagnostics"} \tab A \code{\link[=run_linreg]{run_linreg()}} result; one \code{model} \cr
+   Predicted outcome per predictor \tab \code{"effects"} \tab One \code{model} \cr
+   Coefficients with 95\% CI \tab \code{"coefficients"} \tab One or more models \cr
+}
+
+
+For a crude result, the coefficients plot shows every model by default.
+}
 \examples{
 d <- mtcars
 d$am <- factor(d$am, labels = c("auto", "manual"))
 fit <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"))
 
-plot_linreg(fit)                          # assumption checks
+plot_linreg(fit)
 plot_linreg(fit, type = "effects")
 plot_linreg(fit, type = "coefficients")
 
-# Crude models: every crude coefficient in one forest plot
 crude <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"), crude = TRUE)
 plot_linreg(crude, type = "coefficients")
-
 }
 \references{
 Cook RD (1977). Detection of influential observation in linear

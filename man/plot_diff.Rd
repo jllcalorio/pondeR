@@ -186,8 +186,9 @@ subgroup analysis. Default is \code{NULL}.}
 default).}
 
 \item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
-e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} for the group names
-(\code{0} when \code{horizontal = TRUE}, which puts them on the y axis);
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{0}, or \code{45} when the
+group names together are longer than 40 characters (always \code{0} when
+\code{horizontal = TRUE}, which puts them on the y axis);
 \code{y_angle = 0}.}
 
 \item{...}{Additional arguments passed to \code{ggboxplot} or
@@ -214,8 +215,21 @@ same engine as \code{\link{run_diff}}.
 \details{
 Create Box or Violin Plots with Statistical Comparisons
 }
+\note{
+The data each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Independent groups \tab \code{outcome}, \code{group} \tab One row per subject; 2 or more groups \cr
+   Paired groups \tab \code{paired = TRUE} \tab 2 groups; the k-th rows of each form a pair \cr
+   One plot per subgroup \tab \code{subgroup} \tab Categorical column(s) \cr
+   From \code{\link[=run_diff]{run_diff()}} \tab \code{x} \tab Several outcomes, with \code{summary_table = TRUE} \cr
+}
+
+
+The \code{outcome} columns are numeric. Without \code{metadata},
+\code{group} and \code{subgroup} are columns of \code{x}. To pair by a
+subject ID, or for repeated measures, analyse with \code{\link[=run_diff]{run_diff()}}.
+}
 \examples{
-# Example 1: Box plot with mean dot and mean value annotation
 results <- plot_diff(
   x            = PlantGrowth,
   outcome      = "weight",
@@ -225,7 +239,6 @@ results <- plot_diff(
 )
 print(results$plots$weight)
 
-# Example 2: Larger text and omnibus p-value annotation
 results2 <- plot_diff(
   x             = PlantGrowth,
   outcome       = "weight",
@@ -235,7 +248,6 @@ results2 <- plot_diff(
 )
 print(results2$plots$weight)
 
-# Example 3: Paired comparison with numeric p-values
 sleep_data    <- sleep
 sleep_data$ID <- rep(1:10, 2)
 results3 <- plot_diff(
@@ -247,7 +259,6 @@ results3 <- plot_diff(
   format_p_numeric = 4
 )
 print(results3$plots$extra)
-
 }
 \references{
 Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.

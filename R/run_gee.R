@@ -138,6 +138,23 @@
 #'   \item{\code{parameters}}{The inputs and the groups.}
 #' }
 #'
+#' @note
+#' The outcome each family needs:
+#'
+#' | **Outcome** | **`family`** | **`y`** | **`trials`** |
+#' |---|---|---|---|
+#' | Events out of trials | `"binomial"` | Whole numbers, 0 to `trials` | A number or a column |
+#' | Yes/no | `"binomial"` | 0/1 | `NULL` |
+#' | Count | `"poisson"` | Non-negative whole numbers | `NULL` |
+#' | Continuous | `"gaussian"` | Numbers | `NULL` |
+#'
+#' Long format: one row per unit (\code{id}) and time, at most one row per
+#' unit and time. \code{time} is numeric with two or more distinct values
+#' (positive for \code{time_effect = "log"}), \code{group} has two or more
+#' groups, and \code{covariates} are numeric or categorical. The model needs
+#' fewer parameters than units; with time as a factor and the interaction it
+#' has groups x times.
+#'
 #' @references
 #' Abbott WS (1925). A method of computing the effectiveness of an
 #'   insecticide. \emph{Journal of Economic Entomology}, 18(2), 265-267.
@@ -163,8 +180,6 @@
 #'   \code{\link{run_apim}} for dyads
 #'
 #' @examples
-#' # Food-access barrier assay: 5 colonies x 4 conditions = 20 arenas,
-#' # 20 workers each; workers inside the protected zone at 5 to 120 minutes
 #' set.seed(1)
 #' d <- expand.grid(time = c(5, 15, 30, 60, 120),
 #'                  condition = c("Untreated", "Blank", "Product", "Positive"),
@@ -174,14 +189,11 @@
 #' d$inside <- rbinom(nrow(d), 20, plogis(-1 + shift + 0.3 * log(d$time / 30) +
 #'                                       rnorm(20, 0, 0.4)[as.integer(factor(d$arena))]))
 #'
-#' # 20 arenas cannot support 4 x 5 time-specific means plus colonies,
-#' # so time enters as log(time)
 #' res <- run_gee(d, y = "inside", group = "condition", time = "time", id = "arena",
 #'                trials = 20, covariates = "colony", time_effect = "log",
 #'                ref = "Blank", reduction = "Untreated")
 #' res
 #' res$contrasts[res$contrasts$Time == 120, ]
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

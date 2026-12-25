@@ -92,8 +92,9 @@
 #'
 #' @param font_family Character. Font family. Default: `""` (system default).
 #' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
-#'   e.g. `0`, `45` or `90`. Default `NULL`: `45` for the category names on
-#'   the x axis, `0` otherwise (with `flip = TRUE` the names are on the y axis).
+#'   e.g. `0`, `45` or `90`. Default `NULL`: `0`, or `45` for category names on
+#'   the x axis that together are longer than 40 characters (with
+#'   `flip = TRUE` the names are on the y axis).
 #'
 #' @details
 #' This function is designed for publication-ready categorical bar plots with
@@ -115,6 +116,17 @@
 #' @return
 #' A `ggplot2` object representing the generated bar plot.
 #'
+#' @note
+#' The data each plot needs:
+#'
+#' | **Plot** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Counts | `x_axis` | One row per observation; categorical or whole numbers |
+#' | Counts by group | `by`, `plot_type` | A categorical `by` column too |
+#'
+#' Bars count rows, so expand a table of counts first, e.g.
+#' \code{x[rep(seq_len(nrow(x)), x$Freq), ]} (see the Titanic example).
+#'
 #' @references
 #' Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
@@ -124,21 +136,20 @@
 #'   \url{https://jfly.uni-koeln.de/color/}
 #'
 #' @examples
-#' # Basic count plot
 #' plot_bar(
 #'   x = mtcars,
 #'   x_axis = "cyl"
 #' )
 #'
-#' # Dodged grouped plot
+#' titanic <- as.data.frame(Titanic)
+#' titanic <- titanic[rep(seq_len(nrow(titanic)), titanic$Freq), ]
 #' plot_bar(
-#'   x = as.data.frame(Titanic),
+#'   x = titanic,
 #'   x_axis = "Class",
 #'   by = "Sex",
 #'   plot_type = "dodged"
 #' )
 #'
-#' # Numeric x-axis with missing levels shown
 #' set.seed(1)
 #' df <- data.frame(
 #'   Age = c(18:38, 40),
@@ -150,7 +161,6 @@
 #'   x_axis = "Age",
 #'   by = "Group"
 #' )
-#'
 #' @author
 #' John Lennon L. Calorio
 #'
@@ -640,7 +650,7 @@ plot_bar <- function(
       caption = caption
     ) +
     .ponder_theme(theme, sizes, font_family,
-                  x_angle %||% if (isTRUE(flip)) 0 else 45,
+                  x_angle %||% if (isTRUE(flip)) 0 else .cat_angle(x_var),
                   y_angle %||% 0) +
     ggplot2::theme(
       legend.position = legend_position,

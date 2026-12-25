@@ -44,6 +44,17 @@
 #'     \code{CVR >= Critical Value}, otherwise \code{"Not significant"}.}
 #' }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | Experts |
+#' | Columns | Items |
+#' | Cells | Numeric rating codes, e.g. 1 essential, 2 useful, 3 not necessary |
+#' | Essential | The codes in `essential` (default 1) |
+#' | Missing ratings | Allowed only with `na.rm = TRUE` |
+#'
 #' @references
 #' Lawshe, C. H. (1975). A quantitative approach to content validity.
 #' \emph{Personnel Psychology}, \emph{28}(4), 563--575.
@@ -56,8 +67,6 @@
 #'
 #' @examples
 #' if (requireNamespace("contentValidity", quietly = TRUE)) {
-#'   # Lawshe's (1975) original 3-point scale:
-#'   # 1 = essential, 2 = useful but not essential, 3 = not necessary
 #'   ratings <- data.frame(
 #'     item1 = c(1, 1, 1, 2, 1),
 #'     item2 = c(3, 3, 1, 3, 3),
@@ -65,10 +74,8 @@
 #'   )
 #'   run_contentvaliditycvr(ratings, essential = 1)
 #'
-#'   # Treat "essential" and "useful but not essential" as endorsing the item
 #'   run_contentvaliditycvr(ratings, essential = c(1, 2))
 #' }
-#'
 #' @seealso
 #' \code{\link[contentValidity]{cvr}} for the underlying CVR computation,
 #' \code{\link[contentValidity]{cvr_critical}} for the critical value lookup.

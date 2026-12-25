@@ -130,6 +130,13 @@ The \code{"nature"} theme (default) applies \code{theme_bw()} with all gridlines
 suitable for journal figures. Other options map directly to their ggplot2 equivalents,
 also with gridlines suppressed.
 }
+\note{
+Input needed:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{what}} \tab \strong{Input needed} \cr
+   Variance explained (\%) \tab \code{"variance"} \tab A \code{\link[=run_pca]{run_pca()}} result \cr
+   Eigenvalues \tab \code{"eigen"} \tab A \code{\link[=run_pca]{run_pca()}} result \cr
+}
+}
 \examples{
 pca <- run_pca(scale(iris[, 1:4]), iris["Species"], group = "Species",
                verbose = FALSE)
@@ -137,7 +144,6 @@ pca <- run_pca(scale(iris[, 1:4]), iris["Species"], group = "Species",
 plot_scree(pca, verbose = FALSE)
 plot_scree(pca, what = "eigen", type = "both", title = "PCA Eigenvalues",
            verbose = FALSE)
-
 }
 \references{
 Cattell, R.B. (1966). The scree test for the number of factors.

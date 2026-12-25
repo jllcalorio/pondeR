@@ -172,10 +172,23 @@ can extend below 0\% or above 100\%; the model-based interval in
 \code{estimates} cannot. \code{Events} and \code{Trials} are the totals
 over units.
 }
+\note{
+The outcome each family needs:\tabular{llll}{
+   \strong{Outcome} \tab \strong{\code{family}} \tab \strong{\code{y}} \tab \strong{\code{trials}} \cr
+   Events out of trials \tab \code{"binomial"} \tab Whole numbers, 0 to \code{trials} \tab A number or a column \cr
+   Yes/no \tab \code{"binomial"} \tab 0/1 \tab \code{NULL} \cr
+   Count \tab \code{"poisson"} \tab Non-negative whole numbers \tab \code{NULL} \cr
+}
+
+
+One row per experimental unit (arena, pot, cage). \code{group} has two or
+more groups. Each \code{random} column (a block, such as a colony) gets a
+random intercept; label nested blocks uniquely (e.g. "C1-arena1"). A
+yes/no outcome needs \code{random}, as its unit-level effect cannot be
+estimated.
+}
 \examples{
 \dontshow{if (requireNamespace("lme4", quietly = TRUE)) withAutoprint(\{ # examplesIf}
-# Food-access barrier assay: 5 ant colonies (blocks) x 4 conditions,
-# 20 workers released per arena; counts at 120 minutes
 set.seed(1)
 arenas <- expand.grid(condition = c("Untreated", "Blank", "Product", "Positive"),
                       colony = paste0("C", 1:5), stringsAsFactors = FALSE)
@@ -190,7 +203,6 @@ res <- run_glmm(arenas, y = "inside", group = "condition", trials = 20,
 res
 res$descriptives
 
-# Planned comparisons only, for two outcomes
 run_glmm(arenas, y = c("inside", "immobile"), group = "condition", trials = 20,
          random = "colony", comparisons = list(c("Product", "Blank"),
                                                c("Product", "Untreated")))

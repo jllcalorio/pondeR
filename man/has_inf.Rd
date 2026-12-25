@@ -29,17 +29,16 @@ entire table is scanned; for vectors or list inputs all elements are scanned
 after unlisting.
 }
 \examples{
-has_inf(c(1, Inf, 3))           # TRUE
-has_inf(c(1, -Inf, 3))          # TRUE
-has_inf(c(1, NaN, NA))          # FALSE - NaN/NA are not Inf
-has_inf(c(1, 2, 3))             # FALSE
+has_inf(c(1, Inf, 3))
+has_inf(c(1, -Inf, 3))
+has_inf(c(1, NaN, NA))
+has_inf(c(1, 2, 3))
 
 df <- data.frame(x = c(1, Inf), y = c(3, 4))
-has_inf(df)                      # TRUE
+has_inf(df)
 
 mat <- matrix(c(1, 2, -Inf, 4), nrow = 2)
-has_inf(mat)                     # TRUE
-
+has_inf(mat)
 }
 \author{
 John Lennon L. Calorio

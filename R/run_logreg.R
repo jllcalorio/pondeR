@@ -50,8 +50,8 @@
 #'   \code{remove}, \code{exclude}, \code{add_vif}, \code{apply_firth},
 #'   \code{force_apply_firth}) remain applicable. Default is \code{FALSE}.
 #' @param add_vif Logical; if \code{TRUE} (default), adds Variance Inflation Factor (VIF) values
-#'   to the output. VIFs are computed via \code{car::vif()}, which returns GVIF for categorical
-#'   predictors and standard VIF for continuous predictors, consistent with jamovi's output.
+#'   to the output. VIFs are computed via \code{car::vif()}: the usual VIF, or for a categorical
+#'   predictor with more than one dummy \eqn{GVIF^{1/df}} (see Details).
 #'   Note that VIF is computed from a standard \code{glm()} fit even when Firth's correction is
 #'   applied, as \code{car::vif()} does not support \code{logistf} objects. In crude mode,
 #'   VIF is not meaningful for simple (one-predictor) models and will be \code{NA} throughout.
@@ -113,7 +113,8 @@
 #' When \code{iterate = TRUE}, the function generates all possible combinations (the power set)
 #' of the \code{indep} vector. For example, if \code{indep = c("A", "B", "C")}, the combinations
 #' evaluated alongside \code{confounders} will be: \code{A}, \code{B}, \code{C}, \code{A+B},
-#' \code{A+C}, \code{B+C}, and \code{A+B+C}.
+#' \code{A+C}, \code{B+C}, and \code{A+B+C}. Every model uses the rows complete for \code{y},
+#' the \code{confounders} and all of \code{indep}, so that their AIC, BIC and R2 are comparable.
 #'
 #' \strong{Firth's correction (\code{apply_firth}):} Firth's penalized-likelihood method
 #' (\code{logistf::logistf()}) addresses the monotone likelihood problem caused by complete or
@@ -132,19 +133,22 @@
 #' \code{exclude} but before factor releveling. Multiple formulas targeting the same column are
 #' each applied in sequence, allowing several categories to be removed from one variable.
 #'
-#' \strong{Aliased coefficients:} When standard \code{glm()} cannot estimate a coefficient due to
-#' perfect or quasi-complete separation, it sets that coefficient to \code{NA}. \code{summary()}
+#' \strong{Aliased coefficients:} When standard \code{glm()} cannot estimate a coefficient because
+#' of perfect collinearity among the predictors (e.g. a factor level that occurs only together
+#' with a level of another predictor), it sets that coefficient to \code{NA}. \code{summary()}
 #' silently omits these aliased rows while \code{confint.default()} retains them, causing a
 #' row-count mismatch. \code{\link{run_logreg}()} detects this automatically, aligns both objects to
 #' their shared row names, and emits a warning naming every dropped aliased term. This situation
 #' is largely avoided when \code{apply_firth = TRUE} since such models will be routed to
 #' \code{logistf()} instead.
 #'
-#' \strong{VIF computation:} This function uses \code{car::vif()} to match jamovi's output. For
-#' categorical predictors with more than one degree of freedom, \code{car::vif()} returns the
-#' Generalized VIF (GVIF) and its degree-freedom-adjusted form \eqn{GVIF^{1/(2\cdot df)}}. The
-#' value stored in the \code{VIF} column is the raw GVIF (or standard VIF for continuous/binary
-#' predictors). Because \code{car::vif()} does not support \code{logistf} objects, VIF for
+#' \strong{VIF computation:} This function uses \code{car::vif()}. For categorical predictors
+#' with more than one degree of freedom, \code{car::vif()} returns the generalized VIF (GVIF) and
+#' its degree-of-freedom-adjusted form \eqn{GVIF^{1/(2\cdot df)}} (Fox and Monette, 1992). The
+#' value stored in the \code{VIF} column is the square of the latter, \eqn{GVIF^{1/df}}, which is
+#' on the scale of an ordinary VIF (and equals it for continuous and binary predictors), so the
+#' threshold of 5 used by \code{stepwise} and \code{vif_filtered_Tables} suits every predictor;
+#' the raw GVIF grows with the number of levels of a factor. Because \code{car::vif()} does not support \code{logistf} objects, VIF for
 #' Firth-corrected models is computed from a parallel standard \code{glm()} fit on the same
 #' formula and data.
 #'
@@ -198,21 +202,37 @@
 #' d$am <- factor(d$am, labels = c("auto", "manual"))
 #' d$vs <- factor(d$vs, labels = c("V", "S"))
 #'
-#' # Adjusted model (Firth correction is applied automatically when needed)
 #' fit <- run_logreg(d, y = "am", confounders = "wt", indep = "hp", ref = "auto")
 #' fit
 #' attr(fit, "model_metrics")
 #'
-#' # Crude (unadjusted) odds ratios, one model per variable
 #' run_logreg(d, y = "am", indep = c("wt", "hp", "vs"), ref = "auto",
 #'            ref_levels = list("vs" ~ "V"), crude = TRUE)
-#'
 #' @author John Lennon L. Calorio
+#'
+#' @note
+#' Data needed. Every model type (standard, \code{crude}, \code{iterate},
+#' \code{stepwise}) takes the same layout.
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per subject (independent observations) |
+#' | `y` | Two categories after `exclude`; `ref` names the reference (non-event) |
+#' | Numeric predictors | Enter as they are: the odds ratio per unit |
+#' | Categorical predictors | Factor, character or logical; reference: first level or `ref_levels` |
+#' | Zero cells, separation | Fitted with Firth's correction (`apply_firth = TRUE`) |
+#'
+#' \code{y} may be a factor, character, logical or 0/1 column. Repeated
+#' measurements of the same subjects need [run_gee()] (binomial).
 #'
 #' @references
 #' Chen H, Cohen P, Chen S (2010). How big is a big odds ratio? Interpreting the magnitudes of
 #' odds ratios in epidemiological studies. \emph{Communications in Statistics - Simulation and
 #' Computation}, 39(4), 860-864. \doi{10.1080/03610911003650383}
+#'
+#' Fox J, Monette G (1992). Generalized collinearity diagnostics. \emph{Journal
+#'   of the American Statistical Association}, 87(417), 178-183.
+#'   \doi{10.1080/01621459.1992.10475190}
 #'
 #' Fox J, Weisberg S (2019). \emph{An R Companion to Applied Regression}, 3rd ed. Sage.
 #'
@@ -513,7 +533,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
             "%d aliased term(s)%s detected and excluded from output due to ",
             length(aliased_terms), model_label
           ),
-          "perfect or quasi-complete separation. These levels appear in only one outcome group. ",
+          "perfect collinearity among the predictors. ",
           "Excluded term(s): ", paste(aliased_terms, collapse = ", "), ".",
           call. = FALSE
         )
@@ -572,7 +592,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
             vif_raw <- car::vif(vif_mod)
 
             if (is.matrix(vif_raw)) {
-              vif_vec <- setNames(vif_raw[, "GVIF"], rownames(vif_raw))
+              vif_vec <- setNames(vif_raw[, "GVIF^(1/(2*Df))"]^2, rownames(vif_raw))
             } else {
               vif_vec <- vif_raw
             }
@@ -639,7 +659,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
     if (is.null(vif_raw)) return(na_out)
 
     vif_vec <- if (is.matrix(vif_raw)) {
-      stats::setNames(vif_raw[, "GVIF"], rownames(vif_raw))
+      stats::setNames(vif_raw[, "GVIF^(1/(2*Df))"]^2, rownames(vif_raw))
     } else {
       vif_raw
     }
@@ -839,7 +859,7 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
     if (stepwise) {
       step_i <- 0L
       repeat {
-        vif_now   <- compute_variable_vif(working_indep, x)
+        vif_now   <- compute_variable_vif(c(confounders, working_indep), x)[working_indep]
         offenders <- names(vif_now)[!is.na(vif_now) & vif_now >= 5]
         if (length(offenders) == 0) break
 
@@ -910,6 +930,11 @@ run_logreg <- function(x, y, confounders = NULL, indep = NULL, ref, ref_levels =
       lapply(seq_along(indep), function(i) utils::combn(indep, i, simplify = FALSE)),
       recursive = FALSE
     )
+    # Models compared by AIC or R2 must share their rows
+    cc <- stats::complete.cases(x[c(y, confounders, indep)])
+    if (!all(cc)) message(sprintf("iterate: %d row(s) with a missing value in 'y' or a predictor ",
+                                  sum(!cc)), "are left out of every model.")
+    x <- x[cc, , drop = FALSE]
 
     results_tables <- list()
     metrics_list   <- list()

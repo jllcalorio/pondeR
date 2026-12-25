@@ -139,6 +139,21 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' The input each score plot needs:
+#'
+#' | **Input** | **`color_by`** | **Axes** |
+#' |---|---|---|
+#' | [run_pca()] result | Optional; default `group` | Principal components |
+#' | [run_pls()] result | Optional; default `group` | OPLS-DA: predictive (PC1), orthogonal (PC2) |
+#' | [run_pcoa()] result | Required | Principal coordinates |
+#'
+#' The default \code{color_by} is the \code{group} of the fitted model. For
+#' [run_pcoa()], \code{color_by} names a column of \code{metadata}, which
+#' comes from that result or is given here with one row per sample in the
+#' original order. A categorical \code{color_by} gives groups, with ellipses
+#' for groups of 3 or more points; a numeric one gives a colour gradient.
+#'
 #' @references
 #' Mardia, K.V., Kent, J.T., & Bibby, J.M. (1979). *Multivariate Analysis*.
 #' London: Academic Press.
@@ -162,10 +177,8 @@
 #'
 #' plot_score(pca, color_by = "Species", points_from = "Sample")
 #'
-#' # PC2 vs PC3, classic theme, outliers flagged
 #' plot_score(pca, pc = c(2, 3), color_by = "Species", points_from = "Sample",
 #'            show_outliers = TRUE, theme = "classic")
-#'
 plot_score <- function(res, ...) UseMethod("plot_score")
 #'
 #' @rdname plot_score

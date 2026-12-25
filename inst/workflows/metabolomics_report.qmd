@@ -71,6 +71,7 @@ p    <- di$parameters
 cond_qc <- p$conditioning_qc   # conditioning QC injections, set aside before preprocessing
 qc_used <- inp$design[inp$design$Type == "QC" & inp$design$Sample %in% rownames(meta), ]   # QCs the pipeline used
 align <- identical(p$batch_method, "ComBat")   # study-sample batches aligned after drift correction
+imp_last <- isTRUE(res$prep$imputed_last)   # dimsprepr >= 1.0.0.9000: imputation after the RSD filter and normalization
 # Sample missingness check turned off by the user: the samples the default rule would have removed were kept
 sc_off  <- is.null(p$missing_sample_iqr)
 sc_kept <- res$prep$sample_check_kept
@@ -835,8 +836,11 @@ folder("02 Preprocessing/4 QC precision filter")
 rf <- res$prep$rsd
 n_keep_rsd <- length(res$prep$rsd_kept)
 callout("note", "Why this step",
-  sprintf("Features whose QC relative standard deviation is %s or more are removed, because their measurement error is too large to detect realistic biological differences (Dunn et al., 2011; Broadhurst et al., 2018 recommend 20%% to 30%% for untargeted LC-MS). The RSD is computed from the measured, drift-corrected values of the QC samples (%s), before normalization and imputation: only features that pass are normalized, so imprecise features cannot sway the normalization factors, and no imputed value can make a feature look more precise than it is.",
-    pct(100 * p$rsd_threshold, 0), if (identical(p$rsd_qc_type, "QC")) paste(p$qc_types, collapse = ", ") else paste(p$rsd_qc_type, collapse = ", ")))
+  sprintf("Features whose QC relative standard deviation is %s or more are removed, because their measurement error is too large to detect realistic biological differences (Dunn et al., 2011; Broadhurst et al., 2018 recommend 20%% to 30%% for untargeted LC-MS). The RSD is computed from %s.",
+    pct(100 * p$rsd_threshold, 0),
+    sprintf(if (imp_last) "the measured, drift-corrected values of the QC samples (%s), before normalization and imputation: only features that pass are normalized, so imprecise features cannot sway the normalization factors, and no imputed value can make a feature look more precise than it is"
+            else "the measured values of the QC samples (%s) after drift correction and normalization, leaving out the imputed values, so that no imputed value can make a feature look more precise than it is",
+            if (identical(p$rsd_qc_type, "QC")) paste(p$qc_types, collapse = ", ") else paste(p$rsd_qc_type, collapse = ", "))))
 if (isTRUE(res$prep$has_qc)) {
   rp_ <- ns$.wf_plot_bins(rf * 100, names(rf) %in% res$prep$rsd_kept, p$rsd_threshold,
                           "QC relative standard deviation (%)", lim = 150, overflow = TRUE)
@@ -906,8 +910,10 @@ if (!is.null(nc) && !failed(pc)) {
 #| results: asis
 imp <- res$prep$imputed
 callout("note", "Why this step",
-  sprintf("PCA, PLS-DA and the elastic net need a value in every cell. The missing values left after filtering are replaced by %s. This assumes values are missing because they were too low to detect (left-censored), which is the usual reason in mass spectrometry; a small value keeps such samples at the low end without inventing variation. Imputation is done after drift correction, the QC precision filter and normalization, so that the drift curves, the QC RSD and the normalization factors are all computed from measured values only.",
-    if (is.numeric(p$impute_method)) sprintf("%g × the smallest positive measured (normalized) value of the same feature", p$impute_method) else sprintf("the method '%s'", p$impute_method)))
+  sprintf("PCA, PLS-DA and the elastic net need a value in every cell. The missing values left after filtering are replaced by %s. This assumes values are missing because they were too low to detect (left-censored), which is the usual reason in mass spectrometry; a small value keeps such samples at the low end without inventing variation. %s",
+    if (is.numeric(p$impute_method)) sprintf("%g × the smallest positive measured (%s) value of the same feature", p$impute_method, if (imp_last) "normalized" else "drift-corrected") else sprintf("the method '%s'", p$impute_method),
+    if (imp_last) "Imputation is done after drift correction, the QC precision filter and normalization, so that the drift curves, the QC RSD and the normalization factors are all computed from measured values only."
+    else "Imputation is done right after drift correction, so that the drift curves are computed from measured values only; normalization follows, and the QC RSD leaves the imputed values out."))
 cells <- res$prep$imputed_cells
 shows(sprintf("%s values were imputed, %s of the %s values of the data at this stage (%s in study samples, %s in QC samples). After imputation the data contain no missing value.",
   fn(imp), pct(100 * imp / cells), fn(cells), fn(res$prep$imputed_by_type[["Study sample"]] %||% 0),
@@ -951,7 +957,7 @@ if (length(vv) && is.finite(res$prep$variance_threshold %||% NA) && res$prep$var
   fig(ns$.wf_plot_variance(vv, names(vv) %in% feats, res$prep$variance_threshold),
       sprintf("Variance of each feature that passed the QC precision filter, on the %s scale; features at or below the dashed line (the %g%% lowest) were removed.", p$transform_method, p$variance_percentile),
       width = 9, height = 4.8, name = "Variance filter")
-  read_fig(sprintf("A histogram over features of their variance across the study samples, computed on the normalized, imputed and %s-transformed data (before scaling), with a logarithmic x-axis so that low and high variances are both visible. Blue features were kept, orange ones removed; the dashed line is the cut-off, the %gth percentile of the variances.", p$transform_method, p$variance_percentile))
+  read_fig(sprintf("A histogram over features of their variance across %s, computed on the normalized, imputed and %s-transformed data (before scaling), with a logarithmic x-axis so that low and high variances are both visible. Blue features were kept, orange ones removed; the dashed line is the cut-off, the %gth percentile of the variances.", if (imp_last) "the study samples" else "all samples (QC samples included)", p$transform_method, p$variance_percentile))
 }
 shows(sprintf("The variance filter removed %s feature(s) with variance at or below %.3g (the %g%% lowest), leaving the final %s features.%s",
   fn(n_var), res$prep$variance_threshold, p$variance_percentile, fn(length(feats)),
@@ -1717,7 +1723,8 @@ say("**Statistical methods in brief.** Preprocessing: zeros treated as missing; 
            sprintf("%s drift and batch correction with %s", if ((p$drift_args$sample_weight %||% 0) > 0) "QC- and study-sample-based" else "QC-based",
                    drift_lab(p$drift_method))),
     if (align) ", then ComBat alignment of the study-sample batches",
-    "; QC RSD filter on the measured, corrected values; normalization; imputation of the remaining missing values; log transformation; variance filter over the study samples; auto-scaling (PCA, tests, elastic net) and Pareto scaling (PLS-DA/OPLS-DA). Exploration: PCA with one-way ANOVA of the scores on group and batch. Supervised models: PLS-DA (all groups) and OPLS-DA (pairs) with up to 10-fold cross-validation (fewer folds when there are fewer samples) and 100 permutations. Univariate: automatic test selection (t-tests, Mann-Whitney, ANOVA, Welch's ANOVA, Kruskal-Wallis, with post hoc tests), effect sizes with 95% confidence intervals, Benjamini-Hochberg FDR. ROC: single-feature AUC with DeLong intervals and Youden cut-offs. Elastic net: α = 0.5, λ by cross-validated deviance with the one-standard-error rule, hold-out or out-of-fold evaluation.")
+    if (imp_last) "; QC RSD filter on the measured, corrected values; normalization; imputation of the remaining missing values" else "; imputation of the remaining missing values; normalization; QC RSD filter on the measured, normalized values",
+    "; log transformation; variance filter over ", if (imp_last) "the study samples" else "all samples", "; auto-scaling (PCA, tests, elastic net) and Pareto scaling (PLS-DA/OPLS-DA). Exploration: PCA with one-way ANOVA of the scores on group and batch. Supervised models: PLS-DA (all groups) and OPLS-DA (pairs) with up to 10-fold cross-validation (fewer folds when there are fewer samples) and 100 permutations. Univariate: automatic test selection (t-tests, Mann-Whitney, ANOVA, Welch's ANOVA, Kruskal-Wallis, with post hoc tests), effect sizes with 95% confidence intervals, Benjamini-Hochberg FDR. ROC: single-feature AUC with DeLong intervals and Youden cut-offs. Elastic net: α = 0.5, λ by cross-validated deviance with the one-standard-error rule, hold-out or out-of-fold evaluation.")
 thr_tab <- data.frame(
   Threshold = c("Significance (FDR-adjusted p)", "Multiple-testing correction", "Fold change, higher", "Fold change, lower",
                 "VIP", "AUC (criterion in integrated tables)", "Reference group", "Group order", "Seed"),

@@ -241,8 +241,27 @@ Use \code{\link{plot_apim}(type = "counts")} to choose between
 underpredicts the zeros, the counts may be zero-inflated (Atkins and
 Gallop, 2007; Loeys et al., 2012), which this function does not model.
 }
+\note{
+The data each design and outcome needs. Data are in individual format, one
+row per person; the partner's scores are taken from the other row of the
+dyad.\tabular{lll}{
+   \strong{Design} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Indistinguishable dyads \tab \code{dyad} \tab At most 2 rows per dyad \cr
+   Distinguishable dyads \tab \code{dyad}, \code{role} \tab \code{role} has 2 values that differ within each dyad \cr
+   Several outcomes \tab \code{metadata} \tab Features in \code{x}; \code{indep}, \code{dyad}, \code{role} in \code{metadata} \cr
+}
+\tabular{lll}{
+   \strong{Outcome} \tab \strong{\code{family}} \tab \strong{\code{y}} \cr
+   Binary \tab \code{"binomial"} \tab Exactly 2 values; \code{ref} is the non-event \cr
+   Count \tab \code{"poisson"}, \code{"negbin"} \tab Non-negative whole numbers \cr
+   Continuous \tab \code{"gaussian"} \tab Numbers \cr
+}
+
+
+\code{indep} columns are numeric scores of each person (code a category as
+0/1); a score both members share (a dyad-level variable) cannot be used.
+}
 \examples{
-# Couples: one row per person; partners share `couple`
 set.seed(1)
 n <- 40
 couples <- data.frame(
@@ -255,19 +274,14 @@ couples$pursuit  <- rbinom(2 * n, 1, plogis(-0.5 + 0.4 * (couples$satisfaction -
                                               0.3 * (partner - 5)))
 couples$pursuits <- rnbinom(2 * n, size = 1.2, mu = exp(0.3 + 0.2 * (partner - 5)))
 
-# Binary outcome, distinguishable dyads (role supplied)
 fit <- run_apim(couples, y = "pursuit", indep = "satisfaction",
                 dyad = "couple", role = "gender")
 fit
 fit$effects[, c("Effect", "Role", "Odds ratio", "Score p-value", "Interpretation")]
 
-# Overdispersed count outcome, indistinguishable dyads (no role)
 run_apim(couples, y = "pursuits", indep = "satisfaction",
          dyad = "couple", family = "negbin")
 
-# Metabolomics: patients and their caregivers give one plasma sample each.
-# The features (log abundances) go in `x`, the sample information in
-# `metadata`, and the role is supplied.
 set.seed(2)
 n <- 30
 meta <- data.frame(
@@ -286,14 +300,12 @@ res <- run_apim(metab, metadata = meta, indep = "stress", dyad = "pair",
 res
 res$models
 
-# Gut microbiome of children with dengue and their mothers: taxon counts,
-# with each mother-child pair as a dyad and the log library size as offset
 set.seed(2)
 n <- 40
 families <- data.frame(
   household = rep(seq_len(n), each = 2),
   member    = rep(c("Child", "Mother"), n),
-  dengue    = rep(c(1, 0), n),          # every child is a dengue case
+  dengue    = rep(c(1, 0), n),
   fiber     = round(rnorm(2 * n, 15, 4), 1),
   reads     = round(runif(2 * n, 2e4, 6e4))
 )
@@ -312,7 +324,6 @@ gut <- run_apim(taxa, metadata = families, indep = "fiber", dyad = "household",
 gut
 gut$effects[gut$effects$Effect == "Partner",
             c("Outcome", "Role", "Rate ratio", "Adjusted p-value", "Interpretation")]
-
 }
 \references{
 Atkins DC, Gallop RJ (2007). Rethinking how family researchers model

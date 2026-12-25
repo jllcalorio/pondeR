@@ -18,9 +18,12 @@ stratified analysis. If provided, tests are run within each level of each subgro
 \item{force_categorical}{A character vector of column names that should be
 treated as categorical even if they are stored as other types (e.g., integers).}
 
-\item{...}{Additional parameters passed forward to both \code{\link{binom.test}}
-and \code{\link{chisq.test}} (e.g., \code{p} for null hypothesis proportions
-or \code{conf.level}).}
+\item{...}{Additional arguments for \code{\link{binom.test}} (e.g.
+\code{conf.level}, \code{alternative}) or \code{\link{chisq.test}} (e.g.
+\code{simulate.p.value}); each test receives the arguments it accepts.
+The null proportion \code{p} goes to the binomial test when it is a
+single number, and to the goodness-of-fit test of a variable with as many
+levels as \code{p} has values.}
 }
 \value{
 A list with the following components:
@@ -55,17 +58,25 @@ benchmark takes its name, a value between two is labelled with both (e.g.
 \code{"small-to-medium"}), and a value below the first is
 \code{"below small"}.
 }
+\note{
+The test each variable gets. Variables are factor, character or logical
+columns with one row per subject (list numeric codes in
+\code{force_categorical}); missing values are ignored.\tabular{lll}{
+   \strong{Levels} \tab \strong{Test} \tab \strong{Null hypothesis} \cr
+   2 \tab Exact binomial test \tab The first level has proportion \code{p} (default 0.5) \cr
+   3 or more \tab Chi-square goodness of fit \tab The levels have proportions \code{p} (default equal) \cr
+}
+
+
+The first level is the first factor level, or the first alphabetically for
+character columns. With \code{subgroup}, each variable is tested within
+every level of each subgroup column.
+}
 \examples{
-# Example 1: Binomial test (exactly 2 levels)
-# Testing if the distribution of 'am' (Transmission) in mtcars is 50/50
 run_single_assoc(mtcars, y = "am", force_categorical = "am")
 
-# Example 2: Chi-squared test (more than 2 levels)
-# Testing if the distribution of 'Species' in iris is uniform
 run_single_assoc(iris, y = "Species")
 
-# Example 3: Subgroup analysis
-# Testing 'am' distribution stratified by 'vs' (Engine shape)
 run_single_assoc(mtcars, y = "am", subgroup = "vs", force_categorical = c("am", "vs"))
 }
 \references{

@@ -44,7 +44,7 @@ Defaults to the largest time at which every group's Kaplan-Meier curve is
 still estimated (see Details).}
 
 \item{p_adjust_method}{Method passed to \code{\link[stats]{p.adjust}} to
-adjust the log-rank p-values of the pairwise comparisons:
+adjust the log-rank and RMST p-values of the pairwise comparisons:
 \code{"holm"}, \code{"hochberg"}, \code{"hommel"}, \code{"bonferroni"}
 (default), \code{"BH"}, \code{"BY"}, \code{"fdr"}, or \code{"none"}.}
 
@@ -66,6 +66,10 @@ and \code{95\% CI upper} (\code{NA} = not reached), \code{RMST} and
     lower}, \code{95\% CI upper}, \code{Wald p-value}, \code{Log-rank
     p-value}, \code{Adjusted p-value}, \code{Significance} and
 \code{Interpretation}.}
+\item{\code{rmst}}{One row per pair: \code{Comparison},
+\code{RMST difference} (first minus second group), \code{95\% CI
+    lower}, \code{95\% CI upper}, \code{p-value}, \code{Adjusted
+    p-value} and \code{Significance}.}
 \item{\code{model}}{\code{N}, \code{Events}, \code{Strata},
 \code{tau}, \code{PH test p-value} (global) and \code{Warning}.}
 \item{\code{curves}}{The Kaplan-Meier step data used by
@@ -109,6 +113,14 @@ drive \code{Adjusted p-value}, \code{Significance} and
 \code{Interpretation}. The proportional-hazards assumption is checked with
 the scaled Schoenfeld residuals (Grambsch and Therneau, 1994).
 
+\strong{RMST differences.} Each pair is also compared by the difference
+in RMST up to \code{tau}, with a 95\% CI and z-test from the two groups'
+standard errors (Royston and Parmar, 2013). It needs no proportional
+hazards, so it is the comparison to report when the assumption fails, and
+it is read in time units: how much longer, on average, the first group
+goes without the event within \code{tau}. Like the curves, it pools
+blocks.
+
 \strong{Blocks with one unit per group.} When each block holds one unit of
 each group (a randomized complete block design), a stratified pairwise
 log-rank test compares matched pairs: with \eqn{b} blocks its p-value
@@ -118,9 +130,20 @@ large the effect. The overall stratified test is less affected. With few
 blocks, consider \code{strata = NULL}, which ignores the (balanced) blocks
 and remains valid, at some loss of efficiency if blocks differ strongly.
 }
+\note{
+Data needed, one row per unit:\tabular{ll}{
+   \strong{Column} \tab \strong{Form needed} \cr
+   \code{time} \tab Numeric, 0 or more: time to the event or to censoring \cr
+   \code{event} \tab 1 or \code{TRUE} if the event was observed at \code{time}; 0 or \code{FALSE} if censored \cr
+   \code{group} \tab Two or more groups \cr
+   \code{strata} \tab Optional block factor; the log-rank tests and Cox model are stratified by it \cr
+}
+
+
+The data need at least one event.
+}
 \examples{
 \dontshow{if (requireNamespace("survival", quietly = TRUE)) withAutoprint(\{ # examplesIf}
-# Minutes until the first ant crossed a treated barrier, censored at 120
 set.seed(3)
 arenas <- expand.grid(condition = c("Untreated", "Blank", "Product"),
                       colony = paste0("C", 1:5), stringsAsFactors = FALSE)

@@ -129,13 +129,16 @@
 #'   \code{doParallel::registerDoParallel()}). A warning is issued if
 #'   \code{TRUE} but no backend is registered. Default: \code{FALSE}.
 #' @param standardize Logical. Whether to standardize predictors inside
-#'   \code{glmnet} prior to fitting. Set to \code{FALSE} (default) when data
-#'   have already been preprocessed/scaled. Default: \code{FALSE}.
+#'   \code{glmnet} prior to fitting. Keep \code{FALSE} (default) when data
+#'   have already been preprocessed/scaled. Set \code{TRUE} for predictors in
+#'   their original units: unscaled, the penalty depends on the units and
+#'   favours predictors with large variances. Default: \code{FALSE}.
 #' @param maxit A positive integer specifying the maximum number of iterations
 #'   for coordinate descent convergence. Default: \code{100000}.
-#' @param seed A single numeric value passed to \code{set.seed()} for
-#'   reproducibility of the train/test split and cross-validation fold
-#'   assignment. Default \code{NULL} leaves the random number generator alone.
+#' @param seed A single number that seeds the train/test split and the
+#'   cross-validation folds, for reproducibility. It is set locally, so the
+#'   session's random number stream is unchanged afterwards. Default
+#'   \code{NULL} leaves the random number generator alone.
 #'
 #' @return A named list of class \code{"run_regreg"} with the following elements:
 #' \describe{
@@ -192,6 +195,22 @@
 #' 
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' The model each outcome gets:
+#'
+#' | **Outcome (`pred`)** | **Model** | **Also needs** |
+#' |---|---|---|
+#' | Numeric | Linear (Gaussian) | - |
+#' | Two categories | Logistic (binomial) | `ref` |
+#' | Three or more categories | Multinomial | `ref` |
+#'
+#' \code{x} holds only numeric features, samples in rows; \code{metadata} has
+#' one row per sample in the same order and holds \code{pred}. Samples with
+#' missing values are dropped, and at least 4 must remain; a category with
+#' fewer than 3 samples gives a warning. Code a categorical
+#' \code{not_penalized} covariate as 0/1 indicators: other non-numeric columns
+#' become integer codes.
+#'
 #' @references
 #' Friedman, J., Hastie, T. and Tibshirani, R. (2010) Regularization Paths for
 #' Generalized Linear Models via Coordinate Descent. \emph{Journal of Statistical
@@ -217,7 +236,6 @@
 #' if (requireNamespace("glmnet", quietly = TRUE) &&
 #'     requireNamespace("caret", quietly = TRUE) &&
 #'     requireNamespace("foreach", quietly = TRUE)) {
-#' ## ---- Simulate data -------------------------------------------------------
 #' set.seed(42)
 #' n  <- 80
 #' p  <- 30
@@ -233,7 +251,6 @@
 #'   Age      = round(runif(n, 20, 65))
 #' )
 #'
-#' ## ---- Binary classification (Elastic Net, single alpha) -------------------
 #' res_bin <- run_regreg(
 #'   x             = feat,
 #'   metadata      = meta,
@@ -247,7 +264,6 @@
 #' res_bin$modelsummary
 #' res_bin$BestModel$Coefficients
 #'
-#' ## ---- Binary classification (multiple alpha sweep) ------------------------
 #' res_sweep <- run_regreg(
 #'   x             = feat,
 #'   metadata      = meta,
@@ -259,7 +275,6 @@
 #' )
 #' res_sweep$AlphaComparison
 #'
-#' ## ---- LASSO with an unpenalized covariate ---------------------------------
 #' res_lasso <- run_regreg(
 #'   x             = feat,
 #'   metadata      = meta,
@@ -270,7 +285,6 @@
 #'   seed          = 123
 #' )
 #'
-#' ## ---- Gaussian regression (numeric pred) ----------------------------------
 #' res_num <- run_regreg(
 #'   x             = feat,
 #'   metadata      = meta,
@@ -281,7 +295,6 @@
 #' )
 #' res_num$BestModel$Performance
 #'
-#' ## ---- Multinomial classification ------------------------------------------
 #' meta3 <- meta
 #' meta3$Group <- sample(c("A", "B", "C"), n, replace = TRUE)
 #'
@@ -296,7 +309,6 @@
 #' res_multi$BestModel$Coefficients
 #' }
 #' }
-#'
 #' @export
 run_regreg <- function(
     x,
@@ -390,7 +402,7 @@ run_regreg <- function(
   # ---------------------------------------------------------------------------
   # 3. Train / test split
   # ---------------------------------------------------------------------------
-  if (!is.null(seed)) set.seed(seed)
+  if (!is.null(seed)) withr::local_seed(seed)
 
   # train_percent = 1: no hold-out; performance comes from out-of-fold predictions
   holdout    <- train_percent < 1
@@ -420,7 +432,7 @@ run_regreg <- function(
   # ---------------------------------------------------------------------------
   # 6. Fixed fold IDs (generated once; reused across all alpha values)
   # ---------------------------------------------------------------------------
-  if (!is.null(seed)) set.seed(seed)
+  if (!is.null(seed)) withr::local_seed(seed)
 
   fold_ids <- if (resp_type == "categorical") {
     caret::createFolds(y_train, k = cv_folds, list = FALSE)

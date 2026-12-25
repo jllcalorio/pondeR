@@ -276,6 +276,20 @@ converted to relative abundances before averaging, the group bars are the
 mean composition of the samples in that group and the selected top
 features are identical in both panels.
 }
+\note{
+The data each plot needs. \code{x} has samples in rows and features in
+columns; \code{metadata} has one row per sample in the same order.\tabular{lll}{
+   \strong{Bars} \tab \strong{Arguments} \tab \strong{Data needed in \code{x}} \cr
+   Each sample \tab \code{show_x_as} (sample IDs) \tab Proportions (rows sum to 1) \cr
+   Samples in brackets \tab \code{group_brackets} \tab As above \cr
+   Each group \tab \code{group_aggregate = TRUE} \tab Raw counts \cr
+   Values as supplied \tab \code{ignore_normalization = TRUE} \tab Any values, e.g. CLR \cr
+}
+
+
+With \code{group_aggregate = TRUE}, \code{show_x_as} names the group
+column instead.
+}
 \examples{
 set.seed(42)
 counts <- as.data.frame(matrix(sample(0:500, 10 * 6, TRUE), 10,
@@ -283,20 +297,16 @@ counts <- as.data.frame(matrix(sample(0:500, 10 * 6, TRUE), 10,
 meta <- data.frame(SampleID = paste0("S", 1:10),
                    Group    = rep(c("Control", "Treatment"), each = 5))
 
-# Group-aggregated relative abundance (raw counts are normalized)
 plot_relabund(counts, metadata = meta, show_x_as = "Group",
               group_aggregate = TRUE, limit = 4L)
 
-# Individual samples with group brackets
 plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
               group_aggregate = FALSE,
               group_brackets = Group ~ c("Control", "Treatment"), limit = 4L)
 
-# Individual samples plus a group-average panel with one shared legend
 plot_relabund(counts, metadata = meta, show_x_as = "SampleID",
               group_brackets = Group ~ c("Control", "Treatment"),
               group_panel = TRUE, limit = 4L, sort = "high")
-
 }
 \references{
 Aitchison J (1982). The statistical analysis of compositional data.

@@ -34,6 +34,14 @@
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Kaplan-Meier curves | `"km"` | A [run_survival()] result |
+#' | Hazard ratios | `"forest"` | A [run_survival()] result with finite hazard ratios |
+#'
 #' @references
 #' Kaplan EL, Meier P (1958). Nonparametric estimation from incomplete
 #'   observations. \emph{Journal of the American Statistical Association},
@@ -56,7 +64,6 @@
 #'                     ref = "Blank")
 #' plot_survival(res)
 #' plot_survival(res, type = "forest")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

@@ -622,6 +622,7 @@ SPECS <- list(
     },
     show = function(R, v) list(
       tables = tables(`Fixed effects` = as_df(R$res$combined_fixed_effects),
+                      `Omnibus F-tests (Type III)` = as_df(R$res$combined_anova),
                       `Models fitted` = as_df(R$res$processing_summary)),
       plots = if (!is.null(R$plt)) list(`Fixed effects (volcano)` = R$plt))),
 
@@ -760,7 +761,8 @@ SPECS <- list(
     },
     show = function(R, v) list(
       tables = tables(`Kaplan-Meier` = as_df(R$res$km), `Log-rank test` = as_df(R$res$logrank),
-                      `Hazard ratios` = as_df(R$res$hazard_ratios), Model = as_df(R$res$model)),
+                      `Hazard ratios` = as_df(R$res$hazard_ratios),
+                      `RMST differences` = as_df(R$res$rmst), Model = as_df(R$res$model)),
       plots = Filter(Negate(is.null), list(`Kaplan-Meier curves` = R$plt, `Hazard ratios` = R$hr)))),
 
   spec("auc", "Regression & prediction", "ROC curves (AUC)",
@@ -776,6 +778,8 @@ SPECS <- list(
       sel("direction", "Direction", c("Automatic" = "auto", "Higher values in cases" = "<", "Lower values in cases" = ">")),
       chk("ci", "Confidence intervals", TRUE),
       num("level", "Confidence level", 0.95, 0.8, 0.99, 0.01, when = list(ci = TRUE)),
+      chk("compare", "Compare the AUCs of the predictors (paired DeLong test)", FALSE,
+          tip = "Every pair of predictors, Holm-adjusted; choose a few predictors."),
       sel("plot", "Plot", c("All curves together" = "all", "One plot per predictor" = "separate", "None" = "none")),
       chk("ensemble", "Pre-select features (PLS-DA VIP, fold change, p-value)", when = list(src = "di"),
           tip = "Runs PLS-DA, fold change and tests first and keeps the features that pass all thresholds."),
@@ -792,13 +796,16 @@ SPECS <- list(
                     dd = mk("run_diff", quote(di), group = v$y, filter = rm, summary_table = TRUE),
                     res = mk("run_auc", quote(list(di, pls, fc, dd)), remove = rm, set_control = v$control,
                              direction = v$direction, compute_ci = v$ci, ci_level = v$level, plot = v$plot,
+                             compare = isTRUE(v$compare),
                              min_vip = v$min_vip, up = v$up, down = v$down, p_value = v$pval)))
       }
       list(res = mk("run_auc", src_obj(v), y = v$y, remove = rm,
                     set_control = v$control, include_cols = v$feat, direction = v$direction, compute_ci = v$ci,
-                    ci_level = v$level, plot = v$plot))
+                    ci_level = v$level, plot = v$plot, compare = isTRUE(v$compare)))
     },
-    show = function(R, v) list(tables = tables(AUC = as_df(R$res$auc_table)), plots = plots_of(R$res$plots))),
+    show = function(R, v) list(tables = tables(AUC = as_df(R$res$auc_table),
+                                               `AUC comparisons (DeLong)` = as_df(R$res$comparisons)),
+                               plots = plots_of(R$res$plots))),
 
   # ---- Omics & multivariate ------------------------------------------------------------------
   spec("pca", "Omics & multivariate", "Principal component analysis (PCA)",
@@ -1196,8 +1203,9 @@ DI_SPEC <- spec("dims", "Preprocessing", "DIMS preprocessing",
          "QC-based drift correction needs the injection order column and the QC labels (Data > Sample information).")
     need(length(v$norm) && length(v$trans), "Choose a normalization and a transformation (or None).")
     need(!"pqn_reference" %in% v$norm || length(v$ref_sample), "PQN with one reference sample needs the reference sample (More options).")
-    need(!(isTRUE(v$combat) || length(v$cond_qc)) || "batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)),
-         "ComBat batch alignment and conditioning QCs need dimsprepr 1.0.0.9000 or later.")
+    newer <- isTRUE(v$combat) || length(v$cond_qc) || isTRUE(v$pqn_int) || !identical(v$ref_group %||% "QC", "QC")
+    need(!newer || "batch_method" %in% names(formals(dimsprepr::run_DIpreprocess)),
+         "ComBat batch alignment, conditioning QCs, the PQN reference group and scaling before PQN need dimsprepr 1.0.0.9000 or later.")
     imp <- if (v$impute %in% c("0.2", "0.5")) as.numeric(v$impute) else v$impute
     out <- if (length(v$outliers)) trimws(strsplit(v$outliers, ",")[[1]])
     res <- mk("dimsprepr::run_DIpreprocess", x = quote(data[, setdiff(names(data), meta_cols), drop = FALSE]),
@@ -1210,7 +1218,8 @@ DI_SPEC <- spec("dims", "Preprocessing", "DIMS preprocessing",
               drift_method = v$drift, batch_method = if (isTRUE(v$combat)) "ComBat",
               remove_uncorrected = if (isTRUE(v$keep_unc)) FALSE, rsd_threshold = v$rsd, rsd_qc_type = v$rsd_qc,
               normalize_method = v$norm, norm_factor_col = v$factor, normalize_ref_sample = v$ref_sample,
-              normalize_ref_group = v$ref_group, normalize_pqn_integral = v$pqn_int, normalize_qc_method = v$qc_norm,
+              normalize_ref_group = if (!identical(v$ref_group, "QC")) v$ref_group,
+              normalize_pqn_integral = if (isTRUE(v$pqn_int)) TRUE, normalize_qc_method = v$qc_norm,
               impute_method = imp, positive_only = v$pos_only, transform_method = v$trans,
               variance_percentile = v$varp, scale_nonpls = v$scale_np, scale_pls = v$scale_p,
               merge_replicates = v$merge, track = v$track)
@@ -1403,3 +1412,8 @@ DIMS_SPECS <- list(
     })
 )
 names(DIMS_SPECS) <- vapply(DIMS_SPECS, `[[`, "", "id")
+# Checks drawn by dimsprepr plots the installed version lacks (added after 1.0.1) are left out
+DIMS_SPECS <- Filter(function(s) {
+  f <- sub("^dimsprepr::", "", s$funs[startsWith(s$funs, "dimsprepr::")])
+  !length(f) || !requireNamespace("dimsprepr", quietly = TRUE) || all(f %in% getNamespaceExports("dimsprepr"))
+}, DIMS_SPECS)

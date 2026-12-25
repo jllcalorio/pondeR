@@ -54,7 +54,9 @@ column. Default \code{NULL}.}
 \item{iterate}{Logical; if \code{TRUE}, fits one model for every
 combination of \code{indep} (each with all \code{confounders}). For
 \code{indep = c("A", "B")} the models are \code{A}, \code{B} and
-\code{A + B}. Ignored when \code{crude = TRUE}. Default \code{FALSE}.}
+\code{A + B}. All models use the rows complete for \code{y} and every
+predictor, so that their fit statistics are comparable. Ignored when
+\code{crude = TRUE}. Default \code{FALSE}.}
 
 \item{crude}{Logical; if \code{TRUE}, fits a separate simple regression for
 each variable in \code{indep}, giving unadjusted (crude) coefficients.
@@ -62,10 +64,12 @@ each variable in \code{indep}, giving unadjusted (crude) coefficients.
 (with a warning). Default \code{FALSE}.}
 
 \item{add_vif}{Logical; if \code{TRUE} (default), adds variance inflation
-factors from \code{car::vif()}: the generalized VIF (GVIF) for
-categorical predictors with more than one dummy, repeated on each of its
-rows, and the usual VIF otherwise, as in \code{\link{run_logreg}}. VIF
-needs at least two predictors and is \code{NA} otherwise.}
+factors from \code{car::vif()}: the usual VIF, or for a categorical
+predictor with more than one dummy the generalized VIF raised to the
+power 1/df (\eqn{GVIF^{1/df}}, Fox and Monette, 1992), repeated on each
+of its rows. \eqn{GVIF^{1/df}} is on the scale of an ordinary VIF, so the
+threshold of 5 suits every predictor. VIF needs at least two predictors
+and is \code{NA} otherwise.}
 
 \item{robust}{Logical; if \code{TRUE}, the standard errors, confidence
 intervals, t and p values and the overall F test use the HC3
@@ -183,26 +187,36 @@ valid, so read them with \code{\link{plot_linreg}}.
 \strong{Significance codes:} \code{***} \eqn{p < .001}, \code{**}
 \eqn{p < .01}, \code{*} \eqn{p < .05}.
 }
+\note{
+Data needed. Every model type (adjusted, \code{crude}, \code{iterate},
+\code{stepwise}) takes the same layout.\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab One per subject (independent observations) \cr
+   \code{y} \tab Numeric; for a binary outcome use \code{\link[=run_logreg]{run_logreg()}} \cr
+   Numeric predictors \tab Enter as they are: the change in \code{y} per unit \cr
+   Categorical predictors \tab Factor, character or logical; reference: first level or \code{ref_levels} \cr
+   Missing values \tab Rows missing \code{y} or a predictor are dropped \cr
+}
+
+
+Repeated measurements of the same subjects need \code{\link[=run_mixedmodel]{run_mixedmodel()}} or
+\code{\link[=run_gee]{run_gee()}}.
+}
 \examples{
 d <- mtcars
 d$am <- factor(d$am, labels = c("auto", "manual"))
 
-# Adjusted model
 fit <- run_linreg(d, y = "mpg", confounders = "am", indep = c("wt", "hp"))
 fit
 fit$coefficients
 fit$assumptions
 
-# Robust (HC3) standard errors
 run_linreg(d, y = "mpg", indep = c("wt", "hp"), robust = TRUE)$coefficients
 
-# Crude (unadjusted) coefficients, one model per variable
 crude <- run_linreg(d, y = "mpg", indep = c("wt", "hp", "am"), crude = TRUE)
 crude$fit
 
-# Every combination of the candidate predictors
 run_linreg(d, y = "mpg", indep = c("wt", "hp", "qsec"), iterate = TRUE)$fit
-
 }
 \references{
 Breusch TS, Pagan AR (1979). A simple test for heteroscedasticity and
@@ -222,6 +236,10 @@ regression. \emph{Biometrika}, 70(1), 1-10. \doi{10.1093/biomet/70.1.1}
 Durbin J, Watson GS (1950). Testing for serial correlation in least
 squares regression. I. \emph{Biometrika}, 37(3/4), 409-428.
 \doi{10.2307/2332391}
+
+Fox J, Monette G (1992). Generalized collinearity diagnostics. \emph{Journal
+of the American Statistical Association}, 87(417), 178-183.
+\doi{10.1080/01621459.1992.10475190}
 
 Fox J, Weisberg S (2019). \emph{An R Companion to Applied Regression}, 3rd
 ed. Sage.

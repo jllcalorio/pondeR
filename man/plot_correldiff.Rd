@@ -65,6 +65,13 @@ drawn for orientation. In the forest plot, \code{*}, \code{**} and
 
 Add titles or relabel axes with \code{ggplot2::labs()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Scatter plot per pair \tab \code{"scatter"} \tab A \code{\link[=run_correldiff]{run_correldiff()}} result; \code{pairs} picks the pairs \cr
+   Correlations of all pairs \tab \code{"forest"} \tab A \code{\link[=run_correldiff]{run_correldiff()}} result \cr
+}
+}
 \examples{
 d <- mtcars
 d$am <- factor(d$am, labels = c("automatic", "manual"))
@@ -72,7 +79,6 @@ res <- run_correldiff(d, y = c("wt", "hp", "qsec"), z = "mpg", group = "am")
 plot_correldiff(res)
 plot_correldiff(res, pairs = "wt vs mpg")
 plot_correldiff(res, type = "forest")
-
 }
 \references{
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral

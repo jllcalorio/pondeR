@@ -123,8 +123,9 @@ Default is \code{"nature"}.}
 \item{font_family}{Character. Font family. Default: \code{""} (system default).}
 
 \item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
-e.g. \code{0}, \code{45} or \code{90}. Default \code{NULL}: \code{45} for the category names on
-the x axis, \code{0} otherwise (with \code{flip = TRUE} the names are on the y axis).}
+e.g. \code{0}, \code{45} or \code{90}. Default \code{NULL}: \code{0}, or \code{45} for category names on
+the x axis that together are longer than 40 characters (with
+\code{flip = TRUE} the names are on the y axis).}
 }
 \value{
 A \code{ggplot2} object representing the generated bar plot.
@@ -153,22 +154,32 @@ Missing values are explicitly displayed as \code{"NA"}.
 
 Gridlines are removed by default for a cleaner publication-ready appearance.
 }
+\note{
+The data each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Counts \tab \code{x_axis} \tab One row per observation; categorical or whole numbers \cr
+   Counts by group \tab \code{by}, \code{plot_type} \tab A categorical \code{by} column too \cr
+}
+
+
+Bars count rows, so expand a table of counts first, e.g.
+\code{x[rep(seq_len(nrow(x)), x$Freq), ]} (see the Titanic example).
+}
 \examples{
-# Basic count plot
 plot_bar(
   x = mtcars,
   x_axis = "cyl"
 )
 
-# Dodged grouped plot
+titanic <- as.data.frame(Titanic)
+titanic <- titanic[rep(seq_len(nrow(titanic)), titanic$Freq), ]
 plot_bar(
-  x = as.data.frame(Titanic),
+  x = titanic,
   x_axis = "Class",
   by = "Sex",
   plot_type = "dodged"
 )
 
-# Numeric x-axis with missing levels shown
 set.seed(1)
 df <- data.frame(
   Age = c(18:38, 40),
@@ -180,7 +191,6 @@ plot_bar(
   x_axis = "Age",
   by = "Group"
 )
-
 }
 \references{
 Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.

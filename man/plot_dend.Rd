@@ -111,21 +111,30 @@ scaling.
 When \code{orientation = "both"}, the returned object is a named list with
 elements \code{rows} and \code{cols}.
 }
+\note{
+The data each plot needs:\tabular{lll}{
+   \strong{Clusters} \tab \strong{\code{orientation}} \tab \strong{Data needed} \cr
+   Rows (e.g. samples) \tab \code{"rows"} \tab Numeric columns; row names label the leaves \cr
+   Columns (e.g. features) \tab \code{"cols"} \tab Numeric columns; column names label the leaves \cr
+   Both \tab \code{"both"} \tab As above; returns two plots \cr
+}
+
+
+Non-numeric columns are dropped and missing values are replaced by column
+means; at least 2 rows and 2 columns are needed. Distances depend on
+units, so scale columns measured in different units first.
+}
 \examples{
 \dontshow{if (requireNamespace("ggdendro", quietly = TRUE)) withAutoprint(\{ # examplesIf}
-## Row dendrogram (default)
 plot_dend(mtcars)
 
-## Column dendrogram with Manhattan distance
 plot_dend(mtcars, orientation = "cols",
           clustering_distance_cols = "manhattan")
 
-## Both axes
 dends <- plot_dend(mtcars, orientation = "both")
 dends$rows
 dends$cols
 
-## Custom styling
 plot_dend(mtcars, theme = "minimal", line_color = "#2166AC",
           line_width = 0.8, base_size = 10,
           title = "Sample Clustering")

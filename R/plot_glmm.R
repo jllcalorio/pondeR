@@ -21,8 +21,9 @@
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
 #' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
-#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` for the group names of
-#'   `type = "estimates"`, `0` for the ratios of `type = "comparisons"`;
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `0`, or `45` for the group names of
+#'   `type = "estimates"` when together they are longer than 40 characters;
+#'   `0` for the ratios of `type = "comparisons"`;
 #'   `y_angle = 0`.
 #'
 #' @details
@@ -37,6 +38,16 @@
 #'
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
+#'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Unit values and group estimates | `"estimates"` | A [run_glmm()] result |
+#' | Pairwise odds or rate ratios | `"comparisons"` | A [run_glmm()] result with finite ratios |
+#'
+#' For a result with several outcomes, \code{y} picks one.
 #'
 #' @references
 #' Okabe M, Ito K (2008). \emph{Color Universal Design (CUD): How to make
@@ -54,7 +65,6 @@
 #' res <- run_glmm(arenas, y = "inside", group = "condition", trials = 20, random = "colony")
 #' plot_glmm(res)
 #' plot_glmm(res, type = "comparisons")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
@@ -73,7 +83,7 @@ plot_glmm <- function(x, y = NULL, type = c("estimates", "comparisons"),
     stop("'y' must name one fitted outcome: ", paste(fitted, collapse = ", "), ".", call. = FALSE)
   sizes <- .text_sizes(base_size)
   thm <- .ponder_theme(theme, sizes, font_family,
-                       x_angle %||% if (type == "estimates") 45 else 0, y_angle)
+                       x_angle %||% if (type == "estimates") .cat_angle(pa$groups) else 0, y_angle)
   binom <- pa$family == "binomial"
 
   if (type == "comparisons") {

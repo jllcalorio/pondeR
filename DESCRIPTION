@@ -58,7 +58,8 @@ Imports:
     rstatix,
     stats,
     tools,
-    utils
+    utils,
+    withr
 Suggests:
     anthro,
     anthroplus,
@@ -67,12 +68,13 @@ Suggests:
     caret,
     contentValidity,
     data.table,
-    dimsprepr (>= 1.0.0.9000),
+    dimsprepr (>= 1.0.0),
     DT,
     foreach,
     ggdendro,
     ggtext,
     glmnet,
+    htmltools,
     htmlwidgets,
     irrCAC,
     knitr,
@@ -89,8 +91,7 @@ Suggests:
     shiny,
     survival,
     testthat (>= 3.0.0),
-    vegan,
-    withr
+    vegan
 VignetteBuilder:
     knitr
 Config/testthat/edition: 3

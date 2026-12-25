@@ -71,6 +71,19 @@
 #' @return A \code{ggplot2} object, or a named list of two \code{ggplot2}
 #'   objects (\code{rows} and \code{cols}) when \code{orientation = "both"}.
 #'
+#' @note
+#' The data each plot needs:
+#'
+#' | **Clusters** | **`orientation`** | **Data needed** |
+#' |---|---|---|
+#' | Rows (e.g. samples) | `"rows"` | Numeric columns; row names label the leaves |
+#' | Columns (e.g. features) | `"cols"` | Numeric columns; column names label the leaves |
+#' | Both | `"both"` | As above; returns two plots |
+#'
+#' Non-numeric columns are dropped and missing values are replaced by column
+#' means; at least 2 rows and 2 columns are needed. Distances depend on
+#' units, so scale columns measured in different units first.
+#'
 #' @references
 #' Ward JH (1963). Hierarchical grouping to optimize an objective function.
 #'   \emph{Journal of the American Statistical Association}, 58(301), 236-244.
@@ -81,23 +94,18 @@
 #'   \doi{10.1002/widm.53}
 #'
 #' @examplesIf requireNamespace("ggdendro", quietly = TRUE)
-#' ## Row dendrogram (default)
 #' plot_dend(mtcars)
 #'
-#' ## Column dendrogram with Manhattan distance
 #' plot_dend(mtcars, orientation = "cols",
 #'           clustering_distance_cols = "manhattan")
 #'
-#' ## Both axes
 #' dends <- plot_dend(mtcars, orientation = "both")
 #' dends$rows
 #' dends$cols
 #'
-#' ## Custom styling
 #' plot_dend(mtcars, theme = "minimal", line_color = "#2166AC",
 #'           line_width = 0.8, base_size = 10,
 #'           title = "Sample Clustering")
-#'
 #' @author John Lennon L. Calorio
 #' @export
 plot_dend <- function(x,

@@ -62,6 +62,17 @@
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Actor and partner effects | `"effects"` | A [run_apim()] result |
+#' | Observed and expected counts | `"counts"` | [run_apim()] with a count outcome |
+#'
+#' A count outcome is fitted with \code{family = "poisson"} or
+#' \code{"negbin"}. For a result with several outcomes, \code{y} picks one.
+#'
 #' @references
 #' Atkins DC, Gallop RJ (2007). Rethinking how family researchers model
 #'   infrequent outcomes: a tutorial on count regression and zero-inflated
@@ -104,7 +115,6 @@
 #' plot_apim(fit)
 #' plot_apim(fit, type = "counts")
 #'
-#' # Several features: choose the one to plot with `y`
 #' metab <- data.frame(
 #'   Cortisol = 2 + 0.05 * couples$satisfaction + rnorm(2 * n, 0, 0.3),
 #'   Lactate  = 3 + rnorm(2 * n, 0, 0.3)
@@ -112,7 +122,6 @@
 #' res <- run_apim(metab, metadata = couples, indep = "satisfaction",
 #'                 dyad = "couple", role = "gender", family = "gaussian")
 #' plot_apim(res, y = "Cortisol")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

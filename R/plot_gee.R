@@ -36,6 +36,14 @@
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Group means over time | `"trajectories"` | A [run_gee()] result |
+#' | Group comparisons over time | `"contrasts"` | A [run_gee()] result |
+#'
 #' @references
 #' Okabe M, Ito K (2008). \emph{Color Universal Design (CUD): How to make
 #'   figures and presentations that are friendly to colorblind people}.
@@ -55,7 +63,6 @@
 #'                trials = 20, covariates = "colony", time_effect = "log", ref = "Blank")
 #' plot_gee(res)
 #' plot_gee(res, type = "contrasts")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

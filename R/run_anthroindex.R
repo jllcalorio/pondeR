@@ -690,7 +690,7 @@
 #' The two WHO packages cover different age windows. The table below shows
 #' which package supplies the z-score for each index and age group:
 #'
-#' | Index | 0 to < 5 years | 5 to < 20 years | \eqn{\geq} 20 years |
+#' | **Index** | **0 to < 5 years** | **5 to < 20 years** | **\eqn{\geq} 20 years** |
 #' |---|---|---|---|
 #' | BMIFA | \pkg{anthro} (\code{zbmi}) | \pkg{anthroplus} (\code{zbfa}) | raw BMI |
 #' | WFA   | \pkg{anthro} (\code{zwei}) | \pkg{anthroplus} (\code{zwfa}) | - |
@@ -698,22 +698,6 @@
 #' | WFH, HCFA, ACFA, TSFA, SSFA | \pkg{anthro} | not available | - |
 #'
 #' All z-scores are stored in a unified \code{Z-score} column in the output.
-#'
-#' ## Partial results
-#' When a requested index cannot be computed because its required measurement
-#' column was not supplied, a warning is issued and that index is silently
-#' skipped. Required columns per index:
-#' \itemize{
-#'   \item \code{wfa}   - \code{weight_col}
-#'   \item \code{hfa}   - \code{height_col}
-#'   \item \code{wfh}   - \code{weight_col} + \code{height_col}
-#'   \item \code{bmifa} - \code{weight_col} + \code{height_col}
-#'   \item \code{hcfa}  - \code{headcircumference_col}
-#'   \item \code{acfa}  - \code{armcircumference_col}
-#'   \item \code{tsfa}  - \code{tricepskinfold_col}
-#'   \item \code{ssfa}  - \code{subscapularskinfold_col}
-#'   \item \code{bmi}   - \code{weight_col} + \code{height_col}
-#' }
 #'
 #' ## Raw BMI (age-independent)
 #' Requesting \code{"bmi"} in \code{return} skips the WHO z-score machinery
@@ -737,7 +721,7 @@
 #'
 #' ### Birth to 5 years
 #'
-#' | Nutritional status | Index | Threshold |
+#' | **Nutritional status** | **Index** | **Threshold** |
 #' |---|---|---|
 #' | Obese | WFH or BMIFA | > +3 SD |
 #' | Overweight | WFH or BMIFA | > +2 SD and \eqn{\leq} +3 SD |
@@ -756,7 +740,7 @@
 #'
 #' ### 5 to 19 years - BMI-for-age only
 #'
-#' | Nutritional status | Z-score threshold |
+#' | **Nutritional status** | **Z-score threshold** |
 #' |---|---|
 #' | Obesity | > +2 SD |
 #' | Overweight | > +1 SD and \eqn{\leq} +2 SD |
@@ -775,7 +759,7 @@
 #' the computed BMI value directly (not from a z-score), and is only populated
 #' when \code{return} includes \code{"bmifa"}.
 #'
-#' | Nutritional status | BMI threshold |
+#' | **Nutritional status** | **BMI threshold** |
 #' |---|---|
 #' | Moderate and severe thinness | < 17.0 kg/m\eqn{^2} |
 #' | Underweight | \eqn{\geq} 17.0 and < 18.5 kg/m\eqn{^2} |
@@ -825,7 +809,6 @@
 #'
 #' if (requireNamespace("anthro", quietly = TRUE)) {
 #'
-#'   # --- Synthetic dataset (no external data file required) ----------------
 #'   set.seed(42)
 #'   n <- 50
 #'   children <- data.frame(
@@ -837,7 +820,6 @@
 #'     oedema   = sample(c("n", "y"), n, replace = TRUE, prob = c(0.95, 0.05))
 #'   )
 #'
-#'   # --- Multiple indices - returns a named list ---------------------------
 #'   res <- run_anthroindex(
 #'     x               = children,
 #'     sex_col         = "sex",
@@ -855,7 +837,6 @@
 #'   head(res$wfa[,  c("Z-score", "Nutritional Status")])
 #'   head(res$bmifa[, c("BMI", "Z-score", "Nutritional Status")])
 #'
-#'   # --- Single index - returns a plain data frame -------------------------
 #'   wfa_only <- run_anthroindex(
 #'     x               = children,
 #'     sex_col         = "sex",
@@ -870,7 +851,6 @@
 #'   )
 #'   head(wfa_only)
 #'
-#'   # --- Mixed-age dataset spanning all three age brackets ----------------
 #'   if (requireNamespace("anthroplus", quietly = TRUE)) {
 #'     mixed <- data.frame(
 #'       sex    = c("Male", "Female", "Male"),
@@ -891,6 +871,22 @@
 #'     bmi_res[, c("age_yr", "BMI", "Z-score", "Nutritional Status")]
 #'   }
 #' }
+#' @note
+#' The columns each index needs. Every index also needs \code{sex_col} (m/f
+#' or male/female, or set \code{male_code} and \code{female_code}) and a
+#' numeric, non-negative \code{age_col} in \code{age_unit}, with one row per
+#' person. A requested index whose columns are missing is skipped with a
+#' warning.
+#'
+#' | **Index (`return`)** | **Columns needed** | **Ages with a z-score** |
+#' |---|---|---|
+#' | `"wfa"` | `weight_col` | 0 to 10 years |
+#' | `"hfa"` | `height_col` | 0 to 19 years |
+#' | `"bmifa"` | `weight_col`, `height_col` | 0 to 19 years; BMI classes from 20 |
+#' | `"wfh"` | `weight_col`, `height_col` | Under 5 years |
+#' | `"hcfa"` | `headcircumference_col` | Under 5 years |
+#' | `"acfa"`, `"tsfa"`, `"ssfa"` | Arm, triceps or subscapular | Under 5 years |
+#' | `"bmi"` | `weight_col`, `height_col` | Any age: adult BMI classes |
 #'
 #' @references
 #' WHO Multicentre Growth Reference Study Group (2006). \emph{WHO Child Growth

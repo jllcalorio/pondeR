@@ -113,9 +113,13 @@
 #'   of \code{"auto"} (default), \code{"chisq"}, or \code{"fisher"}. See
 #'   \code{\link{run_assoc}} for details.
 #' @param paired Logical. If \code{TRUE}, paired tests are used when computing
-#'   p-values. Forwarded to both \code{\link{run_diff}} and
-#'   \code{\link{run_assoc}}. Note that the descriptive statistics shown in
-#'   the table body are always unpaired summaries. Default is \code{FALSE}.
+#'   p-values: the paired t or Wilcoxon signed-rank test (\code{\link{run_diff}})
+#'   and McNemar's test (\code{\link{run_assoc}}). \code{split_by} must then
+#'   have two levels, with one row per subject in each, in the same subject
+#'   order: the k-th row of one level is paired with the k-th row of the
+#'   other, and a pair with a missing value is dropped. Note that the
+#'   descriptive statistics shown in the table body are always unpaired
+#'   summaries. Default is \code{FALSE}.
 #' @param n_digits_pvalues Numeric or \code{NULL}. Decimal places for
 #'   displayed p-values. Default is \code{3}. Set to \code{NULL} for
 #'   automatic formatting (up to 3 d.p. when \eqn{p < 0.10}, otherwise 1
@@ -191,6 +195,27 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' The data each table needs. Every table takes one row per subject;
+#' \code{split_by}, \code{strata_by} and \code{subgroup} are factor or
+#' character columns.
+#'
+#' | **Table** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Whole sample | none | Any columns |
+#' | By group | `split_by` | 2 or more groups |
+#' | By group and stratum | `split_by`, `strata_by` | 2 or more groups and strata |
+#' | With p-values | `add_inferential_pvalues = TRUE` | `split_by`; no `strata_by` |
+#' | Paired p-values | plus `paired = TRUE` | 2 groups, same subject order |
+#' | Tables by subgroup | `subgroup` | Not `split_by` or `strata_by` |
+#'
+#' Numeric columns are summarised as continuous and factor, character and
+#' logical columns as categorical, except that numeric columns with fewer
+#' than 10 distinct values are summarised as categorical (the rule of
+#' \pkg{gtsummary}); \code{force_continuous} and \code{force_categorical}
+#' override it. P-values come from [run_diff()] (continuous) and
+#' [run_assoc()] (categorical).
+#'
 #' @references
 #' Sjoberg DD, Whiting K, Curry M, Lavery JA, Larmarange J (2021).
 #'   Reproducible summary tables with the gtsummary package. \emph{The R
@@ -238,7 +263,6 @@
 #'   \doi{10.1111/j.2517-6161.1995.tb02031.x}
 #'
 #' @examples
-#' # Quick example
 #' run_summarytable(iris, split_by = "Species")
 #' \donttest{
 #' set.seed(123)
@@ -255,7 +279,6 @@
 #'                      prob = c(0.25, 0.65, 0.10))
 #' )
 #'
-#' # Descriptive statistics split by Gender
 #' sample_df |>
 #'   run_summarytable(
 #'     split_by        = "Gender",
@@ -264,7 +287,6 @@
 #'                             Smoker ~ "Smoking Status")
 #'   )
 #'
-#' # Median and IQR for continuous variables
 #' sample_df |>
 #'   run_summarytable(
 #'     continuous_statistics  = "medianIQR",
@@ -273,15 +295,12 @@
 #'     n_digits_categorical   = c(0, 0)
 #'   )
 #'
-#' # Inferential p-values using run_diff (continuous) and run_assoc
-#' # (categorical), auto test selection
 #' sample_df |>
 #'   run_summarytable(
 #'     split_by                = "Gender",
 #'     add_inferential_pvalues = TRUE
 #'   )
 #'
-#' # Combining categorical levels
 #' sample_df |>
 #'   run_summarytable(
 #'     combine_categories = list(
@@ -292,15 +311,12 @@
 #'     )
 #'   )
 #'
-#' # Subgroup analysis: separate tables for each Education level,
-#' # with Gender comparison within each
 #' sample_df[c("Age", "Gender", "Education")] |>
 #'   run_summarytable(
 #'     subgroup = "Education",
 #'     split_by = "Gender"
 #'   )
 #' }
-#'
 #' @export
 run_summarytable <- function(
     x,
@@ -434,7 +450,7 @@ run_summarytable <- function(
       # Subset data for this subgroup (preserve all other params)
       # ponytail: We don't drop the subgroup column from the data—it's not part of
       # summarize_what anyway (excluded at line ~630). Passing it through does no harm.
-      x_sg <- x[x[[subgroup]] == sg_level, , drop = FALSE]
+      x_sg <- x[which(x[[subgroup]] == sg_level), , drop = FALSE]
       attr(x_sg, ".ponder_subgroup") <- as.character(sg_level)
 
       # Recurse with subgroup = NULL; the attribute above tells the call it is a
@@ -536,6 +552,8 @@ run_summarytable <- function(
   # 3. Apply force_categorical to the data frame first (affects split_by check)
   # ---------------------------------------------------------------------------
   if (!is.null(force_categorical)) {
+    if (!is.character(force_categorical) || !all(force_categorical %in% names(x)))
+      stop("'force_categorical' must be a character vector of valid column names.")
     for (col_name in force_categorical) {
       x[[col_name]] <- as.factor(x[[col_name]])
     }
@@ -1037,8 +1055,10 @@ run_summarytable <- function(
         gtsummary::all_continuous()  ~ gts_continuous_stat,
         gtsummary::all_categorical() ~ gts_categorical_stat
       ),
+      # gtsummary gives digits to the statistics in order: a lone {p} takes d2
       digits       = list(
-        gtsummary::all_categorical() ~ n_digits_categorical,
+        gtsummary::all_categorical() ~
+          if (categorical_statistics == "percent") n_digits_categorical[2] else n_digits_categorical,
         gtsummary::all_continuous()  ~ continuous_digits_arg
       ),
       missing      = display_missing,
@@ -1085,11 +1105,9 @@ run_summarytable <- function(
     
     # Identify groups and their sizes
     if (!is.null(split_by)) {
-      # Respect gtsummary ordering (factor levels or frequency)
+      # gtsummary orders the split_by columns by level; `sort` reorders only
+      # the levels of the summarised variables
       grp_factor <- factor(x[[split_by]])
-      if (sort_categorical_variables_by == "frequency") {
-        grp_factor <- forcats::fct_infreq(grp_factor)
-      }
       grp_lvls <- levels(grp_factor)
       grp_ns   <- as.numeric(table(grp_factor)[grp_lvls])
     } else {
@@ -1210,8 +1228,8 @@ run_summarytable <- function(
               # Inside parentheses: "2 (10.00%)" -> "2 (10%)"
               res <- gsub("(?<=\\d)\\.0+%(?=\\))", "%", res, perl = TRUE)
               
-              # Standalone cells: "10.00%" -> "10"
-              res <- gsub("(?<=\\d)\\.0+%$", "", res, perl = TRUE)
+              # Standalone cells: "10.00%" -> "10%"
+              res <- gsub("(?<=\\d)\\.0+%$", "%", res, perl = TRUE)
               
               res
             }
@@ -1342,10 +1360,22 @@ run_summarytable <- function(
         cat_level_map[[var_nm]] <- x_assoc[[var_nm]]
 
         engine_result <- tryCatch({
+          # McNemar's test needs the table of pairs (value at the first level
+          # of split_by against the value at the second), not variable x group;
+          # pairs are matched by row order within each level, as in run_diff()
+          if (paired) {
+            g <- droplevels(as.factor(x_assoc[[split_by]]))
+            if (nlevels(g) != 2L) stop("paired = TRUE needs exactly 2 levels in 'split_by'.")
+            v1 <- x_assoc[[var_nm]][which(g == levels(g)[1L])]
+            v2 <- x_assoc[[var_nm]][which(g == levels(g)[2L])]
+            if (length(v1) != length(v2))
+              stop("paired = TRUE needs the same number of rows in both levels of 'split_by'.")
+            x_assoc <- data.frame(first = v1, second = v2)
+          }
           run_assoc(
             x                 = x_assoc,
-            var1              = var_nm,
-            var2              = split_by,
+            var1              = if (paired) "first" else var_nm,
+            var2              = if (paired) "second" else split_by,
             paired            = paired,
             test_type         = test_type_categorical,
             test_alpha        = bold_significant_pvalues_at,

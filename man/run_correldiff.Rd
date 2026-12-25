@@ -102,18 +102,29 @@ within 1\% of a benchmark takes its name, a value between two is labelled
 with both (e.g. \code{"small-to-medium"}), and a value below 0.1 is
 \code{"below small"}.
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab One per subject; each subject in one group (independent groups) \cr
+   \code{group} \tab Exactly two groups; drop others with \code{remove} \cr
+   Variables \tab Numeric columns \cr
+   Group size \tab At least 4 complete rows per group; 10 or more for usable p-values \cr
+   \code{method = "spearman"} \tab For ranks, ordinal scores or skewed data \cr
+}
+
+
+The test does not apply to two correlations from the same subjects
+(dependent correlations).
+}
 \examples{
-# Is the weight-mileage correlation different in automatic and manual cars?
 d <- mtcars
 d$am <- factor(d$am, labels = c("automatic", "manual"))
 res <- run_correldiff(d, y = "wt", z = "mpg", group = "am")
 res
 res$comparisons
 
-# Several pairs, with features in x and the group in metadata
 run_correldiff(iris[1:4], metadata = iris["Species"], group = "Species",
                remove = list("Species" ~ "setosa"), method = "spearman")
-
 }
 \references{
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral

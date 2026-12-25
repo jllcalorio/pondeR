@@ -29,7 +29,7 @@
 #'   Defaults to the largest time at which every group's Kaplan-Meier curve is
 #'   still estimated (see Details).
 #' @param p_adjust_method Method passed to \code{\link[stats]{p.adjust}} to
-#'   adjust the log-rank p-values of the pairwise comparisons:
+#'   adjust the log-rank and RMST p-values of the pairwise comparisons:
 #'   \code{"holm"}, \code{"hochberg"}, \code{"hommel"}, \code{"bonferroni"}
 #'   (default), \code{"BH"}, \code{"BY"}, \code{"fdr"}, or \code{"none"}.
 #' @param sig Significance level used by \code{Interpretation}. Default
@@ -60,6 +60,14 @@
 #' \code{Interpretation}. The proportional-hazards assumption is checked with
 #' the scaled Schoenfeld residuals (Grambsch and Therneau, 1994).
 #'
+#' \strong{RMST differences.} Each pair is also compared by the difference
+#' in RMST up to \code{tau}, with a 95% CI and z-test from the two groups'
+#' standard errors (Royston and Parmar, 2013). It needs no proportional
+#' hazards, so it is the comparison to report when the assumption fails, and
+#' it is read in time units: how much longer, on average, the first group
+#' goes without the event within \code{tau}. Like the curves, it pools
+#' blocks.
+#'
 #' \strong{Blocks with one unit per group.} When each block holds one unit of
 #' each group (a randomized complete block design), a stratified pairwise
 #' log-rank test compares matched pairs: with \eqn{b} blocks its p-value
@@ -83,12 +91,28 @@
 #'     lower}, \code{95\% CI upper}, \code{Wald p-value}, \code{Log-rank
 #'     p-value}, \code{Adjusted p-value}, \code{Significance} and
 #'     \code{Interpretation}.}
+#'   \item{\code{rmst}}{One row per pair: \code{Comparison},
+#'     \code{RMST difference} (first minus second group), \code{95\% CI
+#'     lower}, \code{95\% CI upper}, \code{p-value}, \code{Adjusted
+#'     p-value} and \code{Significance}.}
 #'   \item{\code{model}}{\code{N}, \code{Events}, \code{Strata},
 #'     \code{tau}, \code{PH test p-value} (global) and \code{Warning}.}
 #'   \item{\code{curves}}{The Kaplan-Meier step data used by
 #'     \code{\link{plot_survival}}.}
 #'   \item{\code{data}, \code{parameters}}{The data analysed and the inputs.}
 #' }
+#'
+#' @note
+#' Data needed, one row per unit:
+#'
+#' | **Column** | **Form needed** |
+#' |---|---|
+#' | `time` | Numeric, 0 or more: time to the event or to censoring |
+#' | `event` | 1 or `TRUE` if the event was observed at `time`; 0 or `FALSE` if censored |
+#' | `group` | Two or more groups |
+#' | `strata` | Optional block factor; the log-rank tests and Cox model are stratified by it |
+#'
+#' The data need at least one event.
 #'
 #' @references
 #' Cox DR (1972). Regression models and life-tables. \emph{Journal of the
@@ -122,7 +146,6 @@
 #' @seealso \code{\link{plot_survival}}
 #'
 #' @examplesIf requireNamespace("survival", quietly = TRUE)
-#' # Minutes until the first ant crossed a treated barrier, censored at 120
 #' set.seed(3)
 #' arenas <- expand.grid(condition = c("Untreated", "Blank", "Product"),
 #'                       colony = paste0("C", 1:5), stringsAsFactors = FALSE)
@@ -135,7 +158,6 @@
 #'                     strata = "colony", ref = "Blank")
 #' res
 #' res$km
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
@@ -250,6 +272,19 @@ run_survival <- function(x, time, event, group, strata = NULL, ref = NULL,
   hr$.est <- NULL
   rownames(hr) <- NULL
 
+  # ---- pairwise RMST differences (independent groups) ---------------------------------
+  rmst <- do.call(rbind, lapply(pairs, function(pr) {
+    i <- match(pr, lv)
+    e <- km_tab$RMST[i[1L]] - km_tab$RMST[i[2L]]
+    s <- sqrt(sum(km_tab[["RMST SE"]][i]^2))
+    data.frame(Comparison = paste(pr[1L], "vs", pr[2L]), `RMST difference` = e,
+               `95% CI lower` = e - z * s, `95% CI upper` = e + z * s,
+               `p-value` = if (s > 0) 2 * stats::pnorm(-abs(e / s)) else NA_real_, check.names = FALSE)
+  }))
+  rmst[["Adjusted p-value"]] <- stats::p.adjust(rmst[["p-value"]], method = p_adjust_method)
+  rmst$Significance <- .sig_stars(rmst[["Adjusted p-value"]])
+  rownames(rmst) <- NULL
+
   none <- km_tab$Group[km_tab$Events == 0]
   if (length(none))
     w <- c(w, sprintf("no events in %s: hazard ratios against it are 0 or infinite (use the log-rank p-values)",
@@ -272,6 +307,7 @@ run_survival <- function(x, time, event, group, strata = NULL, ref = NULL,
     km            = km_tab,
     logrank       = logrank,
     hazard_ratios = hr,
+    rmst          = rmst,
     model         = data.frame(N = nrow(d), Events = sum(d$.event), Strata = if (is.null(strata)) 1L
                                else nlevels(d$.strata), tau = tau, `PH test p-value` = ph,
                                Warning = paste(unique(w), collapse = "; "), check.names = FALSE),
@@ -303,6 +339,11 @@ print.run_survival <- function(x, digits = 3L, ...) {
   print(fmt(x$hazard_ratios[!names(x$hazard_ratios) %in% c("Group 1", "Group 2")], ratio_ci = TRUE),
         row.names = FALSE)
   cat("\n", paste0("  * ", x$hazard_ratios$Interpretation, "\n"), sep = "")
+  if (!is.null(x$rmst)) {
+    cat(sprintf("\n-- RMST differences up to %s (no proportional hazards needed); %s-adjusted --\n",
+                format(pa$tau), pa$p_adjust_method))
+    print(fmt(x$rmst), row.names = FALSE)
+  }
   if (!is.null(pa$strata) && all(table(x$data$.strata, x$data$.group) <= 1L))
     cat(sprintf(paste0("\nNote: one unit per %s and group, so each stratified pairwise test is a matched-pairs ",
                        "test whose p-value cannot fall below %s with %d strata (before adjustment).\n"),
@@ -310,7 +351,7 @@ print.run_survival <- function(x, digits = 3L, ...) {
   ph <- x$model[["PH test p-value"]]
   if (!is.na(ph))
     cat(sprintf("\nProportional hazards (Schoenfeld residuals): global p = %s%s\n", .fmt_pval(ph),
-                if (ph < 0.05) " - the assumption is doubtful; compare groups by RMST instead" else ""))
+                if (ph < 0.05) " - the assumption is doubtful; compare groups by the RMST differences" else ""))
   if (nzchar(x$model$Warning)) cat("\nWarning:", x$model$Warning, "\n")
   invisible(x)
 }

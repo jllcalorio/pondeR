@@ -96,6 +96,20 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x` | Numeric; samples in rows, features in columns; no missing values |
+#' | `metadata` | One row per sample, same order; holds `group` |
+#' | Scaling | Scale `x` first, or set `scale_method` (needs \pkg{dimsprepr}) |
+#' | dimsprepr result | Data and metadata are taken from it |
+#'
+#' \code{group} (\code{"Group"} by default) must be a column of
+#' \code{metadata}. A dimsprepr result is the output of
+#' \code{dimsprepr::run_DIpreprocess()}.
+#'
 #' @references
 #' Becker, R.A., Chambers, J.M., & Wilks, A.R. (1988). The New S Language.
 #' Wadsworth & Brooks/Cole. \doi{10.1201/9781351074988}
@@ -118,21 +132,17 @@
 #' @examples
 #' meta <- data.frame(Sample = rownames(iris), Species = iris$Species)
 #'
-#' # PCA on pre-scaled data (base scale() output is detected as pre-scaled)
 #' pca <- run_pca(scale(iris[, 1:4]), meta, group = "Species", verbose = FALSE)
 #' print(pca)
 #' summary(pca)
 #'
-#' # Exclude a group before fitting
 #' pca2 <- run_pca(scale(iris[, 1:4]), meta, group = "Species",
 #'                 exclude = "setosa", verbose = FALSE)
 #'
-#' # In-function scaling/transformation needs the dimsprepr package
 #' if (requireNamespace("dimsprepr", quietly = TRUE)) {
 #'   pca3 <- run_pca(iris[, 1:4], meta, group = "Species",
 #'                   scale_method = "pareto", verbose = FALSE)
 #' }
-#'
 run_pca <- function(
     x,
     metadata,

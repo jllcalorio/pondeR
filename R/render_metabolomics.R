@@ -157,6 +157,16 @@
 #' @param quiet Set \code{FALSE} to see Quarto's progress output.
 #'
 #' @return Invisibly, the path of the HTML report.
+#' @examples
+#' \donttest{
+#' pkgs <- c("quarto", "dimsprepr", "DT", "htmltools", "ropls", "glmnet", "caret", "knitr")
+#' if (rlang::is_installed(pkgs) && !is.null(quarto::quarto_path())) {
+#'   x <- dimsprepr::dims_data
+#'   report <- render_metabolomics(x[, seq_len(min(ncol(x), 300))], dimsprepr::dims_metadata,
+#'                                 run_diff(num_cores = 1),
+#'                                 output_dir = tempdir())
+#' }
+#' }
 #' @seealso \code{\link{run_pca}}, \code{\link{run_pls}},
 #'   \code{\link{run_foldchange}}, \code{\link{run_diff}},
 #'   \code{\link{run_auc}}, \code{\link{run_regreg}}
@@ -165,7 +175,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
                                 features_sheet = NULL, metadata_sheet = NULL,
                                 metadata_cols = NULL, name = NULL, output_dir = NULL,
                                 seed = 123, overwrite = FALSE, timestamp = FALSE, quiet = TRUE) {
-  for (p in c("quarto", "dimsprepr", "DT", "ropls", "glmnet", "caret", "knitr"))
+  for (p in c("quarto", "dimsprepr", "DT", "htmltools", "ropls", "glmnet", "caret", "knitr"))
     if (!requireNamespace(p, quietly = TRUE))
       stop("Package '", p, "' is required.", call. = FALSE)
   src <- system.file("workflows", "metabolomics_report.qmd", package = "pondeR")
@@ -206,7 +216,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
   over <- ar$over
 
   message("Preprocessing...")
-  set.seed(seed)
+  withr::local_seed(seed)
   pp <- .wf_preprocess(d, types, over)
   message("Running the analyses (this can take a few minutes)...")
   res <- .wf_analyse(pp, d, types, ar$control_group, ar$group_order, thr, over, cores, seed)
@@ -262,8 +272,10 @@ render_metabolomics <- function(features, metadata = NULL, ...,
 .wf_functions <- function() {
   s3 <- function(g, cls) formals(utils::getS3method(g, cls, envir = asNamespace("pondeR")))
   c(list(run_DIpreprocess = formals(dimsprepr::run_DIpreprocess)),
-    stats::setNames(lapply(.wf_dims_plots, function(f) formals(getExportedValue("dimsprepr", f))),
-                    .wf_dims_plots),
+    # simplified: the diagnostics the installed dimsprepr lacks (added after
+    # 1.0.1) are left out, and the report skips their figures
+    lapply(stats::setNames(nm = intersect(.wf_dims_plots, getNamespaceExports("dimsprepr"))),
+           function(f) formals(getExportedValue("dimsprepr", f))),
     list(
     run_pca               = formals(run_pca),
     plot_scree            = formals(plot_scree),
@@ -345,6 +357,8 @@ render_metabolomics <- function(features, metadata = NULL, ...,
         if (length(own)) home <- sprintf("%s(%s = ...)", own[1], fn)
       }
       stop(if (!is.na(home)) sprintf("'%s' is set inside the function it belongs to: write %s. ", fn, home)
+           else if (fn %in% .wf_dims_plots)
+             sprintf("'%s' needs a newer dimsprepr than the installed %s. ", fn, utils::packageVersion("dimsprepr"))
            else sprintf("Unknown function '%s'. ", fn),
            "Functions: ", paste(names(fns), collapse = ", "), call. = FALSE)
     }
@@ -861,20 +875,45 @@ render_metabolomics <- function(features, metadata = NULL, ...,
     col_injection = inj, col_sample = d$cols$sample, col_qc_label = p$qc_types), over)),
     error = function(e) .wf_fail(conditionMessage(e)))
 
-  # dimsprepr's order: drift correction -> QC-RSD filter on the measured,
-  # corrected values -> normalization -> imputation -> transformation ->
-  # variance filter over the study samples
+  # The filters as dimsprepr ran them. From 1.0.0.9000 (results recording
+  # batch_method): drift correction -> QC-RSD on the measured, corrected values
+  # -> normalization -> imputation -> transformation -> variance over the study
+  # samples. Before: imputation of the corrected data -> normalization -> QC-RSD
+  # on the measured, normalized values -> transformation -> variance over every
+  # sample.
+  imputed_last <- "batch_method" %in% names(p)
   corr <- as.matrix(di$data_corrected)
   rsd_qc <- if (identical(p$rsd_qc_type, "QC")) p$qc_types else p$rsd_qc_type
-  rsd <- suppressWarnings(dimsprepr::run_filterRSD(corr, meta, max_rsd = p$rsd_threshold,
-                                                   group_col = "Group", qc_types = rsd_qc,
-                                                   verbose = FALSE))
-  x_in <- corr[, rsd$features_kept, drop = FALSE]
-  norm <- as.matrix(dimsprepr::run_normalize(
-    x_in, metadata = meta, method = p$normalize_method, factor_col = p$norm_factor_col,
-    ref_sample = p$normalize_ref_sample, group_sample = p$normalize_ref_group,
-    pqn_integral = p$normalize_pqn_integral, qc_normalize = p$normalize_qc_method,
-    group_col = "Group", qc_types = p$qc_types, sample_id_col = "Sample", verbose = FALSE)$data)
+  na <- list(metadata = meta, method = p$normalize_method, factor_col = p$norm_factor_col,
+             ref_sample = p$normalize_ref_sample, qc_normalize = p$normalize_qc_method,
+             group_col = "Group", qc_types = p$qc_types, sample_id_col = "Sample", verbose = FALSE)
+  # dimsprepr 1.0.1 has (and records) no reference group or PQN integral: its defaults then
+  na$group_sample <- p$normalize_ref_group
+  na$pqn_integral <- p$normalize_pqn_integral
+  normalize <- function(v) as.matrix(do.call(dimsprepr::run_normalize, c(list(v), na))$data)
+  # simplified: a random imputation method (QRILC, mice) re-imputes differently
+  # here; the variances then differ slightly and `consistent` flags it
+  impute <- function(v) dimsprepr::run_mvimpute(v, method = p$impute_method, positive_only = p$positive_only,
+                                                verbose = FALSE)$data
+  transform <- function(v) as.matrix(dimsprepr::run_transform(v, method = p$transform_method, metadata = meta,
+                                                              group_col = "Group_", qc_types = "QC",
+                                                              verbose = FALSE)$data)
+  filter_rsd <- function(v) suppressWarnings(dimsprepr::run_filterRSD(v, meta, max_rsd = p$rsd_threshold,
+                                                                      group_col = "Group", qc_types = rsd_qc,
+                                                                      verbose = FALSE))
+  if (imputed_last) {
+    rsd   <- filter_rsd(corr)
+    x_in  <- corr[, rsd$features_kept, drop = FALSE]
+    norm  <- normalize(x_in)
+    trans <- transform(impute(norm))
+  } else {
+    x_in <- impute(corr)
+    norm <- normalize(x_in)
+    obs  <- norm
+    obs[is.na(corr)] <- NA
+    rsd   <- filter_rsd(obs)
+    trans <- transform(norm)[, rsd$features_kept, drop = FALSE]
+  }
   # Each sample's normalization factor, and the share of its total taken by its
   # largest feature and its five largest (a total is swayed by a few features),
   # over the measured values the factor was computed from
@@ -887,15 +926,9 @@ render_metabolomics <- function(features, metadata = NULL, ...,
   out$norm_check <- data.frame(Sample = meta$Sample, Factor = apply(x_in / norm, 1L, stats::median, na.rm = TRUE),
                                Top1 = tops[1, ], Top5 = tops[2, ], TopFeature = colnames(x0)[max.col(x0, "first")],
                                stringsAsFactors = FALSE)
-  # simplified: a random imputation method (QRILC, mice) re-imputes differently
-  # here; the variances then differ slightly and `consistent` flags it
-  imp <- dimsprepr::run_mvimpute(norm, method = p$impute_method, positive_only = p$positive_only,
-                                 verbose = FALSE)$data
-  trans <- dimsprepr::run_transform(imp, method = p$transform_method, metadata = meta,
-                                    group_col = "Group_", qc_types = "QC", verbose = FALSE)$data
   vf <- suppressWarnings(dimsprepr::run_filtervariance(
-    as.matrix(trans)[meta$Group_ != "QC", , drop = FALSE], percentile = p$variance_percentile,
-    verbose = FALSE))
+    trans[if (imputed_last) meta$Group_ != "QC" else TRUE, , drop = FALSE],
+    percentile = p$variance_percentile, verbose = FALSE))
   out$rsd <- rsd$rsd_values
   out$rsd_kept <- rsd$features_kept
   # Measured QC values per feature: fewer than 2 make the RSD not computable
@@ -903,6 +936,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
   out$variance <- vf$variance_values
   out$variance_threshold <- vf$variance_threshold
   out$consistent <- setequal(vf$features_kept, di$features_final)
+  out$imputed_last <- imputed_last
 
   qc_rows <- meta$Group %in% p$qc_types
   out$has_qc <- any(qc_rows)
@@ -923,7 +957,8 @@ render_metabolomics <- function(features, metadata = NULL, ...,
       }, error = function(e) NULL))
   }
   # Imputation runs on the normalized features that passed the RSD filter
-  na_norm <- is.na(norm)
+  # (before 1.0.0.9000: on every corrected feature)
+  na_norm <- is.na(if (imputed_last) norm else corr)
   out$imputed <- sum(na_norm)
   out$imputed_cells <- length(na_norm)
   out$imputed_by_type <- tapply(rowSums(na_norm), .wf_type_of(meta$Group, types), sum)
@@ -1010,7 +1045,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
 
 .wf_pls_stats <- function(fit) {
   o <- fit$pls_object
-  if (!methods::is(o, "opls")) return(NULL)
+  if (!inherits(o, "opls")) return(NULL)
   list(summary = o@summaryDF, model = o@modelDF, perm = o@suppLs$permMN, type = o@typeC)
 }
 
@@ -1022,7 +1057,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
                          list(method = "plsda")) else list(list(method = "plsda"))
   why <- character()
   for (a in tries) {
-    set.seed(seed)
+    withr::local_seed(seed)
     fit <- .wf_try(.wf_call("run_pls", c(list(x = di, group = "Group", exclude = exclude,
                                               crossvalI = min(10L, n), permI = 100,
                                               verbose = FALSE), a), over), log, section)
@@ -1083,7 +1118,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
   r$fc <- .wf_try(.wf_call("run_foldchange", list(x = di, from = "normalized", arrange = c(g1, g2),
                                                   filter = drop, up = thr$up, down = thr$down),
                            over), log, sec("fold change"))
-  set.seed(seed)
+  withr::local_seed(seed)
   r$diff <- .wf_try(.wf_call("run_diff", list(
     x = di, outcome = feats, filter = drop, summary_table = TRUE, simplify = FALSE,
     test_alpha = thr$p, p_adjust_method = thr$p_adjust, group_order = c(g1, g2),
@@ -1312,7 +1347,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
     message("  overall comparison of all groups")
     ov <- list()
     ov$pls <- .wf_pls_fit(di, excl, two = FALSE, over, seed, log, "All groups: PLS-DA")
-    set.seed(seed)
+    withr::local_seed(seed)
     ov$diff <- .wf_try(.wf_call("run_diff", list(
       x = di, outcome = feats, filter = excl, summary_table = TRUE, simplify = FALSE,
       test_alpha = thr$p, p_adjust_method = thr$p_adjust, group_order = gp$order,
@@ -1478,6 +1513,9 @@ render_metabolomics <- function(features, metadata = NULL, ...,
     wd <- function(z, txt) {
       grid::pushViewport(grid::viewport(gp = grid::gpar(fontsize = z, fontface = e$face %||% "plain")))
       on.exit(grid::popViewport())
+      # simplified: pdf(NULL) encodes Latin-1 only (other characters are an
+      # error under R CMD check --as-cran), so each one is measured as an "n"
+      txt <- gsub("[^\\x{01}-\\x{ff}]", "n", txt, perl = TRUE)
       max(grid::convertWidth(grid::stringWidth(strsplit(txt, "\n", fixed = TRUE)[[1]]), "pt", TRUE))
     }
     w0 <- wd(sz, s)
@@ -1826,7 +1864,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
                                                      k = ifelse(kept, "Kept", "Removed")), sum)
   tot <- stats::aggregate(n ~ x, df, sum)
   df$tip <- sprintf("%s: %s feature%s, %s", df$lab, .wf_n(df$n), ifelse(df$n == 1, "", "s"), tolower(df$k))
-  extra <- c(if (overflow) stats::setNames(lim + step / 2, sprintf("≥%g", lim)),
+  extra <- c(if (overflow) stats::setNames(lim + step / 2, sprintf("\u2265%g", lim)),
              if (any(is.na(v))) stats::setNames(na_at + step / 2, "n/a"))
   brk <- seq(0, if (overflow) lim - step else lim, step)
   ggplot2::ggplot(df, ggplot2::aes(.data$x, .data$n, fill = .data$k)) +
@@ -1909,7 +1947,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
     ggplot2::scale_colour_manual(values = stats::setNames(c("grey55", "#D55E00"), c("Below the threshold", flag_lab)),
                                  name = NULL) +
     ggplot2::labs(x = NULL, y = "Missing values among commonly detected features (%)",
-                  subtitle = sprintf("Dashed lines: removal threshold of each group (upper quartile + %g × IQR)", iqr)) +
+                  subtitle = sprintf("Dashed lines: removal threshold of each group (upper quartile + %g \u00d7 IQR)", iqr)) +
     .wf_theme(11) + ggplot2::theme(legend.position = "bottom")
 }
 
@@ -1984,7 +2022,7 @@ render_metabolomics <- function(features, metadata = NULL, ...,
     ggplot2::geom_point(data = data.frame(sim = 1, v = c(orig$R2Y, orig$Q2), m = c("R2Y", "Q2")),
                         size = 4.5, shape = 18) +
     ggplot2::scale_colour_manual(values = c(R2Y = "#0072B2", Q2 = "#D55E00"), name = NULL,
-                                 labels = c(R2Y = "R²Y", Q2 = "Q²")) +
+                                 labels = c(R2Y = "R\u00b2Y", Q2 = "Q\u00b2")) +
     ggplot2::labs(x = "Correlation between permuted and original group labels",
                   y = "Model statistic",
                   subtitle = "Diamonds at 1: the real model; dots: models fitted to permuted labels") +

@@ -40,6 +40,14 @@
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Scatter plot per pair | `"scatter"` | A [run_correldiff()] result; `pairs` picks the pairs |
+#' | Correlations of all pairs | `"forest"` | A [run_correldiff()] result |
+#'
 #' @references
 #' Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral
 #'   Sciences} (2nd ed.). Lawrence Erlbaum Associates.
@@ -57,7 +65,6 @@
 #' plot_correldiff(res)
 #' plot_correldiff(res, pairs = "wt vs mpg")
 #' plot_correldiff(res, type = "forest")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

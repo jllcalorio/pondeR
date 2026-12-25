@@ -113,15 +113,18 @@ using a registered \pkg{foreach} backend (e.g., via
 \code{TRUE} but no backend is registered. Default: \code{FALSE}.}
 
 \item{standardize}{Logical. Whether to standardize predictors inside
-\code{glmnet} prior to fitting. Set to \code{FALSE} (default) when data
-have already been preprocessed/scaled. Default: \code{FALSE}.}
+\code{glmnet} prior to fitting. Keep \code{FALSE} (default) when data
+have already been preprocessed/scaled. Set \code{TRUE} for predictors in
+their original units: unscaled, the penalty depends on the units and
+favours predictors with large variances. Default: \code{FALSE}.}
 
 \item{maxit}{A positive integer specifying the maximum number of iterations
 for coordinate descent convergence. Default: \code{100000}.}
 
-\item{seed}{A single numeric value passed to \code{set.seed()} for
-reproducibility of the train/test split and cross-validation fold
-assignment. Default \code{NULL} leaves the random number generator alone.}
+\item{seed}{A single number that seeds the train/test split and the
+cross-validation folds, for reproducibility. It is set locally, so the
+session's random number stream is unchanged afterwards. Default
+\code{NULL} leaves the random number generator alone.}
 }
 \value{
 A named list of class \code{"run_regreg"} with the following elements:
@@ -226,12 +229,27 @@ P-values are not provided because they are statistically invalid after
 regularized variable selection. Report cross-validated performance metrics and
 coefficient magnitudes instead.
 }
+\note{
+The model each outcome gets:\tabular{lll}{
+   \strong{Outcome (\code{pred})} \tab \strong{Model} \tab \strong{Also needs} \cr
+   Numeric \tab Linear (Gaussian) \tab - \cr
+   Two categories \tab Logistic (binomial) \tab \code{ref} \cr
+   Three or more categories \tab Multinomial \tab \code{ref} \cr
+}
+
+
+\code{x} holds only numeric features, samples in rows; \code{metadata} has
+one row per sample in the same order and holds \code{pred}. Samples with
+missing values are dropped, and at least 4 must remain; a category with
+fewer than 3 samples gives a warning. Code a categorical
+\code{not_penalized} covariate as 0/1 indicators: other non-numeric columns
+become integer codes.
+}
 \examples{
 \donttest{
 if (requireNamespace("glmnet", quietly = TRUE) &&
     requireNamespace("caret", quietly = TRUE) &&
     requireNamespace("foreach", quietly = TRUE)) {
-## ---- Simulate data -------------------------------------------------------
 set.seed(42)
 n  <- 80
 p  <- 30
@@ -247,7 +265,6 @@ meta <- data.frame(
   Age      = round(runif(n, 20, 65))
 )
 
-## ---- Binary classification (Elastic Net, single alpha) -------------------
 res_bin <- run_regreg(
   x             = feat,
   metadata      = meta,
@@ -261,7 +278,6 @@ print(res_bin)
 res_bin$modelsummary
 res_bin$BestModel$Coefficients
 
-## ---- Binary classification (multiple alpha sweep) ------------------------
 res_sweep <- run_regreg(
   x             = feat,
   metadata      = meta,
@@ -273,7 +289,6 @@ res_sweep <- run_regreg(
 )
 res_sweep$AlphaComparison
 
-## ---- LASSO with an unpenalized covariate ---------------------------------
 res_lasso <- run_regreg(
   x             = feat,
   metadata      = meta,
@@ -284,7 +299,6 @@ res_lasso <- run_regreg(
   seed          = 123
 )
 
-## ---- Gaussian regression (numeric pred) ----------------------------------
 res_num <- run_regreg(
   x             = feat,
   metadata      = meta,
@@ -295,7 +309,6 @@ res_num <- run_regreg(
 )
 res_num$BestModel$Performance
 
-## ---- Multinomial classification ------------------------------------------
 meta3 <- meta
 meta3$Group <- sample(c("A", "B", "C"), n, replace = TRUE)
 
@@ -310,7 +323,6 @@ res_multi <- run_regreg(
 res_multi$BestModel$Coefficients
 }
 }
-
 }
 \references{
 Friedman, J., Hastie, T. and Tibshirani, R. (2010) Regularization Paths for
