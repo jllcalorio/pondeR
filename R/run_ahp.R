@@ -216,6 +216,24 @@
 #'   \item{\code{parameters}}{The inputs and the derived settings.}
 #' }
 #'
+#' @note
+#' Data needed. Every method takes the same layouts.
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x`, one decision maker | Square matrix of comparisons; one half may be blank |
+#' | `x`, several respondents | One row per respondent, one column per comparison (`"A vs B"`); or a list of matrices |
+#' | `subcriteria` | A list with one set of comparisons (as `x`) per parent criterion |
+#' | `alternatives`, compared | A list with one set of comparisons (as `x`) per lowest-level criterion |
+#' | `alternatives`, scored | One row each, one column per lowest-level criterion; higher is better |
+#' | Each judgment | 1 to 9; `1/3` or `-3` when the second item matters more; never 0 |
+#' | Fuzzy judgments | As above with `fuzzy = TRUE`; or lower, middle, upper, such as `"2, 3, 4"` |
+#'
+#' A set of \emph{n} items takes n(n - 1)/2 comparisons: 3 for 3 items, 10 for 5
+#' and 36 for 9. Single-number judgments may be left blank if the others still
+#' link all the items; judgments typed as fuzzy numbers must be complete, and so
+#' must scores, which cannot be negative.
+#'
 #' @references
 #' Aczel J, Saaty TL (1983). Procedures for synthesizing ratio judgements.
 #'   \emph{Journal of Mathematical Psychology}, 27(1), 93-102.
