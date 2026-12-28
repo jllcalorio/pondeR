@@ -103,6 +103,18 @@ criterion whose triangle does not reach that of a larger one gets a weight of
 
 Add titles or relabel axes with \code{ggplot2::labs()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Criterion weights \tab \code{"weights"} \tab A \code{\link[=run_ahp]{run_ahp()}} result \cr
+   Ranking of the alternatives \tab \code{"alternatives"} \tab \code{\link[=run_ahp]{run_ahp()}} with \code{alternatives} \cr
+   Scores as one weight changes \tab \code{"sensitivity"} \tab \code{\link[=run_ahp]{run_ahp()}} with \code{alternatives} \cr
+   Spread under random changes \tab \code{"simulation"} \tab \code{\link[=run_ahp]{run_ahp()}} with \code{sensitivity = TRUE} \cr
+   Consistency ratios \tab \code{"consistency"} \tab A \code{\link[=run_ahp]{run_ahp()}} result \cr
+   Respondents against the group \tab \code{"respondents"} \tab \code{\link[=run_ahp]{run_ahp()}} with two or more respondents \cr
+   Fuzzy weights \tab \code{"fuzzy"} \tab \code{\link[=run_ahp]{run_ahp()}} with a fuzzy \code{method} other than \code{"fpp"} or \code{"lfpp"} \cr
+}
+}
 \examples{
 experts <- data.frame(
   `Impact vs Cost`          = c(3, 5, 2, -2, 4),

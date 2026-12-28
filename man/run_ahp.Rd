@@ -260,6 +260,24 @@ to \code{noise} steps, \code{n_sim} times, and repeats the whole analysis each
 time. It reports the spread of the weights and scores and how often each rank
 stayed the same.
 }
+\note{
+Data needed. Every method takes the same layouts.\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x}, one decision maker \tab Square matrix of comparisons; one half may be blank \cr
+   \code{x}, several respondents \tab One row per respondent, one column per comparison (\code{"A vs B"}); or a list of matrices \cr
+   \code{subcriteria} \tab A list with one set of comparisons (as \code{x}) per parent criterion \cr
+   \code{alternatives}, compared \tab A list with one set of comparisons (as \code{x}) per lowest-level criterion \cr
+   \code{alternatives}, scored \tab One row each, one column per lowest-level criterion; higher is better \cr
+   Each judgment \tab 1 to 9; \code{1/3} or \code{-3} when the second item matters more; never 0 \cr
+   Fuzzy judgments \tab As above with \code{fuzzy = TRUE}; or lower, middle, upper, such as \code{"2, 3, 4"} \cr
+}
+
+
+A set of \emph{n} items takes n(n - 1)/2 comparisons: 3 for 3 items, 10 for 5
+and 36 for 9. Single-number judgments may be left blank if the others still
+link all the items; judgments typed as fuzzy numbers must be complete, and so
+must scores, which cannot be negative.
+}
 \examples{
 # One decision maker: which criteria matter for choosing a dengue control
 # strategy? Only the upper triangle is needed.

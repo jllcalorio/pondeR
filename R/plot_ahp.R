@@ -76,6 +76,19 @@
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
 #'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Criterion weights | `"weights"` | A [run_ahp()] result |
+#' | Ranking of the alternatives | `"alternatives"` | [run_ahp()] with `alternatives` |
+#' | Scores as one weight changes | `"sensitivity"` | [run_ahp()] with `alternatives` |
+#' | Spread under random changes | `"simulation"` | [run_ahp()] with `sensitivity = TRUE` |
+#' | Consistency ratios | `"consistency"` | A [run_ahp()] result |
+#' | Respondents against the group | `"respondents"` | [run_ahp()] with two or more respondents |
+#' | Fuzzy weights | `"fuzzy"` | [run_ahp()] with a fuzzy `method` other than `"fpp"` or `"lfpp"` |
+#'
 #' @references
 #' Chang DY (1996). Applications of the extent analysis method on fuzzy AHP.
 #'   \emph{European Journal of Operational Research}, 95(3), 649-655.
