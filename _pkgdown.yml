@@ -86,6 +86,7 @@ reference:
       - starts_with("plot_heatmap")
       - starts_with("plot_dend")
       - starts_with("run_lefse")
+      - starts_with("plot_lefse")
 
   - title: "Predictive Modeling & Classification"
     desc: >
