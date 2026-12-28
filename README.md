@@ -104,6 +104,7 @@ as_gt(res$summary_table)
 | Designed experiments and time-to-event | `run_glmm()`, `plot_glmm()`, `run_gee()`, `plot_gee()`, `run_survival()`, `plot_survival()` |
 | Multivariate analysis | `run_pca()`, `run_pls()`, `run_pcoa()`, `plot_score()`, `plot_scree()` |
 | Other figures | `plot_bar()`, `plot_meanmap()`, `plot_multi_y()`, `plot_relabund()` |
+| Decision analysis | `run_ahp()`, `plot_ahp()` |
 | Content validity | `run_contentvalidity()`, `run_contentvaliditycvr()` |
 | Export and reports | `save_excel()`, `save_plots()`, `render_metabolomics()` |
 | Data helpers | `run_relabel()`, `run_randomize()`, `run_subset()`, `run_reduce()`, `run_vector2df()`, `run_move_names()` |
