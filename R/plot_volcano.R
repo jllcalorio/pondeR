@@ -20,26 +20,7 @@
 #'   \code{\link{run_diff}()} result (with \code{summary_table = TRUE}).
 #'   Column names may contain special characters.
 #'
-#'   \strong{List input - supported combinations:}
-#'   \describe{
-#'     \item{\code{list(fc = <run_foldchange>, diff = <run_diff>)}}{
-#'       Both objects are supplied. Fold changes are sourced from
-#'       \code{\link{run_foldchange}()}'s \code{$summary_table}
-#'       and p-values are sourced from
-#'       \code{\link{run_diff}()}'s \code{$summary_table}, matched on feature name.
-#'       When \code{\link{run_foldchange}()} produced more than one pairwise
-#'       comparison, the \code{Comparison} column is automatically used as
-#'       \code{group}, overlaying all comparisons on a single plot with
-#'       distinct colours. This is the recommended usage.}
-#'     \item{\code{list(fc = <run_foldchange>)}}{
-#'       Fold-change object only. Log2 fold changes are available but p-values are unavailable; all features are
-#'       classified as non-significant and the significance threshold line is
-#'       not meaningful. A warning is issued.}
-#'     \item{\code{list(diff = <run_diff>)}}{
-#'       Differential-analysis object only. Fold changes are set to 1
-#'       (\eqn{\log_2 \text{FC} = 0}) for all features; the x-axis is not
-#'       meaningful. A warning is issued.}
-#'   }
+#'   The Note shows which lists are accepted.
 #'
 #'   When a list is supplied, the arguments \code{y}, \code{z},
 #'   \code{features}, and \code{group} are set automatically and do not need
@@ -130,6 +111,10 @@
 #'   \code{NULL} (no legend title shown).
 #' @param legend_nrow A single positive integer controlling the number of rows
 #'   in the bottom legend. Default \code{NULL} (automatic).
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param ... Additional arguments forwarded to
 #'   \code{ggrepel::geom_text_repel()} or \code{ggplot2::geom_text()}.
 #'
@@ -142,6 +127,21 @@
 #'   \item{\code{params}}{A list of all resolved parameter values.}
 #' }
 #'
+#' @note
+#' The input each volcano plot needs:
+#'
+#' | **Input** | **Fold change from** | **P-value from** |
+#' |---|---|---|
+#' | `list(fc = ..., diff = ...)` | `fc` | `diff` (recommended) |
+#' | `list(fc = ...)` | `fc` | None: nothing is significant |
+#' | `list(diff = ...)` | None: all set to 1 | `diff` |
+#' | Data frame, one row per feature | Column `y` (raw) | Column `z` (raw) |
+#'
+#' \code{fc} is a [run_foldchange()] result and \code{diff} a [run_diff()]
+#' result with several outcomes and \code{summary_table = TRUE}; they are
+#' matched by feature name. Several \code{fc} comparisons are overlaid in one
+#' plot, coloured by comparison. A list with one result gives a warning.
+#'
 #' @references
 #' Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
 #'   practical and powerful approach to multiple testing. \emph{Journal of the
@@ -152,9 +152,6 @@
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
 #'
 #' @examples
-#' ## -----------------------------------------------------------------------
-#' ## Example 1 - minimal synthetic data, no group
-#' ## -----------------------------------------------------------------------
 #' set.seed(42)
 #' n   <- 200
 #' dat <- data.frame(
@@ -166,9 +163,6 @@
 #' res <- plot_volcano(x = dat, y = "fold_change", z = "pvalue")
 #' print(res$plots[[1]])
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 2 - asymmetric thresholds as raw fold changes, with labels
-#' ## -----------------------------------------------------------------------
 #' ann <- setNames(c("feat_1", "feat_2", "feat_3"),
 #'                 c("Marker A", "Marker B", "Marker C"))
 #'
@@ -183,9 +177,6 @@
 #' )
 #' print(res2$plots[[1]])
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 3 - multi-group overlay
-#' ## -----------------------------------------------------------------------
 #' set.seed(7)
 #' dat_multi <- data.frame(
 #'   feature    = rep(paste0("feat_", seq_len(50)), 3),
@@ -207,10 +198,6 @@
 #' )
 #' print(res3$plots[[1]])
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 4 - threshold-based annotation (annotate2)
-#' ## -----------------------------------------------------------------------
-#' # Label everything with a 4-fold change that is also significant (p < 0.05)
 #' res4 <- plot_volcano(
 #'   x         = dat,
 #'   y         = "fold_change",
@@ -221,7 +208,6 @@
 #'   down      = 0.5
 #' )
 #' print(res4$plots[[1]])
-#'
 #' @author John Lennon L. Calorio
 #' @seealso \code{\link{run_foldchange}}, \code{\link{run_diff}}, \code{\link{get_volcanodata}}, \code{\link[dimsprepr]{run_DIpreprocess}}
 #' @export
@@ -260,6 +246,9 @@ plot_volcano <- function(
     legend_size      = NULL,
     legend_title     = NULL,
     legend_nrow      = NULL,
+    font_family      = "",
+    x_angle          = 0,
+    y_angle          = 0,
     ...
 ) {
 
@@ -690,7 +679,7 @@ plot_volcano <- function(
   # 17.  Theme builder
   # ---------------------------------------------------------------------------
   # Legend always at bottom-centre, horizontal layout
-  plot_theme <- .ponder_theme(theme, sizes) + ggplot2::theme(
+  plot_theme <- .ponder_theme(theme, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     legend.position      = "bottom",
     legend.justification = "center",
     legend.direction     = "horizontal"

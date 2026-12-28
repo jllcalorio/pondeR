@@ -103,6 +103,21 @@
 #'     reproducibility.}
 #' }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x` | Numeric; samples in rows, features in columns |
+#' | Scale | Positive values, not log-transformed or scaled |
+#' | `metadata` | One row per sample, same order; holds `group` |
+#' | `group` | 2 or more groups; k groups give k(k - 1)/2 comparisons |
+#' | dimsprepr result | `from` picks the stage; keep `"normalized"` |
+#'
+#' Fold changes are ratios of group means, so logged or centred data give
+#' meaningless ratios. A dimsprepr result is the output of
+#' \code{dimsprepr::run_DIpreprocess()}.
+#'
 #' @references
 #' Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
 #'   practical and powerful approach to multiple testing. \emph{Journal of the
@@ -110,9 +125,6 @@
 #'   \doi{10.1111/j.2517-6161.1995.tb02031.x}
 #'
 #' @examples
-#' ## -----------------------------------------------------------------------
-#' ## Example 1 - basic usage with iris
-#' ## -----------------------------------------------------------------------
 #' data(iris)
 #' x_iris  <- iris[, 1:4]
 #' meta_iris <- data.frame(Species = iris$Species)
@@ -125,9 +137,6 @@
 #' print(res$fc_table)
 #' print(res$log2fc_table)
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 2 - custom order, filter one level, select two features
-#' ## -----------------------------------------------------------------------
 #' res2 <- run_foldchange(
 #'   x        = x_iris,
 #'   metadata = meta_iris,
@@ -139,9 +148,6 @@
 #' print(res2$comparisons)
 #' print(res2$fc_table)
 #'
-#' ## -----------------------------------------------------------------------
-#' ## Example 3 - data with special characters in column names
-#' ## -----------------------------------------------------------------------
 #' set.seed(1)
 #' n   <- 60
 #' xsc <- data.frame(
@@ -153,7 +159,6 @@
 #'
 #' res3 <- run_foldchange(x = xsc, metadata = meta_sc, group = "group")
 #' print(res3$fc_table)
-#' 
 #' @seealso \code{\link{run_diff}}, \code{\link{plot_volcano}}, \code{\link{get_volcanodata}}, \code{\link[dimsprepr]{run_DIpreprocess}}
 #' 
 #' @author John Lennon L. Calorio

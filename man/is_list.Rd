@@ -33,23 +33,17 @@ but should not be treated as such in the context of \pkg{pondeR} workflows.
 \code{NULL} always returns \code{FALSE}.
 }
 \examples{
-# TRUE cases
 is_list(list(a = 1, b = "hello"))
 is_list(list(1:3, TRUE, NULL))
 
-# FALSE cases - tabular objects are excluded
 is_list(mtcars)
 is_list(matrix(1:4, 2))
 
-# FALSE - atomic vector
 is_list(1:10)
 
-# FALSE - NULL
 is_list(NULL)
 
-# Silent FALSE for programmatic use
 is_list(42, warn = FALSE)
-
 }
 \author{
 John Lennon L. Calorio

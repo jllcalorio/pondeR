@@ -81,7 +81,6 @@ vip <- c(`623.0149@9.699` = 0.3616770, `769.4391@9.699` = 1.0151602,
          `1147.7305@9.699` = 1.2068827, `397.3033@9.7028` = 0.5754963)
 run_vector2df(vip, name = "Feature", value = "VIP",
               min = 1.0, sort_by = "value_desc")
-
 }
 \author{
 John Lennon L. Calorio

@@ -11,7 +11,9 @@ plot_apim(
   colors = c("#0072B2", "#D55E00"),
   theme = "nature",
   base_size = 11,
-  font_family = ""
+  font_family = "",
+  x_angle = NULL,
+  y_angle = 0
 )
 }
 \arguments{
@@ -38,6 +40,10 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 
 \item{font_family}{Character. Font family. Default: \code{""} (system
 default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default \code{x_angle = NULL}: \code{45} when the counts plot
+shows more than 20 counts, else \code{0}; \code{y_angle = 0}.}
 }
 \value{
 A \code{ggplot} object, which can be modified with \pkg{ggplot2}
@@ -47,7 +53,7 @@ or saved with \code{\link{save_plots}()}.
 Draws the figures of Loeys et al. (2014) from a \code{\link{run_apim}}
 result. \code{type = "effects"} shows the predicted outcome (probability,
 expected count, or mean) against the actor's own score and against the
-partner's score, one line per role, with 95\\% confidence bands.
+partner's score, one line per role, with 95\% confidence bands.
 \code{type = "counts"} compares the observed distribution of a count
 outcome with the distributions expected under Poisson and negative
 binomial models, to check for overdispersion (Atkins and Gallop, 2007;
@@ -61,7 +67,7 @@ predicted outcome against their own score. The right panel shows the
 partner effect: a person's predicted outcome against their partner's
 score. For distinguishable dyads the line for a role is that member's
 outcome, so in the partner panel it reflects the other member's score. The
-bands are pointwise 95\\% Wald intervals from the robust covariance matrix,
+bands are pointwise 95\% Wald intervals from the robust covariance matrix,
 computed on the link scale and back-transformed (Atkins and Gallop, 2007).
 With an \code{offset} (such as the log library size), the curves are drawn
 at its mean. With several predictors, each gets its own pair of panels.
@@ -81,6 +87,17 @@ the zeros, the counts may be zero-inflated (Loeys et al., 2012).
 
 Add titles or relabel axes with \code{ggplot2::labs()}.
 }
+\note{
+The input each plot needs:\tabular{lll}{
+   \strong{Plot} \tab \strong{\code{type}} \tab \strong{Input needed} \cr
+   Actor and partner effects \tab \code{"effects"} \tab A \code{\link[=run_apim]{run_apim()}} result \cr
+   Observed and expected counts \tab \code{"counts"} \tab \code{\link[=run_apim]{run_apim()}} with a count outcome \cr
+}
+
+
+A count outcome is fitted with \code{family = "poisson"} or
+\code{"negbin"}. For a result with several outcomes, \code{y} picks one.
+}
 \examples{
 set.seed(1)
 n <- 40
@@ -97,7 +114,6 @@ fit <- run_apim(couples, y = "pursuits", indep = "satisfaction",
 plot_apim(fit)
 plot_apim(fit, type = "counts")
 
-# Several features: choose the one to plot with `y`
 metab <- data.frame(
   Cortisol = 2 + 0.05 * couples$satisfaction + rnorm(2 * n, 0, 0.3),
   Lactate  = 3 + rnorm(2 * n, 0, 0.3)
@@ -105,7 +121,6 @@ metab <- data.frame(
 res <- run_apim(metab, metadata = couples, indep = "satisfaction",
                 dyad = "couple", role = "gender", family = "gaussian")
 plot_apim(res, y = "Cortisol")
-
 }
 \references{
 Atkins DC, Gallop RJ (2007). Rethinking how family researchers model

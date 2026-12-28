@@ -62,10 +62,18 @@ Statistical significance of each CVR is evaluated against the critical value
 returned by \code{contentValidity::cvr_critical(n, alpha)}, which implements
 the recalculated critical values of Wilson, Pan, and Schumsky (2012).
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   Rows \tab Experts \cr
+   Columns \tab Items \cr
+   Cells \tab Numeric rating codes, e.g. 1 essential, 2 useful, 3 not necessary \cr
+   Essential \tab The codes in \code{essential} (default 1) \cr
+   Missing ratings \tab Allowed only with \code{na.rm = TRUE} \cr
+}
+}
 \examples{
 if (requireNamespace("contentValidity", quietly = TRUE)) {
-  # Lawshe's (1975) original 3-point scale:
-  # 1 = essential, 2 = useful but not essential, 3 = not necessary
   ratings <- data.frame(
     item1 = c(1, 1, 1, 2, 1),
     item2 = c(3, 3, 1, 3, 3),
@@ -73,10 +81,8 @@ if (requireNamespace("contentValidity", quietly = TRUE)) {
   )
   run_contentvaliditycvr(ratings, essential = 1)
 
-  # Treat "essential" and "useful but not essential" as endorsing the item
   run_contentvaliditycvr(ratings, essential = c(1, 2))
 }
-
 }
 \references{
 Lawshe, C. H. (1975). A quantitative approach to content validity.

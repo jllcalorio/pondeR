@@ -115,24 +115,34 @@ structure. Can be useful when feature magnitudes carry biological meaning.
 on comparable scales.
 }
 }
+\note{
+Data needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x} \tab Numeric; samples in rows, features in columns; no missing values \cr
+   \code{metadata} \tab One row per sample, same order; holds \code{group} \cr
+   Scaling \tab Scale \code{x} first, or set \code{scale_method} (needs \pkg{dimsprepr}) \cr
+   dimsprepr result \tab Data and metadata are taken from it \cr
+}
+
+
+\code{group} (\code{"Group"} by default) must be a column of
+\code{metadata}. A dimsprepr result is the output of
+\code{dimsprepr::run_DIpreprocess()}.
+}
 \examples{
 meta <- data.frame(Sample = rownames(iris), Species = iris$Species)
 
-# PCA on pre-scaled data (base scale() output is detected as pre-scaled)
 pca <- run_pca(scale(iris[, 1:4]), meta, group = "Species", verbose = FALSE)
 print(pca)
 summary(pca)
 
-# Exclude a group before fitting
 pca2 <- run_pca(scale(iris[, 1:4]), meta, group = "Species",
                 exclude = "setosa", verbose = FALSE)
 
-# In-function scaling/transformation needs the dimsprepr package
 if (requireNamespace("dimsprepr", quietly = TRUE)) {
   pca3 <- run_pca(iris[, 1:4], meta, group = "Species",
                   scale_method = "pareto", verbose = FALSE)
 }
-
 }
 \references{
 Becker, R.A., Chambers, J.M., & Wilks, A.R. (1988). The New S Language.

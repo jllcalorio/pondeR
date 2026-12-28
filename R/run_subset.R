@@ -51,9 +51,21 @@
 #' @param top_to_bottom Logical; `TRUE` (default). For deterministic row pulls.
 #' @param left_to_right Logical; `TRUE` (default). For deterministic col pulls.
 #' @param seed An integer passed to [set.seed()] for a reproducible draw. Default
-#'   `NULL` leaves the random number generator alone.
+#'   `NULL` leaves the random number generator alone. The seed is set locally,
+#'   so the session's random number stream is unchanged afterwards.
 #'
 #' 
+#' @note
+#' The data each subset needs:
+#'
+#' | **Subset** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Rows or columns | `n`, `by` | Data frame, tibble or matrix |
+#' | Balanced categories | `match` | Categorical columns; rows with `NA` dropped |
+#' | Balanced groups | `match`, `group`, `balance` | Categorical `group` columns too |
+#'
+#' Balancing applies to rows only (\code{by = "row"}).
+#'
 #' @author John Lennon L. Calorio
 #' 
 #' @return A named list of class `"run_subset"`.
@@ -69,34 +81,23 @@
 #' )
 #' tab <- function(r) with(r$chosen, table(`Age Group`, Sex, Status))
 #'
-#' # 1. Simple random subset of 50 rows
 #' nrow(run_subset(d, n = 50)$chosen)
 #'
-#' # 2. Joint Age Group x Sex cells; Status is equal within every cell
-#' #    (Stunted == Non-stunted in each Age Group x Sex combination), but
-#' #    different cells may have different sizes.
 #' tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
 #'                independent = FALSE))
 #'
-#' # 3. Default independent = TRUE balances each match column separately and
-#' #    unions the rows, so the joint cells are NOT guaranteed to be balanced.
 #' tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status"))
 #'
-#' # 4. Flip the direction: within each Status, Age Group x Sex cells are equal
 #' tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
 #'                independent = FALSE, balance = "within_group"))
 #'
-#' # 4b. Fully equal: all Age Group x Sex x Status cells have the same count
 #' tab(run_subset(d, match = c("Age Group", "Sex"), group = "Status",
 #'                independent = FALSE, balance = "all"))
 #'
-#' # 5. Cap the size; a warning is raised if n cannot be reached
 #' nrow(run_subset(d, n = 40, match = "Sex", group = "Status")$chosen)
 #'
-#' # 6. Deterministic: first rows of each stratum
 #' run_subset(d, n = 10, match = "Sex", random = FALSE)$chosen
 #'
-#' # 7. Column subsetting
 #' names(run_subset(d, n = 2, by = "col", random = FALSE)$chosen)
 #' @export
 run_subset <- function(
@@ -150,7 +151,7 @@ run_subset <- function(
   # ── 1. Seed Management ──────────────────────────────────────────────────────
   if (!is.null(seed)) {
     if (!is.numeric(seed) || length(seed) != 1L || is.na(seed)) stop("`seed` must be a valid integer.", call. = FALSE)
-    set.seed(as.integer(seed))
+    withr::local_seed(as.integer(seed))
   }
 
   # ── 2. Row subsetting ───────────────────────────────────────────────────────

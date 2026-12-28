@@ -40,6 +40,9 @@ plot_fcmetric(
   legend_size = NULL,
   legend_title = NULL,
   legend_nrow = NULL,
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0,
   ...
 )
 }
@@ -93,7 +96,7 @@ Features beyond them are coloured Up/Down. Inherited from a
 \item{annotate}{Optional (named) character vector of feature identifiers
 to label; see \code{\link{plot_volcano}}. Default \code{NULL}.}
 
-\item{use_ggrepel, up_color, down_color, ns_color, h_color, v_color, size, alpha, theme, plot_title, plot_subtitle, xlab, ylab, base_size, title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, label_size, legend_size, legend_title, legend_nrow, ...}{As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
+\item{use_ggrepel, up_color, down_color, ns_color, h_color, v_color, size, alpha, theme, plot_title, plot_subtitle, xlab, ylab, base_size, title_size, subtitle_size, xlab_size, ylab_size, axis_text_size, label_size, legend_size, legend_title, legend_nrow, font_family, x_angle, y_angle, ...}{As in \code{\link{plot_volcano}}. Here \code{h_color} colours the
 horizontal \code{up}/\code{down} fold-change lines and \code{v_color} the
 vertical \code{x_cut} lines. \code{plot_title = NULL} gives a title naming
 the metric (plus the comparison when there are several).}
@@ -114,26 +117,40 @@ when \code{\link{run_diff}()} found nothing significant. With
 low-intensity "noise" features whose baseline is near zero. Styling
 arguments match \code{\link{plot_volcano}()}.
 }
+\note{
+The input each metric needs:\tabular{lll}{
+   \strong{Metric} \tab \strong{\code{metric}} \tab \strong{Input needed} \cr
+   Mean abundance (MA plot) \tab \code{"abundance"} \tab A \code{\link[=run_foldchange]{run_foldchange()}} result \cr
+   Pooled variance or SD \tab \code{"variance"}, \code{"sd"} \tab A \code{\link[=run_foldchange]{run_foldchange()}} result \cr
+   Effect size \tab \code{"effect_size"} \tab \code{list(fc = ..., diff = ...)} \cr
+   VIP score \tab \code{"vip"} \tab \code{list(fc = ..., pls = ...)} \cr
+   Any metric \tab \code{y}, \code{z} \tab A data frame, one row per feature \cr
+}
+
+
+\code{fc} is a \code{\link[=run_foldchange]{run_foldchange()}} result, \code{diff} a \code{\link[=run_diff]{run_diff()}}
+result with several outcomes, and \code{pls} a PLS-DA or OPLS-DA
+\code{\link[=run_pls]{run_pls()}} result. A data frame holds the raw fold changes (\code{y}) and
+the metric (\code{z}).
+}
 \section{Metrics}{
 
 \describe{
-\item{\code{"abundance"}}{Mean of the two group means of each comparison.
-Needs only \code{\link{run_foldchange}()}.}
+\item{\code{"abundance"}}{Mean of the two group means of each comparison.}
 \item{\code{"variance"}, \code{"sd"}}{Pooled within-group variance / SD of
 the two groups in each comparison,
 \eqn{s_p^2 = ((n_1-1)s_1^2 + (n_2-1)s_2^2)/(n_1+n_2-2)}, on the same
-data scale as the fold change. Needs only \code{\link{run_foldchange}()}.
+data scale as the fold change.
 Raw-intensity variance typically grows with abundance; consider
 transformed data for a variance-stabilised view.}
 \item{\code{"effect_size"}}{Per-feature estimate from
 \code{\link{run_diff}()} (multi-outcome; e.g. Cohen's d, rank-biserial,
-eta-squared depending on the test chosen). Supply
-\code{list(fc = ..., diff = ...)}. The estimate is one value per
-feature, so with more than two groups it is omnibus and repeats across
+eta-squared depending on the test chosen). The estimate is one value per feature,
+so with more than two groups it is omnibus and repeats across
 comparisons. Estimates from different effect-size metrics are not
 directly comparable; a warning is given when they are mixed.}
 \item{\code{"vip"}}{VIP score from \code{\link{run_pls}()} (PLS-DA/OPLS-DA;
-sPLS-DA yields none). Supply \code{list(fc = ..., pls = ...)}. One
+sPLS-DA yields none). One
 value per feature, repeated across comparisons.}
 }
 }
@@ -143,7 +160,7 @@ x    <- iris[iris$Species != "setosa", 1:4]
 meta <- droplevels(iris[iris$Species != "setosa", "Species", drop = FALSE])
 fc   <- run_foldchange(x, metadata = meta, group = "Species")
 
-plot_fcmetric(fc)                                  # MA-style plot
+plot_fcmetric(fc)
 plot_fcmetric(fc, metric = "sd", base_size = 12)
 
 \donttest{
@@ -152,7 +169,6 @@ dif <- run_diff(x, meta, outcome = names(x), group = "Species",
 plot_fcmetric(list(fc = fc, diff = dif), metric = "effect_size",
               x_cut = c(0.2, 0.5, 0.8))
 }
-
 }
 \references{
 Cohen J (1988). \emph{Statistical Power Analysis for the Behavioral

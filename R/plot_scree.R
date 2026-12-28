@@ -32,6 +32,8 @@
 #'   Default: `11`, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family for all text elements. Default: `""`
 #'   (the graphics device's default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (both axes show numbers).
 #' @param title_size,subtitle_size,xlab_size,ylab_size,axis_text_size,label_size
 #'   Font sizes in points for the title, subtitle, x-axis label, y-axis label,
 #'   tick labels and value labels. Default `NULL` derives each from `base_size`.
@@ -78,6 +80,14 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' Input needed:
+#'
+#' | **Plot** | **`what`** | **Input needed** |
+#' |---|---|---|
+#' | Variance explained (%) | `"variance"` | A [run_pca()] result |
+#' | Eigenvalues | `"eigen"` | A [run_pca()] result |
+#'
 #' @references
 #' Cattell, R.B. (1966). The scree test for the number of factors.
 #' *Multivariate Behavioral Research*, 1(2), 245-276.
@@ -97,7 +107,6 @@
 #' plot_scree(pca, verbose = FALSE)
 #' plot_scree(pca, what = "eigen", type = "both", title = "PCA Eigenvalues",
 #'            verbose = FALSE)
-#'
 plot_scree <- function(
     pca_result,
     title             = "Scree Plot",
@@ -115,6 +124,8 @@ plot_scree <- function(
     theme             = "nature",
     base_size         = 11,
     font_family       = "",
+    x_angle           = 0,
+    y_angle           = 0,
     title_size        = NULL,
     subtitle_size     = NULL,
     xlab_size         = NULL,
@@ -244,7 +255,7 @@ plot_scree <- function(
   has_cum <- show_cumulative && what == "variance"
   hide_y  <- show_values && !show_cumulative
 
-  plot_theme <- .ponder_theme(theme_choice, sizes, font_family) + ggplot2::theme(
+  plot_theme <- .ponder_theme(theme_choice, sizes, font_family, x_angle, y_angle) + ggplot2::theme(
     panel.grid.major   = ggplot2::element_blank(),
     panel.grid.minor   = ggplot2::element_blank(),
     plot.title         = ggplot2::element_text(hjust = hjust_val),
@@ -281,7 +292,10 @@ plot_scree <- function(
       ggplot2::geom_point(color = line_color, size = 2)
   }
 
-  # Primary value labels
+  # Primary value labels. With the cumulative labels too, they go below their
+  # points and the cumulative ones above: at PC1 both values are equal, and
+  # two separate repel layers do not push each other apart.
+  both_labels <- show_values && has_cum
   if (show_values) {
     fmt      <- if (what == "variance") "%.1f" else "%.2f"
     lbl_data <- data.frame(
@@ -289,7 +303,8 @@ plot_scree <- function(
       Value  = scree_data$Value,
       Label  = sprintf(fmt, scree_data$Value)
     )
-    nudge_y_val <- max(scree_data$Value, na.rm = TRUE) * 0.05
+    y_span <- max(c(scree_data$Value, if (has_cum) scree_data$CumValue), na.rm = TRUE)
+    nudge_y_val <- if (both_labels) -y_span * 0.05 else max(scree_data$Value, na.rm = TRUE) * 0.05
 
     if (use_ggrepel) {
       p <- p + ggrepel::geom_text_repel(
@@ -311,7 +326,7 @@ plot_scree <- function(
       p <- p + ggplot2::geom_text(
         data               = lbl_data,
         ggplot2::aes(label = Label),
-        vjust              = -0.5,
+        vjust              = if (both_labels) 1.5 else -0.5,
         size               = .pt_to_mm(sizes$label),
         color              = "black",
         family             = font_family
@@ -325,7 +340,7 @@ plot_scree <- function(
       PC_num   = scree_data$PC_num,
       CumValue = scree_data$CumValue
     )
-    nudge_cum <- max(cum_data$CumValue, na.rm = TRUE) * 0.02
+    nudge_cum <- max(cum_data$CumValue, na.rm = TRUE) * if (both_labels) 0.05 else 0.02
 
     p <- p +
       ggplot2::geom_line(

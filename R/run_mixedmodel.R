@@ -30,7 +30,8 @@
 #'   timepoint). Used for structuring summaries and downstream visualizations.
 #'   Defaults to \code{NULL}.
 #' @param p_adjust_method A character string specifying the p-value adjustment
-#'   method for the combined fixed effects summary. Passed to
+#'   method for the combined tables (\code{combined_fixed_effects} and
+#'   \code{combined_anova}). Passed to
 #'   \code{\link[stats]{p.adjust}}. One of \code{"holm"}, \code{"hochberg"},
 #'   \code{"hommel"}, \code{"bonferroni"}, \code{"BH"}, \code{"BY"},
 #'   \code{"fdr"}, or \code{"none"}. Default is \code{"BH"}.
@@ -58,14 +59,23 @@
 #'   \item \strong{Residuals vs. Fitted}: raw residuals and fitted values.
 #'   \item \strong{Q-Q plot}: standardized residuals and theoretical quantiles.
 #'   \item \strong{Observed vs. Predicted}: response vector alongside fitted values.
-#'   \item \strong{Effect plots}: fixed effect estimates with 95\% Wald CIs.
+#'   \item \strong{Effect plots}: fixed effect estimates with 95% CIs.
 #'   \item \strong{Random effects (caterpillar)}: conditional modes and
 #'     conditional standard deviations per random effect grouping factor.
 #' }
 #'
-#' Adjusted p-values in \code{Combined_Fixed_Effects_Summary} are computed
-#' separately within each unique fixed effect term across all features, using
-#' the method specified in \code{p_adjust_method}.
+#' \strong{Confidence intervals and omnibus tests.} The 95% confidence
+#' interval of a coefficient is \eqn{\hat\beta \pm t_{0.975,\nu} SE}, with
+#' \eqn{\nu} the Satterthwaite degrees of freedom of its t-test, so the
+#' interval excludes zero exactly when the p-value is below .05. A factor with
+#' more than two levels has one coefficient per non-reference level;
+#' \code{combined_anova} tests each term as a whole (Type III F-test with
+#' Satterthwaite degrees of freedom; Kuznetsova et al., 2017), which is the
+#' test to report for such a factor or an interaction.
+#'
+#' Adjusted p-values in \code{combined_fixed_effects} and
+#' \code{combined_anova} are computed separately within each term across all
+#' features, using the method specified in \code{p_adjust_method}.
 #'
 #' \strong{Dyads.} A random intercept forces the correlation within a cluster
 #' to be zero or positive. In two-member clusters, such as couples or
@@ -86,6 +96,9 @@
 #'       \item{\code{status}}{Character string - \code{"success"} or failure reason.}
 #'       \item{\code{model}}{Fitted \code{lmerModLmerTest} object or \code{NULL}.}
 #'       \item{\code{fixed_effects}}{Data frame of fixed effects.}
+#'       \item{\code{anova}}{Data frame of omnibus F-tests, one row per term:
+#'         \code{Term}, \code{Num. df}, \code{Den. df}, \code{F},
+#'         \code{p-value}.}
 #'       \item{\code{random_effects}}{From \code{\link[lme4]{VarCorr}}.}
 #'       \item{\code{n_subjects}}{Integer.}
 #'       \item{\code{n_obs}}{Integer.}
@@ -103,7 +116,12 @@
 #'     }
 #'   }
 #'   \item{\code{combined_fixed_effects}}{
-#'     Data frame combining fixed effects from all successful models.
+#'     Data frame combining fixed effects from all successful models, with
+#'     adjusted p-values and significance codes.
+#'   }
+#'   \item{\code{combined_anova}}{
+#'     Data frame combining the omnibus F-tests of all successful models,
+#'     with adjusted p-values and significance codes.
 #'   }
 #'   \item{\code{parameters}}{
 #'     List of input parameters for reproducibility.
@@ -113,6 +131,21 @@
 #'     \code{n_failed}, and \code{success_rate}.
 #'   }
 #' }
+#'
+#' @note
+#' The data each design needs. \code{x} holds the numeric features (one model
+#' per column) and \code{metadata} the formula variables, with one row per
+#' observation in the same order (long format).
+#'
+#' \tabular{lll}{
+#'   \strong{Design} \tab \strong{Formula, e.g.} \tab \strong{Data needed} \cr
+#'   Repeated measures \tab \code{.feature ~ time + (1 | id)} \tab One row per subject and time \cr
+#'   Groups over time \tab \code{.feature ~ arm * time + (1 | id)} \tab Each subject in one arm \cr
+#'   Random slopes \tab \code{.feature ~ time + (time | id)} \tab 3 or more times per subject \cr
+#'   Clustered or nested \tab \code{.feature ~ arm + (1 | site/id)} \tab A column per nesting level \cr
+#' }
+#'
+#' Random slopes need a numeric \code{time}.
 #'
 #' @references
 #' Bates D, Machler M, Bolker B, Walker S (2015). Fitting linear mixed-effects
@@ -167,7 +200,6 @@
 #' print(result)
 #' summary(result)
 #' head(result$combined_fixed_effects)
-#'
 #' @author John Lennon L. Calorio
 #'
 #'
@@ -359,7 +391,14 @@ run_mixedmodel <- function(
     }
     fe$term <- rownames(fe)
     rownames(fe) <- NULL
-    fe[, c("term", intersect(c("estimate","std_error","df","t_value","p_value"), names(fe)))]
+    # lme4's summary (lmerTest's fallback) has no df or p-value
+    for (nm in setdiff(c("df", "p_value"), names(fe))) fe[[nm]] <- NA_real_
+    # 95% CI from the t distribution with the Satterthwaite df of the p-value,
+    # so the two agree (normal quantile when there is no df)
+    q <- stats::qt(0.975, ifelse(is.na(fe$df), Inf, fe$df))
+    fe$ci_lower <- fe$estimate - q * fe$std_error
+    fe$ci_upper <- fe$estimate + q * fe$std_error
+    fe[, c("term", "estimate", "std_error", "df", "t_value", "p_value", "ci_lower", "ci_upper")]
   }
 
   # ---- main loop -----------------------------------------------------------
@@ -377,6 +416,7 @@ run_mixedmodel <- function(
       status              = NULL,
       model               = NULL,
       fixed_effects       = NULL,
+      anova               = NULL,
       random_effects      = NULL,
       plot_data           = NULL,
       n_subjects          = NA_integer_,
@@ -465,23 +505,13 @@ run_mixedmodel <- function(
     # -- fixed effects -------------------------------------------------------
     fe_df <- tryCatch(.fixed_effects_df(fit_summary), error = function(e) NULL)
 
-    # -- confidence intervals (Wald) -----------------------------------------
-    ci_df <- tryCatch({
-      ci <- suppressMessages(confint(fit, level = 0.95, method = "Wald"))
-      ci <- as.data.frame(ci)
-      ci$term <- rownames(ci)
-      rownames(ci) <- NULL
-      names(ci)[1:2] <- c("ci_lower", "ci_upper")
-      ci
-    }, error = function(e) {
-      if (!is.null(fe_df))
-        data.frame(term = fe_df$term, ci_lower = NA_real_, ci_upper = NA_real_)
-      else NULL
-    })
-
-    if (!is.null(fe_df) && !is.null(ci_df)) {
-      fe_df <- merge(fe_df, ci_df, by = "term", all.x = TRUE)
-    }
+    # -- omnibus tests: Type III F with Satterthwaite df, one row per term ---
+    aov_df <- tryCatch({
+      a <- as.data.frame(stats::anova(fit))
+      if (!is.null(a[["Pr(>F)"]]))
+        data.frame(term = rownames(a), num_df = a$NumDF, den_df = a$DenDF,
+                   f_value = a[["F value"]], p_value = a[["Pr(>F)"]], row.names = NULL)
+    }, error = function(e) NULL)
 
     # -- random effects ------------------------------------------------------
     re_df <- tryCatch(
@@ -539,6 +569,7 @@ run_mixedmodel <- function(
       status               = "success",
       model                = fit,
       fixed_effects        = fe_df,
+      anova                = aov_df,
       random_effects       = re_df,
       plot_data            = plot_data,
       n_subjects           = n_subj,
@@ -548,67 +579,63 @@ run_mixedmodel <- function(
     n_success <- n_success + 1L
   }
 
-  # ---- combined fixed effects summary --------------------------------------
+  # ---- combined tables ---------------------------------------------------
   successful <- Filter(function(r) isTRUE(r$status == "success"), all_results)
-
-  combined_fe <- if (length(successful)) {
-    rows <- lapply(names(successful), function(feat) {
-      fe <- successful[[feat]]$fixed_effects
-      if (is.null(fe) || nrow(fe) == 0L) return(NULL)
-      fe$feature <- feat
-      fe
-    })
-    rows <- Filter(Negate(is.null), rows)
-    if (length(rows)) {
-      out <- do.call(rbind, rows)
-      rownames(out) <- NULL
-      # column order
-      core_cols  <- c("feature","term","estimate","std_error","df","t_value","p_value","ci_lower","ci_upper")
-      out <- out[, c(intersect(core_cols, names(out)),
-                     setdiff(names(out), core_cols)), drop = FALSE]
-
-      # p-value adjustment per term
-      out$p_adj <- out$p_value
-      if (p_adjust_method != "none" && "p_value" %in% names(out)) {
-        for (trm in unique(out$term)) {
-          idx <- out$term == trm & !is.na(out$p_value)
-          if (any(idx)) out$p_adj[idx] <- stats::p.adjust(out$p_value[idx], method = p_adjust_method)
-        }
-      }
-      # significance stars
-      out$stars <- ifelse(
-        is.na(out$p_adj), "",
-        ifelse(out$p_adj < 0.001, "***",
-               ifelse(out$p_adj < 0.01, "**",
-                      ifelse(out$p_adj < 0.05, "*", "")))
-      )
-      out
-    } else data.frame()
-  } else {
+  if (!length(successful))
     warning("No successful models were produced. 'combined_fixed_effects' is empty.")
-    data.frame()
+
+  # Stack one table of every model; adjust p-values per term across features
+  .combine <- function(slot) {
+    rows <- Filter(Negate(is.null), lapply(names(successful), function(feat) {
+      d <- successful[[feat]][[slot]]
+      if (!is.null(d) && nrow(d)) cbind(feature = feat, d)
+    }))
+    if (!length(rows)) return(data.frame())
+    out <- do.call(rbind, rows)
+    rownames(out) <- NULL
+    out$p_adj <- out$p_value
+    if (p_adjust_method != "none") {
+      for (trm in unique(out$term)) {
+        idx <- out$term == trm & !is.na(out$p_value)
+        if (any(idx)) out$p_adj[idx] <- stats::p.adjust(out$p_value[idx], method = p_adjust_method)
+      }
+    }
+    out$stars <- ifelse(
+      is.na(out$p_adj), "",
+      ifelse(out$p_adj < 0.001, "***",
+             ifelse(out$p_adj < 0.01, "**",
+                    ifelse(out$p_adj < 0.05, "*", "")))
+    )
+    out
   }
+  combined_fe    <- .combine("fixed_effects")
+  combined_anova <- .combine("anova")
 
   # ---- report-ready column names -------------------------------------------
   .report_names <- function(d) {
     if (is.null(d) || !nrow(d)) return(d)
     header <- c(feature = "Feature", term = "Term", estimate = "Estimate",
                 std_error = "Std. error", t_value = "t", p_value = "p-value",
+                num_df = "Num. df", den_df = "Den. df", f_value = "F",
                 ci_lower = "95% CI lower", ci_upper = "95% CI upper",
                 p_adj = "Adjusted p-value", stars = "Significance")
     hit <- names(d) %in% names(header)
     names(d)[hit] <- header[names(d)[hit]]
     d
   }
-  combined_fe <- .report_names(combined_fe)
-  for (feat in names(successful))
+  combined_fe    <- .report_names(combined_fe)
+  combined_anova <- .report_names(combined_anova)
+  for (feat in names(successful)) {
     all_results[[feat]]$fixed_effects <- .report_names(all_results[[feat]]$fixed_effects)
+    all_results[[feat]]$anova         <- .report_names(all_results[[feat]]$anova)
+  }
 
   # ---- assemble return object ----------------------------------------------
   out_list <- c(
     all_results,
     list(
       combined_fixed_effects = combined_fe,
+      combined_anova         = combined_anova,
       parameters = list(
         formula         = formula,
         subject_col     = subject_col,

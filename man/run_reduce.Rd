@@ -82,35 +82,41 @@ or \code{Reduce(union, ...)} - an idiomatic base-R approach that avoids
 repeated pairwise comparisons and scales well with the number of inputs.
 }
 }
+\note{
+The data each reduction needs, in each of the two or more tables:\tabular{llll}{
+   \strong{Bind} \tab \strong{Keep} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Rows \tab Shared columns \tab default \tab Unique column names \cr
+   Rows \tab All columns \tab \code{return_common = FALSE} \tab Unique column names \cr
+   Columns \tab Shared rows \tab \code{check_cols = FALSE} \tab Unique, non-empty row names \cr
+   Columns \tab All rows \tab both \code{FALSE} \tab Unique, non-empty row names \cr
+}
+
+
+Columns (or rows) missing from a table are filled with \code{NA}.
+}
 \examples{
-## --- Example data ---------------------------------------------------
 df1 <- data.frame(a = 1:3, b = 4:6,  c = 7:9)
 df2 <- data.frame(a = 10:12, b = 13:15, d = 16:18)
 df3 <- data.frame(a = 19:21, b = 22:24, e = 25:27)
 
-## 1. Return columns common to ALL data frames (default)
 result_common <- run_reduce(df1, df2, df3)
-result_common$data          # columns: a, b
-result_common$summary       # columns dropped per frame
+result_common$data
+result_common$summary
 
-## 2. Return columns from ANY data frame (union, fill with NA)
 result_union <- run_reduce(df1, df2, df3, return_common = FALSE)
-result_union$data           # columns: a, b, c, d, e  (NAs where absent)
+result_union$data
 
-## 3. Row-wise reduction -------------------------------------------
 m1 <- data.frame(x = c(1, 2, 3), row.names = c("r1", "r2", "r3"))
 m2 <- data.frame(y = c(4, 5, 6), row.names = c("r1", "r3", "r4"))
 
 result_rows <- run_reduce(m1, m2, check_cols = FALSE)
-result_rows$data            # rows: r1, r3 (common to both)
+result_rows$data
 
 result_rows_union <- run_reduce(m1, m2, check_cols = FALSE,
                                 return_common = FALSE)
-result_rows_union$data      # rows: r1, r2, r3, r4 (NAs where absent)
+result_rows_union$data
 
-## 4. Single data frame (warning, returned as-is) ------------------
 result_single <- run_reduce(df1)
-
 }
 \author{
 John Lennon L. Calorio

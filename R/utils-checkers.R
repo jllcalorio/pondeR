@@ -53,39 +53,25 @@
 #'   value is never \code{NA}.
 #'
 #' @examples
-#' # --- TRUE cases ---
-#'
-#' # Base data.frame
 #' is_tabular(mtcars)
 #'
-#' # Matrix
 #' is_tabular(matrix(1:12, nrow = 3))
 #'
-#' # data.table (if data.table is installed)
 #' if (requireNamespace("data.table", quietly = TRUE)) {
 #'   is_tabular(data.table::data.table(a = 1:5, b = rnorm(5)))
 #' }
 #'
-#' # Zero-row data.frame - still tabular
 #' is_tabular(mtcars[0, ])
 #'
-#' # --- FALSE cases ---
-#'
-#' # Atomic vector
 #' is_tabular(1:10)
 #'
-#' # List
 #' is_tabular(list(a = 1, b = 2))
 #'
-#' # 3-D array (more than two dimensions)
 #' is_tabular(array(1:24, dim = c(2, 3, 4)))
 #'
-#' # NULL
 #' is_tabular(NULL)
 #'
-#' # Suppress warnings for programmatic use
 #' is_tabular("not a table", warn = FALSE)
-#'
 #' @author John Lennon L. Calorio
 #' @export
 is_tabular <- function(x, warn = TRUE) {
@@ -182,23 +168,17 @@ is_tabular <- function(x, warn = TRUE) {
 #'   \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' # TRUE cases
 #' is_list(list(a = 1, b = "hello"))
 #' is_list(list(1:3, TRUE, NULL))
 #'
-#' # FALSE cases - tabular objects are excluded
 #' is_list(mtcars)
 #' is_list(matrix(1:4, 2))
 #'
-#' # FALSE - atomic vector
 #' is_list(1:10)
 #'
-#' # FALSE - NULL
 #' is_list(NULL)
 #'
-#' # Silent FALSE for programmatic use
 #' is_list(42, warn = FALSE)
-#'
 #' @author John Lennon L. Calorio
 #' @export
 is_list <- function(x, warn = TRUE) {
@@ -269,30 +249,21 @@ is_list <- function(x, warn = TRUE) {
 #'   non-empty, \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' # Tabular - TRUE
 #' has_names(mtcars)
 #'
-#' # Matrix - TRUE
 #' has_names(matrix(1:4, 2, dimnames = list(NULL, c("A", "B"))))
 #'
-#' # Matrix without column names - FALSE
 #' has_names(matrix(1:4, 2))
 #'
-#' # Named list - TRUE
 #' has_names(list(a = 1, b = 2))
 #'
-#' # Unnamed list - FALSE
 #' has_names(list(1, 2, 3))
 #'
-#' # Named vector - TRUE
 #' has_names(c(x = 1, y = 2))
 #'
-#' # Partially named list - FALSE
 #' has_names(list(a = 1, 2, b = 3))
 #'
-#' # NULL - FALSE
 #' has_names(NULL)
-#'
 #' @author John Lennon L. Calorio
 #' @export
 has_names <- function(x, warn = TRUE) {
@@ -422,16 +393,15 @@ has_names <- function(x, warn = TRUE) {
 #'   \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' has_na(c(1, 2, NA, 4))          # TRUE
-#' has_na(c(1, 2, NaN, 4))         # TRUE
-#' has_na(c(1, 2, 0, 4))           # FALSE - 0 is not NA
-#' has_na(c(1, 2, 3))              # FALSE
+#' has_na(c(1, 2, NA, 4))
+#' has_na(c(1, 2, NaN, 4))
+#' has_na(c(1, 2, 0, 4))
+#' has_na(c(1, 2, 3))
 #'
 #' df <- data.frame(x = c(1, NA), y = c(3, 4))
-#' has_na(df)                       # TRUE
+#' has_na(df)
 #'
-#' has_na(mtcars)                   # FALSE
-#'
+#' has_na(mtcars)
 #' @author John Lennon L. Calorio
 #' @export
 has_na <- function(x, warn = TRUE) {
@@ -466,14 +436,13 @@ has_na <- function(x, warn = TRUE) {
 #'   elements, \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' has_zero(c(1, 0, 3))            # TRUE
-#' has_zero(c(1, 2, 3))            # FALSE
-#' has_zero(c(NA, 0, 1))           # TRUE - NA is not zero, but 0 is present
-#' has_zero(c(NA, NA))             # FALSE
+#' has_zero(c(1, 0, 3))
+#' has_zero(c(1, 2, 3))
+#' has_zero(c(NA, 0, 1))
+#' has_zero(c(NA, NA))
 #'
 #' df <- data.frame(x = c(1, 0), y = c(3, 4))
-#' has_zero(df)                     # TRUE
-#'
+#' has_zero(df)
 #' @author John Lennon L. Calorio
 #' @export
 has_zero <- function(x, warn = TRUE) {
@@ -509,14 +478,13 @@ has_zero <- function(x, warn = TRUE) {
 #'   \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' has_negative(c(1, -2, 3))       # TRUE
-#' has_negative(c(1, 2, 3))        # FALSE
-#' has_negative(c(0, -0.001, NA))  # TRUE
-#' has_negative(c(-Inf, 1, 2))     # TRUE
+#' has_negative(c(1, -2, 3))
+#' has_negative(c(1, 2, 3))
+#' has_negative(c(0, -0.001, NA))
+#' has_negative(c(-Inf, 1, 2))
 #'
 #' df <- data.frame(x = c(1, -1), y = c(3, 4))
-#' has_negative(df)                 # TRUE
-#'
+#' has_negative(df)
 #' @author John Lennon L. Calorio
 #' @export
 has_negative <- function(x, warn = TRUE) {
@@ -554,17 +522,16 @@ has_negative <- function(x, warn = TRUE) {
 #'   \code{FALSE} otherwise. Never \code{NA}.
 #'
 #' @examples
-#' has_inf(c(1, Inf, 3))           # TRUE
-#' has_inf(c(1, -Inf, 3))          # TRUE
-#' has_inf(c(1, NaN, NA))          # FALSE - NaN/NA are not Inf
-#' has_inf(c(1, 2, 3))             # FALSE
+#' has_inf(c(1, Inf, 3))
+#' has_inf(c(1, -Inf, 3))
+#' has_inf(c(1, NaN, NA))
+#' has_inf(c(1, 2, 3))
 #'
 #' df <- data.frame(x = c(1, Inf), y = c(3, 4))
-#' has_inf(df)                      # TRUE
+#' has_inf(df)
 #'
 #' mat <- matrix(c(1, 2, -Inf, 4), nrow = 2)
-#' has_inf(mat)                     # TRUE
-#'
+#' has_inf(mat)
 #' @author John Lennon L. Calorio
 #' @export
 has_inf <- function(x, warn = TRUE) {

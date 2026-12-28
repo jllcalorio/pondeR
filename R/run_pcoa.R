@@ -139,7 +139,6 @@
 #' }
 #'
 #' @examples
-#' ## -- Example 1: Bray-Curtis PCoA on the dune dataset ----------------------
 #' if (requireNamespace("vegan", quietly = TRUE) &&
 #'     requireNamespace("ape",   quietly = TRUE)) {
 #'
@@ -153,7 +152,6 @@
 #'   result$variance_explained[1:3]
 #' }
 #'
-#' ## -- Example 2: PCoA + PERMANOVA -------------------------------------------
 #' if (requireNamespace("vegan", quietly = TRUE) &&
 #'     requireNamespace("ape",   quietly = TRUE)) {
 #'
@@ -168,13 +166,11 @@
 #'     perms    = 999
 #'   )
 #'
-#'   # Extract PERMANOVA results individually
 #'   result_perm$permanova$R2
 #'   result_perm$permanova$p_value
 #'   result_perm$permanova$table
 #' }
 #'
-#' ## -- Example 3: Lingoes correction -----------------------------------------
 #' if (requireNamespace("vegan", quietly = TRUE) &&
 #'     requireNamespace("ape",   quietly = TRUE)) {
 #'
@@ -183,7 +179,6 @@
 #'   result_ling$variance_explained[1:3]
 #' }
 #'
-#' ## -- Example 4: Precomputed dist + PERMANOVA -------------------------------
 #' if (requireNamespace("vegan", quietly = TRUE) &&
 #'     requireNamespace("ape",   quietly = TRUE)) {
 #'
@@ -197,9 +192,27 @@
 #'     rhs      = "Management",
 #'     perms    = 999
 #'   )
-#'   result_dist$method          # "user-supplied dist"
+#'   result_dist$method
 #'   result_dist$permanova$R2
 #' }
+#' @note
+#' The data each analysis needs:
+#'
+#' | **Analysis** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | PCoA | `x`, `method` | Numeric, observations in rows |
+#' | Precomputed distances | `x` | A `dist` object; `method` is ignored |
+#' | Bray-Curtis etc. | `method = "bray"` | Non-negative values, e.g. counts |
+#' | Aitchison | `method = "aitchison"` | Positive values |
+#' | PERMANOVA | `rhs`, `metadata` | One row per observation, same order |
+#' | Pairwise PERMANOVA | `groups`, `metadata` | Categorical column; needs \pkg{OmicFlow} |
+#'
+#' Non-negative values are needed by \code{"bray"}, \code{"kulczynski"},
+#' \code{"canberra"}, \code{"clark"}, \code{"binomial"}, \code{"cao"} and
+#' \code{"chao"}; for data with zeros, use \code{"robust.aitchison"} instead
+#' of \code{"aitchison"}. The dispersion test (\code{dispersion = TRUE}) also
+#' needs \code{rhs}. NaN and infinite values give an error; replace missing
+#' values first.
 #'
 #' @references
 #' Anderson, M.J. (2001) A new method for non-parametric multivariate analysis

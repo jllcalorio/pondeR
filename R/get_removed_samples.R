@@ -68,9 +68,7 @@
 #' feat <- data.frame(f1 = rnorm(20), f2 = rnorm(20))
 #' meta <- data.frame(Group = rep(c("A", "B"), 10), Age = c(NA, 30:47, NA))
 #'
-#' # Samples 1 and 20 are dropped because Age is missing
 #' get_removed_samples(feat, meta, not_penalized = "Age", pred = "Group")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @seealso \code{\link{run_regreg}}, \code{\link{get_groupsizes}}

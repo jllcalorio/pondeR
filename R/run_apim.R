@@ -156,7 +156,7 @@
 #' whose tests are rarely of interest and which cannot be dropped from a
 #' model with an offset. With fewer than 50 dyads the Wald test can be too
 #' liberal, so \code{test = "auto"} then uses the score test (Loeys and
-#' Molenberghs, 2013). Confidence intervals are 95\% Wald intervals with robust
+#' Molenberghs, 2013). Confidence intervals are 95% Wald intervals with robust
 #' standard errors. \code{Significance} uses the adjusted p-value when there
 #' are several outcomes, and otherwise the p-value of the chosen test:
 #' \code{***} \eqn{p < .001}, \code{**} \eqn{p < .01}, \code{*}
@@ -204,6 +204,26 @@
 #'     covariance matrix of the main model, used by \code{\link{plot_apim}}.}
 #'   \item{\code{parameters}}{The inputs and the derived settings.}
 #' }
+#'
+#' @note
+#' The data each design and outcome needs. Data are in individual format, one
+#' row per person; the partner's scores are taken from the other row of the
+#' dyad.
+#'
+#' | **Design** | **Arguments** | **Data needed** |
+#' |---|---|---|
+#' | Indistinguishable dyads | `dyad` | At most 2 rows per dyad |
+#' | Distinguishable dyads | `dyad`, `role` | `role` has 2 values that differ within each dyad |
+#' | Several outcomes | `metadata` | Features in `x`; `indep`, `dyad`, `role` in `metadata` |
+#'
+#' | **Outcome** | **`family`** | **`y`** |
+#' |---|---|---|
+#' | Binary | `"binomial"` | Exactly 2 values; `ref` is the non-event |
+#' | Count | `"poisson"`, `"negbin"` | Non-negative whole numbers |
+#' | Continuous | `"gaussian"` | Numbers |
+#'
+#' \code{indep} columns are numeric scores of each person (code a category as
+#' 0/1); a score both members share (a dyad-level variable) cannot be used.
 #'
 #' @references
 #' Atkins DC, Gallop RJ (2007). Rethinking how family researchers model
@@ -259,7 +279,6 @@
 #'   \code{\link{run_logreg}}, \code{\link{run_mixedmodel}}
 #'
 #' @examples
-#' # Couples: one row per person; partners share `couple`
 #' set.seed(1)
 #' n <- 40
 #' couples <- data.frame(
@@ -272,19 +291,14 @@
 #'                                               0.3 * (partner - 5)))
 #' couples$pursuits <- rnbinom(2 * n, size = 1.2, mu = exp(0.3 + 0.2 * (partner - 5)))
 #'
-#' # Binary outcome, distinguishable dyads (role supplied)
 #' fit <- run_apim(couples, y = "pursuit", indep = "satisfaction",
 #'                 dyad = "couple", role = "gender")
 #' fit
 #' fit$effects[, c("Effect", "Role", "Odds ratio", "Score p-value", "Interpretation")]
 #'
-#' # Overdispersed count outcome, indistinguishable dyads (no role)
 #' run_apim(couples, y = "pursuits", indep = "satisfaction",
 #'          dyad = "couple", family = "negbin")
 #'
-#' # Metabolomics: patients and their caregivers give one plasma sample each.
-#' # The features (log abundances) go in `x`, the sample information in
-#' # `metadata`, and the role is supplied.
 #' set.seed(2)
 #' n <- 30
 #' meta <- data.frame(
@@ -303,14 +317,12 @@
 #' res
 #' res$models
 #'
-#' # Gut microbiome of children with dengue and their mothers: taxon counts,
-#' # with each mother-child pair as a dyad and the log library size as offset
 #' set.seed(2)
 #' n <- 40
 #' families <- data.frame(
 #'   household = rep(seq_len(n), each = 2),
 #'   member    = rep(c("Child", "Mother"), n),
-#'   dengue    = rep(c(1, 0), n),          # every child is a dengue case
+#'   dengue    = rep(c(1, 0), n),
 #'   fiber     = round(rnorm(2 * n, 15, 4), 1),
 #'   reads     = round(runif(2 * n, 2e4, 6e4))
 #' )
@@ -329,7 +341,6 @@
 #' gut
 #' gut$effects[gut$effects$Effect == "Partner",
 #'             c("Outcome", "Role", "Rate ratio", "Adjusted p-value", "Interpretation")]
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export

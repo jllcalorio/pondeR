@@ -11,6 +11,9 @@
 
 \item{...}{Further arguments passed to or from other methods.}
 }
+\value{
+\code{x}, invisibly; called for its side effect of printing.
+}
 \description{
 Print method for run_assoc_error objects
 }

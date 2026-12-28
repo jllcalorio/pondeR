@@ -57,6 +57,9 @@
 #'   \code{NULL} (no label).
 #' @param font_family Character string. Font family for all text elements.
 #'   Defaults to \code{""} (the graphics device's default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `0` (odds ratios on the x axis, the
+#'   predictors on the y axis).
 #'
 #' @return A \code{ggplot2} object that can be further customized, saved with
 #'   \code{\link[ggplot2]{ggsave}}, or passed to \code{\link{save_plots}()}.
@@ -90,12 +93,21 @@
 #' @seealso \code{\link{run_logreg}}, \code{\link{plot_volcano}},
 #'   \code{\link{plot_diff}}
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | Rows | One per odds ratio, e.g. per predictor |
+#' | `or` | Numeric, above 0: odds ratios, not log odds |
+#' | `low`, `high` | Optional numeric confidence limits, both or neither |
+#' | `feature_col` | Labels; default the row names |
+#'
 #' @references
 #' Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
 #'
 #' @examples
-#' # -- Basic usage: OR only -----------------------------------------------------
 #' df_basic <- data.frame(
 #'   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
 #'   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -105,7 +117,6 @@
 #'
 #' plot_oddsratio(x = df_basic, or = "OR")
 #'
-#' # -- With confidence intervals ------------------------------------------------
 #' df_ci <- data.frame(
 #'   feature  = c("Age", "BMI", "Smoking", "Hypertension", "Diabetes"),
 #'   OR       = c(1.45, 0.82, 2.31, 0.55, 1.02),
@@ -124,7 +135,6 @@
 #'   plot_title  = "Logistic Regression: Odds Ratios"
 #' )
 #'
-#' # -- Special-character column names -------------------------------------------
 #' df_special <- data.frame(
 #'   check.names = FALSE,
 #'   "OR (adjusted)" = c(0.73, 1.88, 1.05),
@@ -140,7 +150,6 @@
 #'   high = "Upper 95% CI"
 #' )
 #'
-#' # -- Custom colors and theme --------------------------------------------------
 #' plot_oddsratio(
 #'   x      = df_ci,
 #'   or     = "OR",
@@ -154,7 +163,6 @@
 #'   x_label    = "Odds Ratio (95% CI)",
 #'   y_label    = "Predictor"
 #' )
-#'
 #'
 #' @export
 plot_oddsratio <- function(
@@ -173,7 +181,9 @@ plot_oddsratio <- function(
     plot_subtitle   = NULL,
     x_label         = NULL,
     y_label         = NULL,
-    font_family     = ""
+    font_family     = "",
+    x_angle         = 0,
+    y_angle         = 0
 ) {
 
   # ── 1. Validate 'x' ─────────────────────────────────────────────────────────
@@ -550,7 +560,7 @@ plot_oddsratio <- function(
   )
 
   # Apply theme
-  p <- p + .ponder_theme(theme, .text_sizes(base_size), font_family) +
+  p <- p + .ponder_theme(theme, .text_sizes(base_size), font_family, x_angle, y_angle) +
     ggplot2::theme(legend.position = "bottom")
 
   p

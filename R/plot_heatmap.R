@@ -41,8 +41,12 @@
 #' @param color A character vector of length 3 specifying fill colours for
 #'   negative, neutral, and positive correlation respectively. Default
 #'   \code{c("#2166AC", "#F7F7F7", "#B2182B")}.
-#' @param clab_angle A single numeric (0 to 360) controlling the rotation angle
-#'   of column (x-axis) labels in degrees. Default \code{45}.
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `45` for the column
+#'   (x-axis) labels and `0` for the row (y-axis) labels.
+#' @param clab_angle Deprecated; use `x_angle`.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
 #' @param show_triangle A single character string: \code{"all"} (default),
 #'   \code{"lower"} (retain lower triangle only), or \code{"upper"} (retain
 #'   upper triangle only).
@@ -88,6 +92,18 @@
 #' @return A \code{ggplot2} object, or a \pkg{patchwork} composite when
 #'   \code{show_dend = TRUE}.
 #'
+#' @note
+#' Data needed, as in [run_correl()]: one row per subject and at least two
+#' variables, stored as
+#'
+#' | **Variable** | **Store it as** |
+#' |---|---|
+#' | Continuous | Numeric with 3 or more distinct values |
+#' | Binary | Any type with exactly 2 distinct values |
+#' | Ordinal | Ordered factor |
+#' | Nominal | Unordered factor with 3 or more levels |
+#' | Identifiers, free text | Character: skipped |
+#'
 #' @references
 #' Ward JH (1963). Hierarchical grouping to optimize an objective function.
 #'   \emph{Journal of the American Statistical Association}, 58(301), 236-244.
@@ -97,20 +113,15 @@
 #'   Springer-Verlag New York. \doi{10.1007/978-3-319-24277-4}
 #'
 #' @examples
-#' ## Basic heatmap
 #' plot_heatmap(mtcars)
 #'
-#' ## Masked, lower triangle only
 #' plot_heatmap(mtcars, out = "masked", show_triangle = "lower")
 #'
-#' ## Show coefficients
 #' plot_heatmap(mtcars, show_coef = TRUE, mark_x = TRUE)
 #'
-#' ## With dendrograms
 #' if (requireNamespace("ggdendro", quietly = TRUE)) {
 #'   plot_heatmap(mtcars, show_dend = TRUE)
 #' }
-#'
 #' @author John Lennon L. Calorio
 #' 
 #' @seealso \code{\link{run_correl}}, \code{\link{plot_dend}}
@@ -129,7 +140,8 @@ plot_heatmap <- function(x,
                           top_n              = NULL,
                           bottom_n           = NULL,
                           color              = c("#2166AC", "#F7F7F7", "#B2182B"),
-                          clab_angle         = 45,
+                          x_angle            = 45,
+                          y_angle            = 0,
                           show_triangle      = "all",
                           show_coef          = FALSE,
                           round              = 2L,
@@ -145,6 +157,8 @@ plot_heatmap <- function(x,
                           axis_text_size     = NULL,
                           legend_size        = NULL,
                           label_size         = NULL,
+                          font_family        = "",
+                          clab_angle         = NULL,
                           ...) {
 
   # --- Input validation -------------------------------------------------------
@@ -174,9 +188,7 @@ plot_heatmap <- function(x,
   if (!is.character(color) || length(color) != 3L)
     stop("`color` must be a character vector of length 3.", call. = FALSE)
 
-  if (!is.numeric(clab_angle) || length(clab_angle) != 1L ||
-      clab_angle < 0 || clab_angle > 360)
-    stop("`clab_angle` must be a single numeric between 0 and 360.", call. = FALSE)
+  if (!is.null(clab_angle)) x_angle <- clab_angle
 
   if (!is.null(top_n) && !is.null(bottom_n))
     stop("`top_n` and `bottom_n` cannot be specified simultaneously.", call. = FALSE)
@@ -303,9 +315,6 @@ plot_heatmap <- function(x,
   }
 
   # --- Build ggplot -----------------------------------------------------------
-  # Determine axis label hjust based on angle
-  clab_hjust <- if (clab_angle == 0) 0.5 else 1
-
   p <- ggplot2::ggplot(
     df_long,
     ggplot2::aes(x = Var1, y = Var2, fill = estimate)
@@ -366,7 +375,7 @@ plot_heatmap <- function(x,
   }
 
   p <- p +
-    .ponder_theme(theme, sizes) +
+    .ponder_theme(theme, sizes, font_family) +
     ggplot2::theme(
       panel.grid.major = ggplot2::element_blank(),
       panel.grid.minor = ggplot2::element_blank(),
@@ -374,15 +383,8 @@ plot_heatmap <- function(x,
       axis.ticks       = ggplot2::element_blank(),
       axis.title.x     = ggplot2::element_blank(),
       axis.title.y     = ggplot2::element_blank(),
-      axis.text.x = if (show_clab)
-        ggplot2::element_text(angle = clab_angle, hjust = clab_hjust,
-                              size  = sizes$axis_text)
-      else
-        ggplot2::element_blank(),
-      axis.text.y = if (show_rlab)
-        ggplot2::element_text(size = sizes$axis_text)
-      else
-        ggplot2::element_blank()
+      axis.text.x = if (show_clab) .angle_text(x_angle, "x") else ggplot2::element_blank(),
+      axis.text.y = if (show_rlab) .angle_text(y_angle, "y") else ggplot2::element_blank()
     )
 
   # --- Attach dendrograms if requested ----------------------------------------
@@ -393,7 +395,8 @@ plot_heatmap <- function(x,
     c(list(x           = x,
            orientation = "both",
            theme       = theme,
-           base_size   = base_size),
+           base_size   = base_size,
+           font_family = font_family),
       dend_args)
   )
 

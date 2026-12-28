@@ -34,7 +34,9 @@ plot_mixedmodel(
   facet_ncol = NULL,
   theme = "nature",
   base_size = 11,
-  font_family = ""
+  font_family = "",
+  x_angle = 0,
+  y_angle = 0
 )
 }
 \arguments{
@@ -141,6 +143,9 @@ it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 
 \item{font_family}{Character. Font family. Default: \code{""} (system
 default).}
+
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{0} (both axes show numbers).}
 }
 \value{
 A \code{ggplot} object (single-term) or a patchwork-composed plot
@@ -174,6 +179,13 @@ age, time as numeric) where there is no conventional fold-change cutoff.
 dense plots), it is used automatically. Install with
 \code{install.packages("ggrepel")}. If absent, \code{geom_text} is used
 with a slight upward nudge.
+}
+\note{
+Input needed:\tabular{ll}{
+   \strong{Input} \tab \strong{Form needed} \cr
+   \code{x} \tab A \code{\link[=run_mixedmodel]{run_mixedmodel()}} result with at least one fitted feature \cr
+   \code{term} \tab Fixed-effect terms to show; default every term except the intercept \cr
+}
 }
 \examples{
 \dontshow{if (requireNamespace("lmerTest", quietly = TRUE)) withAutoprint(\{ # examplesIf}

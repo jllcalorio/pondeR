@@ -29,7 +29,11 @@
 #' @param orthoI Integer or NA. Number of orthogonal components for OPLS-DA. 
 #'   If NA (default), the optimal number is determined automatically by cross-validation.
 #' @param crossvalI Integer. Number of cross-validation folds. Default: 10.
-#' @param permI Integer. Number of permutations for model validation. Default: 20.
+#' @param permI Integer. Number of permutations for model validation. The
+#'   permutation p-values (\code{pR2Y}, \code{pQ2}) are (1 + the number of
+#'   permuted models at least as good) / \code{permI}, so the smallest is
+#'   1 / \code{permI}: 0.05 with the default 20 (as in \pkg{ropls}). Use 100
+#'   or more for p-values that can fall below 0.05. Default: 20.
 #' @param keepX Integer vector. For sPLS-DA only: specifies the number of variables to keep
 #'   on each component. Default: NULL (automatic selection or keeps all).
 #' @param verbose Logical. Print progress messages. Default: FALSE.
@@ -74,6 +78,20 @@
 #'
 #' @author John Lennon L. Calorio
 #'
+#' @note
+#' The data each method needs:
+#'
+#' | **Method** | **`method`** | **Groups** | **Package** |
+#' |---|---|---|---|
+#' | OPLS-DA | `"oplsda"` (default) | Exactly 2 | \pkg{ropls} |
+#' | PLS-DA | `"plsda"` | 2 or more | \pkg{ropls} |
+#' | sPLS-DA | `"splsda"` | 2 or more | \pkg{mixOmics} |
+#'
+#' \code{x} is numeric with samples in rows and no missing values;
+#' \code{metadata} has one row per sample, in the same order, with the
+#' \code{group} column (leave out QC samples with \code{exclude}). Scale the
+#' data first or set \code{scale_method}.
+#'
 #' @references
 #' Thevenot, E. A., Roux, A., Xu, Y., Ezan, E., & Junot, C. (2015). Analysis of the Human Adult Urinary 
 #' Metabolome Variations with Age, Body Mass Index, and Gender by Implementing a Comprehensive Workflow 
@@ -96,12 +114,10 @@
 #'   print(pls)
 #'   plot_score(pls, color_by = "Species", points_from = "Sample")
 #'
-#'   # OPLS-DA needs exactly two groups
 #'   opls <- run_pls(scale(iris[51:150, 1:4]), droplevels(meta[51:150, ]),
 #'                   method = "oplsda", group = "Species", permI = 0, verbose = FALSE)
 #' }
 #' }
-#'
 run_pls <- function(
     x,
     metadata,

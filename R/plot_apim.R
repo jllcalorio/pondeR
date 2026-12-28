@@ -4,7 +4,7 @@
 #' Draws the figures of Loeys et al. (2014) from a \code{\link{run_apim}}
 #' result. \code{type = "effects"} shows the predicted outcome (probability,
 #' expected count, or mean) against the actor's own score and against the
-#' partner's score, one line per role, with 95\% confidence bands.
+#' partner's score, one line per role, with 95% confidence bands.
 #' \code{type = "counts"} compares the observed distribution of a count
 #' outcome with the distributions expected under Poisson and negative
 #' binomial models, to check for overdispersion (Atkins and Gallop, 2007;
@@ -27,6 +27,9 @@
 #'   it. Default: \code{11}, which suits a default 7 x 5 inch Quarto figure.
 #' @param font_family Character. Font family. Default: \code{""} (system
 #'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default `x_angle = NULL`: `45` when the counts plot
+#'   shows more than 20 counts, else `0`; `y_angle = 0`.
 #'
 #' @details
 #' \strong{Effects.} Each curve varies one score over its observed range and
@@ -36,7 +39,7 @@
 #' partner effect: a person's predicted outcome against their partner's
 #' score. For distinguishable dyads the line for a role is that member's
 #' outcome, so in the partner panel it reflects the other member's score. The
-#' bands are pointwise 95\% Wald intervals from the robust covariance matrix,
+#' bands are pointwise 95% Wald intervals from the robust covariance matrix,
 #' computed on the link scale and back-transformed (Atkins and Gallop, 2007).
 #' With an \code{offset} (such as the log library size), the curves are drawn
 #' at its mean. With several predictors, each gets its own pair of panels.
@@ -58,6 +61,17 @@
 #'
 #' @return A \code{ggplot} object, which can be modified with \pkg{ggplot2}
 #'   or saved with \code{\link{save_plots}()}.
+#'
+#' @note
+#' The input each plot needs:
+#'
+#' | **Plot** | **`type`** | **Input needed** |
+#' |---|---|---|
+#' | Actor and partner effects | `"effects"` | A [run_apim()] result |
+#' | Observed and expected counts | `"counts"` | [run_apim()] with a count outcome |
+#'
+#' A count outcome is fitted with \code{family = "poisson"} or
+#' \code{"negbin"}. For a result with several outcomes, \code{y} picks one.
 #'
 #' @references
 #' Atkins DC, Gallop RJ (2007). Rethinking how family researchers model
@@ -101,7 +115,6 @@
 #' plot_apim(fit)
 #' plot_apim(fit, type = "counts")
 #'
-#' # Several features: choose the one to plot with `y`
 #' metab <- data.frame(
 #'   Cortisol = 2 + 0.05 * couples$satisfaction + rnorm(2 * n, 0, 0.3),
 #'   Lactate  = 3 + rnorm(2 * n, 0, 0.3)
@@ -109,13 +122,13 @@
 #' res <- run_apim(metab, metadata = couples, indep = "satisfaction",
 #'                 dyad = "couple", role = "gender", family = "gaussian")
 #' plot_apim(res, y = "Cortisol")
-#'
 #' @author John Lennon L. Calorio
 #'
 #' @export
 plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
                       colors = c("#0072B2", "#D55E00"),
-                      theme = "nature", base_size = 11, font_family = "") {
+                      theme = "nature", base_size = 11, font_family = "",
+                      x_angle = NULL, y_angle = 0) {
   if (!inherits(x, "run_apim"))
     stop("'x' must be a run_apim() result.", call. = FALSE)
   type <- match.arg(type)
@@ -126,7 +139,7 @@ plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
   if (!is.character(y) || length(y) != 1L || !y %in% fitted)
     stop("'y' must name one fitted outcome, such as: ",
          paste(utils::head(fitted, 5L), collapse = ", "), ".", call. = FALSE)
-  thm  <- .ponder_theme(theme, .text_sizes(base_size), font_family)
+  thm  <- .ponder_theme(theme, .text_sizes(base_size), font_family, x_angle, y_angle)
   pa   <- x$parameters
   d    <- x$data
   keep <- !is.na(d[[y]])                     # the rows analysed for this outcome
@@ -172,7 +185,7 @@ plot_apim <- function(x, y = NULL, type = c("effects", "counts"),
       ggplot2::scale_colour_manual(values = colors[1:2]) +
       ggplot2::labs(x = y, y = "Number of individuals", colour = "Expected") +
       thm
-    if (hi > 20) p <- p + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+    if (hi > 20 && is.null(x_angle)) p <- p + ggplot2::theme(axis.text.x = .angle_text(45))
     return(p)
   }
 

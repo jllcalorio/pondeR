@@ -19,6 +19,9 @@ downstream filtering.}
 
 \item{...}{Additional arguments passed to \code{print.data.frame}.}
 }
+\value{
+\code{x}, invisibly; called for its side effect of printing.
+}
 \description{
 Print a run_correl object
 }

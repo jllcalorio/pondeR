@@ -18,7 +18,8 @@ plot_heatmap(
   top_n = NULL,
   bottom_n = NULL,
   color = c("#2166AC", "#F7F7F7", "#B2182B"),
-  clab_angle = 45,
+  x_angle = 45,
+  y_angle = 0,
   show_triangle = "all",
   show_coef = FALSE,
   round = 2L,
@@ -34,6 +35,8 @@ plot_heatmap(
   axis_text_size = NULL,
   legend_size = NULL,
   label_size = NULL,
+  font_family = "",
+  clab_angle = NULL,
   ...
 )
 }
@@ -81,8 +84,9 @@ pairs with the lowest absolute correlation. Mutually exclusive with
 negative, neutral, and positive correlation respectively. Default
 \code{c("#2166AC", "#F7F7F7", "#B2182B")}.}
 
-\item{clab_angle}{A single numeric (0 to 360) controlling the rotation angle
-of column (x-axis) labels in degrees. Default \code{45}.}
+\item{x_angle, y_angle}{Angles in degrees of the x- and y-axis tick labels,
+e.g. \code{0}, \code{45} or \code{90}. Default: \code{45} for the column
+(x-axis) labels and \code{0} for the row (y-axis) labels.}
 
 \item{show_triangle}{A single character string: \code{"all"} (default),
 \code{"lower"} (retain lower triangle only), or \code{"upper"} (retain
@@ -124,6 +128,11 @@ it. Default \code{11}, which suits a default 7 x 5 inch Quarto figure.}
 sizes in points for the title, subtitle, tick labels, legend and in-cell
 coefficients. Default \code{NULL} derives each from \code{base_size}.}
 
+\item{font_family}{Character. Font family. Default: \code{""} (system
+default).}
+
+\item{clab_angle}{Deprecated; use \code{x_angle}.}
+
 \item{...}{Additional arguments passed to \code{\link{run_correl}} and,
 when \code{show_dend = TRUE}, to \code{\link{plot_dend}}.}
 }
@@ -147,21 +156,27 @@ column dendrogram above the heatmap. Arguments accepted by
 \code{\link{plot_dend}} (e.g. \code{agglomeration_method},
 \code{line_color}) are forwarded automatically via \code{...}.
 }
+\note{
+Data needed, as in \code{\link[=run_correl]{run_correl()}}: one row per subject and at least two
+variables, stored as\tabular{ll}{
+   \strong{Variable} \tab \strong{Store it as} \cr
+   Continuous \tab Numeric with 3 or more distinct values \cr
+   Binary \tab Any type with exactly 2 distinct values \cr
+   Ordinal \tab Ordered factor \cr
+   Nominal \tab Unordered factor with 3 or more levels \cr
+   Identifiers, free text \tab Character: skipped \cr
+}
+}
 \examples{
-## Basic heatmap
 plot_heatmap(mtcars)
 
-## Masked, lower triangle only
 plot_heatmap(mtcars, out = "masked", show_triangle = "lower")
 
-## Show coefficients
 plot_heatmap(mtcars, show_coef = TRUE, mark_x = TRUE)
 
-## With dendrograms
 if (requireNamespace("ggdendro", quietly = TRUE)) {
   plot_heatmap(mtcars, show_dend = TRUE)
 }
-
 }
 \references{
 Ward JH (1963). Hierarchical grouping to optimize an objective function.

@@ -27,14 +27,13 @@ values are excluded from the comparison. \code{-Inf} is treated as
 negative.
 }
 \examples{
-has_negative(c(1, -2, 3))       # TRUE
-has_negative(c(1, 2, 3))        # FALSE
-has_negative(c(0, -0.001, NA))  # TRUE
-has_negative(c(-Inf, 1, 2))     # TRUE
+has_negative(c(1, -2, 3))
+has_negative(c(1, 2, 3))
+has_negative(c(0, -0.001, NA))
+has_negative(c(-Inf, 1, 2))
 
 df <- data.frame(x = c(1, -1), y = c(3, 4))
-has_negative(df)                 # TRUE
-
+has_negative(df)
 }
 \author{
 John Lennon L. Calorio

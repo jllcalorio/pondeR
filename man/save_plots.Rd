@@ -10,7 +10,7 @@ save_plots(
   format = NULL,
   width = 7,
   height = 5,
-  dpi = 300,
+  dpi = 600,
   folder = NULL,
   transparent = FALSE,
   overwrite = FALSE,
@@ -44,7 +44,7 @@ When supplied, the extension in \code{filename} is ignored.}
 \item{height}{Numeric. Output height in inches. Default \code{5}.}
 
 \item{dpi}{Numeric.  Resolution in dots per inch for raster formats.
-Default \code{300}.  Ignored for vector formats.}
+Default \code{600}.  Ignored for vector formats.}
 
 \item{folder}{A single character string for the target directory.
 Supports nested folders (e.g., \code{"Main folder/sub folder"}).
@@ -113,14 +113,11 @@ export of plotly objects requires \pkg{plotly} with a working
 out <- tempdir()
 p <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point()
 
-# Single ggplot
 save_plots(p, filename = "scatter", folder = out, width = 4, height = 3,
            dpi = 72)
 
-# Named list: list names become file names; base-R plots as functions
 save_plots(list(scatter = p, hist_mpg = function() hist(mtcars$mpg)),
            folder = out, format = "png", width = 4, height = 3, dpi = 72)
-
 }
 \references{
 Wickham H (2016). \emph{ggplot2: Elegant Graphics for Data Analysis}.

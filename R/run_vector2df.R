@@ -58,7 +58,6 @@
 #'          `1147.7305@9.699` = 1.2068827, `397.3033@9.7028` = 0.5754963)
 #' run_vector2df(vip, name = "Feature", value = "VIP",
 #'               min = 1.0, sort_by = "value_desc")
-#'
 #' @export
 run_vector2df <- function(x,
                           name             = "Variable",

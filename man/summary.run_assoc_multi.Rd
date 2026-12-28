@@ -11,6 +11,9 @@
 
 \item{...}{Further arguments passed to or from other methods.}
 }
+\value{
+\code{object}, invisibly; called for its side effect of printing.
+}
 \description{
 Summary method for run_assoc_multi objects
 }

@@ -34,30 +34,21 @@ is emitted identifying the problematic positions.
 environments, S4 objects) also return \code{FALSE} with a warning.
 }
 \examples{
-# Tabular - TRUE
 has_names(mtcars)
 
-# Matrix - TRUE
 has_names(matrix(1:4, 2, dimnames = list(NULL, c("A", "B"))))
 
-# Matrix without column names - FALSE
 has_names(matrix(1:4, 2))
 
-# Named list - TRUE
 has_names(list(a = 1, b = 2))
 
-# Unnamed list - FALSE
 has_names(list(1, 2, 3))
 
-# Named vector - TRUE
 has_names(c(x = 1, y = 2))
 
-# Partially named list - FALSE
 has_names(list(a = 1, 2, b = 3))
 
-# NULL - FALSE
 has_names(NULL)
-
 }
 \author{
 John Lennon L. Calorio

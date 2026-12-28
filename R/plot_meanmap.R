@@ -82,6 +82,11 @@
 #'   \code{"top"}, or \code{"none"}.
 #' @param na_color A single character string for the fill colour of \code{NA}
 #'   cells. Default \code{"grey80"}.
+#' @param font_family Character. Font family. Default: \code{""} (system
+#'   default).
+#' @param x_angle,y_angle Angles in degrees of the x- and y-axis tick labels,
+#'   e.g. `0`, `45` or `90`. Default: `45` for the group names
+#'   (x axis) and `0` for the variable names (y axis).
 #'
 #' @details
 #' \strong{Algorithm overview}
@@ -131,6 +136,16 @@
 #'       \code{NULL}).}
 #'   }
 #'
+#' @note
+#' Data needed:
+#'
+#' | **Input** | **Form needed** |
+#' |---|---|
+#' | `x` | Numeric; samples in rows, named variables in columns |
+#' | `metadata` | One row per sample, same order; holds `group` (2 or more groups) |
+#' | `sig_vars` | Optional column names of `x` to mark, e.g. significant in [run_diff()] |
+#' | Units | Set `scale_vars = "zscore"` when variables differ in units |
+#'
 #' @references
 #' Ward JH (1963). Hierarchical grouping to optimize an objective function.
 #'   \emph{Journal of the American Statistical Association}, 58(301), 236-244.
@@ -142,7 +157,6 @@
 #'
 #' @examplesIf requireNamespace("ggdendro", quietly = TRUE)
 #' \donttest{
-#' ## Basic example: iris mean intensity by species
 #' data(iris)
 #' num_part <- iris[, 1:4]
 #' meta_part <- data.frame(Species = iris$Species)
@@ -155,7 +169,6 @@
 #' )
 #' print(p)
 #'
-#' ## With cluster colouring and significance markers
 #' p2 <- plot_meanmap(
 #'   x                = num_part,
 #'   metadata         = meta_part,
@@ -168,7 +181,6 @@
 #' )
 #' print(p2)
 #'
-#' ## Custom group order and colour palette
 #' p3 <- plot_meanmap(
 #'   x           = num_part,
 #'   metadata    = meta_part,
@@ -180,7 +192,6 @@
 #' )
 #' print(p3)
 #' }
-#'
 #' @author John Lennon L. Calorio
 #' @export
 plot_meanmap <- function(
@@ -209,7 +220,10 @@ plot_meanmap <- function(
     sig_marker_size   = NULL,
     dend_width        = 0.2,
     legend_position   = "right",
-    na_color          = "grey80"
+    na_color          = "grey80",
+    font_family       = "",
+    x_angle           = 45,
+    y_angle           = 0
 ) {
 
   if (!requireNamespace("ggdendro", quietly = TRUE))
@@ -583,7 +597,7 @@ plot_meanmap <- function(
       expand = ggplot2::expansion(mult = c(0.02, 0.05))
     ) +
     ggplot2::coord_flip(clip = "off") +
-    ggplot2::theme_void(base_size = base_size) +
+    ggplot2::theme_void(base_size = base_size, base_family = font_family) +
     ggplot2::theme(
       plot.margin     = ggplot2::margin(0, 0, 0, label_margin),
       axis.text       = ggplot2::element_blank(),
@@ -684,14 +698,11 @@ plot_meanmap <- function(
     ggplot2::scale_y_discrete(position = "right",
                               expand = ggplot2::expansion(add = 0.5)) +
     ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::theme_minimal(base_size = base_size) +
+    ggplot2::theme_minimal(base_size = base_size, base_family = font_family) +
     ggplot2::theme(
-      axis.text.x    = ggplot2::element_text(
-        angle = 0, hjust = 0.5, vjust = 1, size = sizes$xlab
-      ),
-      axis.text.y    = ggplot2::element_text(
-        hjust = 0, size = sizes$ylab
-      ),
+      axis.text.x    = .angle_text(x_angle, "x", size = sizes$xlab),
+      # the variable names sit right of the panel, so they start at it
+      axis.text.y    = ggplot2::element_text(angle = y_angle, hjust = 0, size = sizes$ylab),
       axis.title     = ggplot2::element_blank(),
       axis.ticks     = ggplot2::element_blank(),
       panel.grid     = ggplot2::element_blank(),

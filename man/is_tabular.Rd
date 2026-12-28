@@ -52,39 +52,25 @@ non-empty. A zero-row or zero-column tabular object will still return
 require non-empty data should perform that check separately.
 }
 \examples{
-# --- TRUE cases ---
-
-# Base data.frame
 is_tabular(mtcars)
 
-# Matrix
 is_tabular(matrix(1:12, nrow = 3))
 
-# data.table (if data.table is installed)
 if (requireNamespace("data.table", quietly = TRUE)) {
   is_tabular(data.table::data.table(a = 1:5, b = rnorm(5)))
 }
 
-# Zero-row data.frame - still tabular
 is_tabular(mtcars[0, ])
 
-# --- FALSE cases ---
-
-# Atomic vector
 is_tabular(1:10)
 
-# List
 is_tabular(list(a = 1, b = 2))
 
-# 3-D array (more than two dimensions)
 is_tabular(array(1:24, dim = c(2, 3, 4)))
 
-# NULL
 is_tabular(NULL)
 
-# Suppress warnings for programmatic use
 is_tabular("not a table", warn = FALSE)
-
 }
 \author{
 John Lennon L. Calorio

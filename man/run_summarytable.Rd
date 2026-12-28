@@ -152,8 +152,8 @@ the "No data/missing" row uses the total group N. When \code{TRUE}, all
 level percentages - including the missing row - are calculated using the
 total group N (i.e., missing observations count toward the denominator).
 For example, with 2 Normocardia, 2 Tachycardia, and 41 missing (N = 45):
-\code{FALSE} gives 50\\\%, 50\\\%, 91.11\\\%; \code{TRUE} gives 4.44\\\%, 4.44\\\%,
-91.11\\\%. Defaults to \code{FALSE}.}
+\code{FALSE} gives 50\%, 50\%, 91.11\%; \code{TRUE} gives 4.44\%, 4.44\%,
+91.11\%. Defaults to \code{FALSE}.}
 
 \item{add_inferential_pvalues}{Logical. If \code{TRUE}, p-values are
 computed via \code{\link{run_diff}} (continuous variables) and
@@ -172,9 +172,13 @@ of \code{"auto"} (default), \code{"chisq"}, or \code{"fisher"}. See
 \code{\link{run_assoc}} for details.}
 
 \item{paired}{Logical. If \code{TRUE}, paired tests are used when computing
-p-values. Forwarded to both \code{\link{run_diff}} and
-\code{\link{run_assoc}}. Note that the descriptive statistics shown in
-the table body are always unpaired summaries. Default is \code{FALSE}.}
+p-values: the paired t or Wilcoxon signed-rank test (\code{\link{run_diff}})
+and McNemar's test (\code{\link{run_assoc}}). \code{split_by} must then
+have two levels, with one row per subject in each, in the same subject
+order: the k-th row of one level is paired with the k-th row of the
+other, and a pair with a missing value is dropped. Note that the
+descriptive statistics shown in the table body are always unpaired
+summaries. Default is \code{FALSE}.}
 
 \item{n_digits_pvalues}{Numeric or \code{NULL}. Decimal places for
 displayed p-values. Default is \code{3}. Set to \code{NULL} for
@@ -272,8 +276,28 @@ letter superscript identifying the exact test used; a legend is appended
 as table footnotes. Variables for which a p-value could not be computed
 are shown as a dash marked with a dagger and a corresponding footnote.
 }
+\note{
+The data each table needs. Every table takes one row per subject;
+\code{split_by}, \code{strata_by} and \code{subgroup} are factor or
+character columns.\tabular{lll}{
+   \strong{Table} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   Whole sample \tab none \tab Any columns \cr
+   By group \tab \code{split_by} \tab 2 or more groups \cr
+   By group and stratum \tab \code{split_by}, \code{strata_by} \tab 2 or more groups and strata \cr
+   With p-values \tab \code{add_inferential_pvalues = TRUE} \tab \code{split_by}; no \code{strata_by} \cr
+   Paired p-values \tab plus \code{paired = TRUE} \tab 2 groups, same subject order \cr
+   Tables by subgroup \tab \code{subgroup} \tab Not \code{split_by} or \code{strata_by} \cr
+}
+
+
+Numeric columns are summarised as continuous and factor, character and
+logical columns as categorical, except that numeric columns with fewer
+than 10 distinct values are summarised as categorical (the rule of
+\pkg{gtsummary}); \code{force_continuous} and \code{force_categorical}
+override it. P-values come from \code{\link[=run_diff]{run_diff()}} (continuous) and
+\code{\link[=run_assoc]{run_assoc()}} (categorical).
+}
 \examples{
-# Quick example
 run_summarytable(iris, split_by = "Species")
 \donttest{
 set.seed(123)
@@ -290,7 +314,6 @@ sample_df <- data.frame(
                      prob = c(0.25, 0.65, 0.10))
 )
 
-# Descriptive statistics split by Gender
 sample_df |>
   run_summarytable(
     split_by        = "Gender",
@@ -299,7 +322,6 @@ sample_df |>
                             Smoker ~ "Smoking Status")
   )
 
-# Median and IQR for continuous variables
 sample_df |>
   run_summarytable(
     continuous_statistics  = "medianIQR",
@@ -308,15 +330,12 @@ sample_df |>
     n_digits_categorical   = c(0, 0)
   )
 
-# Inferential p-values using run_diff (continuous) and run_assoc
-# (categorical), auto test selection
 sample_df |>
   run_summarytable(
     split_by                = "Gender",
     add_inferential_pvalues = TRUE
   )
 
-# Combining categorical levels
 sample_df |>
   run_summarytable(
     combine_categories = list(
@@ -327,15 +346,12 @@ sample_df |>
     )
   )
 
-# Subgroup analysis: separate tables for each Education level,
-# with Gender comparison within each
 sample_df[c("Age", "Gender", "Education")] |>
   run_summarytable(
     subgroup = "Education",
     split_by = "Gender"
   )
 }
-
 }
 \references{
 Sjoberg DD, Whiting K, Curry M, Lavery JA, Larmarange J (2021).

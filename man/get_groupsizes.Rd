@@ -107,11 +107,10 @@ meta <- data.frame(
   Age   = round(runif(60, 20, 60)),
   Sex   = sample(c("F", "M"), 60, TRUE)
 )
-meta$Age[c(3, 9)] <- NA   # rows with missing covariates are dropped
+meta$Age[c(3, 9)] <- NA
 
 get_groupsizes(meta, pred = "Group", not_penalized = c("Age", "Sex"),
                train_percent = 0.7, cv_folds = 5L)
-
 }
 \references{
 Kuhn M (2008). Building predictive models in R using the caret package.

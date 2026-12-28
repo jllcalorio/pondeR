@@ -176,8 +176,26 @@ present, \code{plot_score.run_pcoa} formats and injects them automatically
 as the plot subtitle (R\eqn{^2} and p-value).
 }
 }
+\note{
+The data each analysis needs:\tabular{lll}{
+   \strong{Analysis} \tab \strong{Arguments} \tab \strong{Data needed} \cr
+   PCoA \tab \code{x}, \code{method} \tab Numeric, observations in rows \cr
+   Precomputed distances \tab \code{x} \tab A \code{dist} object; \code{method} is ignored \cr
+   Bray-Curtis etc. \tab \code{method = "bray"} \tab Non-negative values, e.g. counts \cr
+   Aitchison \tab \code{method = "aitchison"} \tab Positive values \cr
+   PERMANOVA \tab \code{rhs}, \code{metadata} \tab One row per observation, same order \cr
+   Pairwise PERMANOVA \tab \code{groups}, \code{metadata} \tab Categorical column; needs \pkg{OmicFlow} \cr
+}
+
+
+Non-negative values are needed by \code{"bray"}, \code{"kulczynski"},
+\code{"canberra"}, \code{"clark"}, \code{"binomial"}, \code{"cao"} and
+\code{"chao"}; for data with zeros, use \code{"robust.aitchison"} instead
+of \code{"aitchison"}. The dispersion test (\code{dispersion = TRUE}) also
+needs \code{rhs}. NaN and infinite values give an error; replace missing
+values first.
+}
 \examples{
-## -- Example 1: Bray-Curtis PCoA on the dune dataset ----------------------
 if (requireNamespace("vegan", quietly = TRUE) &&
     requireNamespace("ape",   quietly = TRUE)) {
 
@@ -191,7 +209,6 @@ if (requireNamespace("vegan", quietly = TRUE) &&
   result$variance_explained[1:3]
 }
 
-## -- Example 2: PCoA + PERMANOVA -------------------------------------------
 if (requireNamespace("vegan", quietly = TRUE) &&
     requireNamespace("ape",   quietly = TRUE)) {
 
@@ -206,13 +223,11 @@ if (requireNamespace("vegan", quietly = TRUE) &&
     perms    = 999
   )
 
-  # Extract PERMANOVA results individually
   result_perm$permanova$R2
   result_perm$permanova$p_value
   result_perm$permanova$table
 }
 
-## -- Example 3: Lingoes correction -----------------------------------------
 if (requireNamespace("vegan", quietly = TRUE) &&
     requireNamespace("ape",   quietly = TRUE)) {
 
@@ -221,7 +236,6 @@ if (requireNamespace("vegan", quietly = TRUE) &&
   result_ling$variance_explained[1:3]
 }
 
-## -- Example 4: Precomputed dist + PERMANOVA -------------------------------
 if (requireNamespace("vegan", quietly = TRUE) &&
     requireNamespace("ape",   quietly = TRUE)) {
 
@@ -235,10 +249,9 @@ if (requireNamespace("vegan", quietly = TRUE) &&
     rhs      = "Management",
     perms    = 999
   )
-  result_dist$method          # "user-supplied dist"
+  result_dist$method
   result_dist$permanova$R2
 }
-
 }
 \references{
 Anderson, M.J. (2001) A new method for non-parametric multivariate analysis
