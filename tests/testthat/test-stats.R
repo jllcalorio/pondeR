@@ -245,6 +245,30 @@ test_that("run_ahp reproduces published fuzzy AHP examples", {
   expect_equal(r$parameters$method, "extent")
   expect_equal(r$weights$Weight, c(0.482233, 0.013764, 0.368925, 0.135066), tolerance = 2e-5)
   expect_equal(r$weights[["Fuzzy middle"]], c(0.378378, 0.151351, 0.302703, 0.167568), tolerance = 1e-5)
+
+  # Astanti et al. (2020), doi:10.5267/j.dsl.2020.5.005, Tables 5 and 20 and p. 305: four experts,
+  # extent analysis and fuzzy logarithmic least squares
+  experts <- lapply(list(c(1, 4, 5), c(1, 5, 5), c(1/3, 4, 6), c(1/4, 2, 6)), ahp_matrix,
+                    items = c("Economy", "Capability", "Service"))
+  expect_warning(r <- run_ahp(experts, fuzzy = TRUE), "weight of exactly 0 to: Service")
+  expect_equal(round(r$weights$Weight, 4), c(0.2438, 0.7562, 0))
+  r <- run_ahp(experts, fuzzy = TRUE, method = "llsm")
+  expect_equal(unlist(r$weights[c("Fuzzy lower", "Fuzzy middle", "Fuzzy upper")], use.names = FALSE),
+               c(0.289506, 0.548532, 0.084903, 0.328213, 0.573484, 0.098304, 0.366565, 0.589703, 0.120791),
+               tolerance = 1e-4)
+
+  # Mongkolchaichana and Phruksaphanrat (2021), doi:10.25046/aj0601120, Table 3 (rounded) and
+  # Figure 4: logarithmic fuzzy preference programming. Several weights fit equally well; the
+  # ratios compared here are the same in all of them.
+  r <- run_ahp(ahp_matrix(
+    c("0.26, 0.35, 0.65", "0.24, 0.34, 0.46", "0.8, 1.52, 2.41", "0.22, 0.38, 0.64", "0.32, 0.48, 0.61",
+      "0.2, 0.5, 0.7", "0.3, 0.34, 0.63", "0.29, 0.37, 0.52", "1.25, 2, 3.06", "0.21, 0.26, 0.4",
+      "0.45, 0.66, 0.93", "0.36, 0.78, 0.95", "0.4, 0.62, 0.79", "1.32, 2.05, 3.1", "0.74, 1.25, 2.05",
+      "1.06, 1.55, 2.49", "1, 1.23, 2.21", "1.01, 1.51, 2.22", "0.23, 0.3, 0.44", "0.41, 0.66, 1",
+      "0.39, 0.64, 0.99", "0.23, 0.56, 0.78", "1.52, 2.27, 3.37", "1.49, 2.07, 3.07", "1.09, 1.98, 2.98",
+      "0.98, 0.99, 1", "1.01, 1.12, 1.32", "0.99, 2.09, 3.19"), 1:8), method = "lfpp")
+  expect_equal(r$consistency[["Fit (lambda)"]], 0.1071702, tolerance = 0.02)
+  expect_equal(r$weights$Weight[c(2, 5)] / r$weights$Weight[1], c(0.08850181, 0.2313871) / 0.05392899, tolerance = 1e-3)
 })
 
 test_that("run_ahp solves the least squares and programming models of fuzzy AHP", {
